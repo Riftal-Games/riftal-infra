@@ -5,8 +5,8 @@
 # directory and /plugins is the ./plugins bind instance-b shares, so the
 # roster is assembled in the container's own disposable filesystem: every
 # plugin at the top of /plugins, plus RiftalMines.phar, RiftalRanks.phar,
-# RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar and RiftalCells.phar
-# once built. It mounts nothing and
+# RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar, RiftalCells.phar and
+# RiftalLogo.phar once built. It mounts nothing and
 # runs as uid 1000, so /data/plugin_data on a fresh volume stays writable by
 # PocketMine.
 #
@@ -144,6 +144,12 @@ if [ -f "$here/RiftalCells.phar" ]; then
 	# writes for itself, so nothing is rendered onto the volume. The pit index
 	# it reads is in its data folder from deliver-pit-index.sh.
 	cp "$here/RiftalCells.phar" "$roster/"
+fi
+
+if [ -f "$here/RiftalLogo.phar" ]; then
+	# RiftalLogo opens no database connection and carries no login, so nothing
+	# is rendered onto the volume.
+	cp "$here/RiftalLogo.phar" "$roster/"
 fi
 
 # RIFTAL_RESOURCE_PACK=on stages the pack in /plugins/resource_packs into
