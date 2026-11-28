@@ -139,10 +139,17 @@ fi
 
 if [ -f "$here/RiftalCells.phar" ]; then
 	# RiftalCells declares depend: [RiftalContracts, RiftalAccounts], both at
-	# the top of /plugins and so already in the roster. It opens no database
-	# connection and carries no login, and its shipped config is the one it
-	# writes for itself, so nothing is rendered onto the volume. The pit index
-	# it reads is in its data folder from deliver-pit-index.sh.
+	# the top of /plugins and so already in the roster. Its shipped config
+	# names a schema this stack does not have and it connects on enable, so
+	# without the config copied here and a password it fails its enable, as
+	# for RiftalRanks. The pit index it reads is in its data folder from
+	# deliver-pit-index.sh.
+	if [ -z "${RIFTAL_DB_PASSWORD_CELLS:-}" ]; then
+		echo "start-instance.sh: RiftalCells.phar is built and RIFTAL_DB_PASSWORD_CELLS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalCells
+	cp "$here/RiftalCells.config.yml" /data/plugin_data/RiftalCells/config.yml
 	cp "$here/RiftalCells.phar" "$roster/"
 fi
 

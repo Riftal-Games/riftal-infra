@@ -38,10 +38,10 @@ fails on either.
 
 `*.phar` is gitignored by the repo root's `.gitignore`, and
 `RiftalMines.config.yml` by this folder's own, so a copy edited by hand to
-hold a database password is never committed. Five config files are tracked:
+hold a database password is never committed. Six config files are tracked:
 `RiftalMines.config.yml.template`, and `RiftalRanks.config.yml`,
-`RiftalEconomy.config.yml`, `RiftalPlots.config.yml` and
-`RiftalGangs.config.yml`, which hold no
+`RiftalEconomy.config.yml`, `RiftalPlots.config.yml`,
+`RiftalGangs.config.yml` and `RiftalCells.config.yml`, which hold no
 password because each login's comes from the environment (see below).
 
 ## Build `RiftalMines.phar` and `contracts.phar`
@@ -166,6 +166,10 @@ with `cannot read registered ... resource quarry.json` (riftal-infra#1062).
 
 ## The riftal-game snapshot
 
+`RiftalRanks.config.yml` names `pit_index` and `pit_world`, the delivered pit
+index and the world its layer gate reads, and the mines template's `doorways`
+section is the way between the pit and the lumber yard, quarry and farm.
+
 `selftest.sh` compares this folder's configs and `RiftalMines.config.yml.template`
 with riftal-game's shipped `mines`, `ranks`, `accounts`, `economy`, `plots`,
 `gangs`, `cells` and `custody` configs.
@@ -270,19 +274,25 @@ puts in the same folder.
 
 ## `RiftalCells`, and the pit as the default level
 
-`RiftalCells.phar` loads on `instance` once built (riftal-infra#1508). It has
-no database code yet, so it gets no login and no `RIFTAL_DB_PASSWORD_CELLS`:
-`start-instance.sh` copies the phar into the roster and renders nothing, and
-the plugin writes its own shipped config. It reads `pit_index.json` from
-`/data/plugin_data/RiftalCells/`, which `deliver-pit-index.sh` fills. The login
-arrives with the plugin's first database call. Build it with the recipe above,
-`cells:instance-only/RiftalCells` in place of the `mines` pair; it needs only
-`contracts` beside it, so no `lib` copy is made for it.
+`RiftalCells.phar` loads on `instance` once built (riftal-infra#1508). Build it
+with the recipe above, `cells` in place of `mines` in the copy loop and
+`cells:instance-only/RiftalCells` in place of the `mines` pair. It declares
+`depend: [RiftalContracts, RiftalAccounts]`, both met at the top of `plugins/`,
+and reads `pit_index.json` and the position sets from
+`/data/plugin_data/RiftalCells/`, which `deliver-pit-index.sh` fills.
+
+It connects on enable as the `cells` login. `start-instance.sh` copies
+`RiftalCells.config.yml` to `/data/plugin_data/RiftalCells/config.yml` on every
+boot; the file differs from the shipped one only in its schema, `riftal_dev`.
+The password comes from `RIFTAL_DB_PASSWORD_CELLS`, which compose passes
+`instance` from `images/.env`, and the boot stops naming it when it is unset.
+The migration runner provisions `cells` with `riftal_role_cells`, as for
+`ranks`. A `wslc run` of `instance` needs `-e RIFTAL_DB_PASSWORD_CELLS`.
 
 `instance` boots `--level-name=pit --view-distance=16 --max-players=1869`.
-Neither `cells` nor `custody` is configured here: each runs on the config it
-ships, whose `pit-world` and `static-worlds` already name `pit`, and
-`selftest.sh` fails if that stops matching the level `instance` boots.
+The `cells` config's `pit-world` and custody's shipped `static-worlds` name
+`pit`; `custody` is not configured here, and `selftest.sh` fails if either stops
+matching the level `instance` boots.
 `RiftalMines` registers no `pit` entry in `worlds`, since the pit's mines are the
 position sets `pit_index.json` delivers, so `selftest.sh` exempts `pit` from its
 every-seeded-zone-is-registered check.
