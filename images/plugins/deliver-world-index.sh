@@ -8,9 +8,9 @@
 # safe zones from it, and each refuses to enable if it is missing.
 # RiftalEconomy bundles none either: its sell shop reads its sell locations
 # from this copy alone (spec 003).
-# RiftalMines bundles none either: with join_teleport switched on it reads the
-# join location from this copy alone and rejects every join if it is missing
-# (spec 006). It loads on instance only, so on instance-b the copy sits unread.
+# RiftalMines bundles none either: its doorways look their destinations up in
+# this copy and the pit index (spec 026), and a destination in neither stays
+# shut. It loads on instance only, so on instance-b the copy sits unread.
 # RiftalGangs bundles none: it finds the contested mine in this copy alone and
 # refuses to enable if it is missing (riftal-game#328).
 # RiftalPlots reads its plots_grid region from this copy (riftal-game#1657).

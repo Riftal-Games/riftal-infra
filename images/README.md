@@ -147,10 +147,9 @@ The designer file is the deploy's index. RiftalRanks and RiftalRiots bundle none
 Ranks gates mine entry and finds its rank-up markers in the delivered copy, Riots
 reads its safe zones from it, and each refuses to enable without it.
 RiftalEconomy bundles none; its sell shop reads the delivered copy.
-RiftalMines bundles none either; its join teleport, which the instance's
-rendered config switches on, reads the delivered copy and rejects every join
-without it. RiftalMines loads on `instance` alone, so on `instance-b` that copy
-sits unread. RiftalGangs bundles none; it finds the contested mine in the
+RiftalMines bundles none either; its doorways look their destinations up in the
+delivered copy and the pit index. RiftalMines loads on `instance` alone, so on
+`instance-b` that copy sits unread. RiftalGangs bundles none; it finds the contested mine in the
 delivered copy and refuses to enable without it. It loads on `instance` alone
 (riftal-infra#697), so on `instance-b` that copy sits unread. RiftalPlots reads its
 `plots_grid` region from the delivered copy (riftal-game#1657). It
@@ -200,8 +199,9 @@ is seeded with the built level on the next boot. `lumber`, `mine_a`, `mine_b`,
 `mine_c`, `quarry` and `farm` stay seeded and loaded for the plugins that still
 name them. A `riftal-world` that booted when `mine_a` was the default already
 holds a generated `mine_a`, which the step leaves alone; the built one reaches it
-through `../deploy/LEVEL-REPLACE.md`, an operator procedure. The join teleport
-still sends every join to `mine_a_spawn`.
+through `../deploy/LEVEL-REPLACE.md`, an operator procedure. A player reaches
+the lumber yard, quarry and farm from the pit, and comes back, only through the
+doorways in `RiftalMines`' config.
 
 `riftal-pm`'s `devtools/instance-shape.js` mirrors `instance`'s command, mount
 destinations and environment names for the `wslc` bring-up, so a change to any

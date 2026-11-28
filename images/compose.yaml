@@ -72,11 +72,12 @@ services:
       - riftal_smoke_level_quarry:/etc/riftal/levels/quarry:ro
       - riftal_smoke_level_farm:/etc/riftal/levels/farm:ro
       - riftal_smoke_level_pit:/etc/riftal/levels/pit:ro
-    # RiftalMines resets the worlds this instance hosts and no others, and
+    # RiftalMines resets the worlds this instance hosts and no others,
     # RiftalRanks (riftal-infra#558) and RiftalGangs (riftal-infra#697) are
-    # wanted on this instance alone, so instance-b holds neither of those
-    # logins. RiftalEconomy and RiftalPlots load on both (riftal-infra#887,
-    # #348, #345). start-instance.sh adds whichever of the five are built to
+    # wanted on this instance alone, and RiftalCells serves the pit it hosts,
+    # so instance-b holds none of those logins. RiftalEconomy and RiftalPlots
+    # load on both (riftal-infra#887, #348, #345). start-instance.sh adds
+    # whichever of these and RiftalLogo are built to
     # this container's own copy of the plugin roster rather than mounting a
     # file into ./plugins or /data, where Docker would create the mountpoint
     # as root: in the ./plugins that
@@ -146,6 +147,9 @@ services:
       # RiftalGangs connects as the gangs login the same way. instance-b
       # loads no gangs and is not given it.
       RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS}
+      # RiftalCells connects as the cells login the same way. instance-b
+      # loads no cells and is not given it.
+      RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS}
       # RiftalEconomy connects as the economy login the same way, on this
       # instance and on instance-b.
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY}
