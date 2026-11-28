@@ -136,12 +136,14 @@ final class ProofSequence{
 		for($i = 0; $i < 3; $i++){
 			$steps[] = new ProofStep(126.0 + $i * $resend, "4d-resend", $tone(1.0, 0, false));
 		}
-		$steps[] = new ProofStep(164.0, "4e-loop-count", $tone(1.0, 3, false));
-		$steps[] = new ProofStep(190.0, "4e-stop", static fn() : array => [StopSoundPacket::create(self::PACK_SOUND, false, false)]);
-		$far = 194.0;
+		$loopAt = 164.0;
+		$steps[] = new ProofStep($loopAt, "4e-loop-count", $tone(1.0, 3, false));
+		$loopStop = $loopAt + 4 * self::TONE_SECONDS + 2.0;
+		$steps[] = new ProofStep($loopStop, "4e-stop", static fn() : array => [StopSoundPacket::create(self::PACK_SOUND, false, false)]);
+		$far = $loopStop + 4.0;
 		$steps[] = new ProofStep($far, "4f-far-no-bypass", $tone(1.0, 0, false, 100.0));
 		$steps[] = new ProofStep($far + self::TONE_SECONDS, "4f-far-bypass", $tone(1.0, 0, true, 100.0));
-		$steps[] = new ProofStep($far + self::TONE_SECONDS + 6.0, "5-open-settings-now", $sample);
+		$steps[] = new ProofStep($far + 2 * self::TONE_SECONDS + 2.0, "5-open-settings-now", $sample);
 		usort($steps, static fn(ProofStep $a, ProofStep $b) : int => $a->atSeconds <=> $b->atSeconds);
 		return $steps;
 	}
@@ -192,8 +194,8 @@ final class ProofSequence{
  * DevEnvGate and RIFTAL_DEV_PROOFS=1: without --riftal-dev-bots=on, xbox-auth
  * off, RIFTAL_DEV_ENV=1 and that opt-in no listener exists, and without
  * RiftalDevBots core refuses to load this plugin at all. It has no command.
- * A dev bot is skipped, since it renders nothing. dev-proofs/selftest.sh holds the gate, the sequence and the boot
- * refusals.
+ * A dev bot is skipped, since it renders nothing. dev-proofs/selftest.sh
+ * holds the gate, the sequence and the boot refusals.
  *
  * Every send and every settings message is one server log line starting
  * "dev-proofs", with an epoch time in milliseconds, so the journey reads the

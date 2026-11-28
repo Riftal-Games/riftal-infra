@@ -92,12 +92,12 @@ riftal-infra#1537. It has no command. It exists under the same gate as
 `RiftalDevFaults` and only when `RIFTAL_DEV_PROOFS=1` is also set (see the
 environment table), and the release image's allowlist does not name it. Every
 join that is not a dev bot starts its own sequence, 20 seconds after it, so
-only one client should be on the instance during a proof. It runs, in order: fog (a vanilla id, the pack's
-`riftal:proof_fog`, an empty stack, a switch between two stacks), a 2 second
-camera shake, `bbstudio:ash_burst` and `riftal:proof_dust` in two colours
-passed as Molang, and the pack sound `riftal.proof.tone` (by name, carried
+only one client should be on the instance during a proof. It runs, in order:
+fog (a vanilla id, the pack's `riftal:proof_fog`, an empty stack, a switch
+between two stacks), a 2 second camera shake, `bbstudio:ash_burst` and
+`riftal:proof_dust` in two colours passed as Molang, and the pack sound `riftal.proof.tone` (by name, carried
 over a walk, stopped, re-sent, with `loopCount`, and far away with and
-without `bypassListenerRangeCheck`). The sequence is about 4 minutes long.
+without `bypassListenerRangeCheck`). The sequence is about 4.5 minutes long.
 
 It also answers the client's settings request with the two-row form of plan
 section 6 (Ambient sound: Full, Quiet, Off; Screen effects: Full, Soft, Off)

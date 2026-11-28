@@ -14,7 +14,7 @@
 # Every boot but the second sets RIFTAL_DEV_PROOFS=1, the plugin's opt-in on
 # top of the dev gate. The first is gated open. The second is gated open with
 # the opt-in unset, as the shared dev stack is, and must register no listener
-# and send nothing. The third leaves RIFTAL_DEV_ENV unset and the fourth leaves
+# and send nothing. The third sets RIFTAL_DEV_ENV to empty and the fourth leaves
 # --riftal-dev-bots off, so the opt-in alone admits nothing. The fifth leaves
 # RiftalDevBots out, and core must refuse RiftalDevProofs. The sixth runs a
 # copy that ignores its gate on a closed boot, so the closed-boot check is
@@ -143,7 +143,7 @@ probe_line "and leaves the settings request to core" 2 "$nosettings"
   && pass "the log says dev proofs off and has no dev-proofs line" \
   || fail "boot 2 should say dev proofs off and log no dev-proofs line"
 
-printf '\n== RIFTAL_DEV_ENV unset, opt-in set: the opt-in does not replace the gate\n'
+printf '\n== RIFTAL_DEV_ENV set to empty, opt-in set: the opt-in does not replace the gate\n'
 boot "$PLUGIN" "" 3 >/dev/null
 probe_line "a boot without the environment signal has no listener" 3 'dev-proofs-probe listeners join=0 packet=0'
 probe_line "and sends nothing" 3 "$closed"
