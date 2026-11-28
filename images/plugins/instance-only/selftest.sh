@@ -36,7 +36,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=135
+EXPECTED_ASSERTIONS=137
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -180,6 +180,9 @@ boot() {
   if [ -n "${CELLS:-}" ]; then
     : > "$root/RiftalCells.phar"
   fi
+  if [ -n "${LOGO:-}" ]; then
+    : > "$root/RiftalLogo.phar"
+  fi
   cp -R "$DIR/../resource_packs" "$root/plugins/"
   # One byte past the committed pack, which staging must refuse.
   if [ -n "${TAMPER:-}" ]; then
@@ -308,6 +311,12 @@ check "with RiftalCells.phar built it joins the roster, and boots with no cells 
   'CELLS=1 boot "$me" && grep -qx RiftalCells.phar "$b/roster" && [ ! -e "$b/data/plugin_data/RiftalCells/config.yml" ]'
 check "without RiftalCells.phar the roster has no cells" \
   'boot "$me" && ! grep -q RiftalCells "$b/roster"'
+
+printf '\n== RiftalLogo joins the roster when built and is absent otherwise (riftal-infra#1534)\n'
+check "with RiftalLogo.phar built it joins the roster" \
+  'LOGO=1 boot "$me" && grep -qx RiftalLogo.phar "$b/roster"'
+check "without RiftalLogo.phar the roster has no logo and the boot still reaches php" \
+  'boot "$me" && ! grep -q RiftalLogo "$b/roster"'
 
 printf '\n== RIFTAL_RESOURCE_PACK stages and forces the logo pack, or leaves none (riftal-infra#1534)\n'
 packs="$DIR/../resource_packs"
