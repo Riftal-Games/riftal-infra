@@ -634,7 +634,8 @@ dev stack uses. The password of Accounts and of each added plugin comes from
 `RIFTAL_DB_PASSWORD_<ACCOUNTS|MINES|RANKS|CELLS|ECONOMY>`, and a missing one stops the
 boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
-is what the label can be compared with.
+is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
+most 64 ASCII bytes: without it the plugins disable and the server stops.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
