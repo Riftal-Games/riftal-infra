@@ -1,0 +1,18 @@
+# start-instance.sh copies this to /data/plugin_data/RiftalEffects/config.yml
+# on every boot, so it stays authoritative; PluginBase::saveDefaultConfig()
+# never overwrites a file that already exists there.
+#
+# Only `database` is overridden. The plugin fills every top-level key absent
+# from this file with its shipped value (riftal-game's ConfigDefaults), so the
+# cue table and tuning follow the phar. The schema is the one compose creates,
+# riftal_dev. The password stays empty: RiftalGames\Lib\Database\
+# DatabaseSettings reads the effects login's password from
+# RIFTAL_DB_PASSWORD_EFFECTS in the instance's environment, and throws if this
+# file holds one too (ADR 008 item 5).
+database:
+  host: "mysql"
+  schema: "riftal_dev"
+  username: "effects"
+  password: ""
+  port: 3306
+  worker-limit: 1

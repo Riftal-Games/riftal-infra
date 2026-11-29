@@ -164,8 +164,8 @@ path. A `wslc run` of either instance needs the same `-v` and command.
 `/etc/riftal/pit` and run `plugins/deliver-pit-index.sh` straight after the world
 index delivery. It checks every file against `pit.sha256`, stops the boot naming
 any that differs or is missing, then copies `pit_index.json` into
-`/data/plugin_data/RiftalMines/`, `RiftalRanks/`, `RiftalCells/`, `RiftalGangs/`
-and `RiftalRiots/`, with all 15 sets (`mine_sets/layer_01.bin` to `layer_14.bin`
+`/data/plugin_data/RiftalMines/`, `RiftalRanks/`, `RiftalCells/`, `RiftalGangs/`,
+`RiftalRiots/` and `RiftalEffects/`, with all 15 sets (`mine_sets/layer_01.bin` to `layer_14.bin`
 and `contested.bin`) beside it in each. RiftalCustody gets no file (spec 026,
 ADR 014 item 4). A `wslc run` of either instance needs the same `-v` and command.
 
