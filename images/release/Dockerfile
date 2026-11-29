@@ -1,6 +1,6 @@
 # The release image: the pinned core image, which is ubuntu:24.04 underneath
-# (hard rule 7), plus the production plugin phars, the built zones and the world
-# index. deploy/release-image.sh builds it and names the tag.
+# (hard rule 7), plus the production plugin phars, the built zones, the world
+# index and the pit files. deploy/release-image.sh builds it and names the tag.
 # The tag is its own argument and its default names a tag that does not exist,
 # so a build that is not given the pinned image fails instead of taking whatever
 # local-pocketmine-mp was built last.
@@ -19,10 +19,11 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # stop deciding which build runs. The file modes are set in the build context by
 # deploy/release-image.sh, and the directory modes are set here so the umask
 # of whoever built the image does not decide them.
-# /etc/riftal holds the world index and every built zone, and /opt/riftal/boot
-# the delivery and seeding scripts, level-args.sh and the digest list of the
-# index and each zone's manifest, under the same ownership. start-release.sh
-# reads neither.
+# /etc/riftal holds the world index, the pit files and every built zone, and
+# /opt/riftal/boot the delivery and seeding scripts, level-args.sh and the
+# digest list of the index and each zone's manifest, under the same ownership.
+# Of these start-release.sh runs only deliver-pit-index.sh, which reads
+# /etc/riftal/pit.
 COPY --chown=0:0 plugins/ /opt/riftal/plugins/
 COPY --chown=0:0 plugin_data/ /opt/riftal/plugin_data/
 COPY --chown=0:0 resource_packs/ /opt/riftal/resource_packs/

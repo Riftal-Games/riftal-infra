@@ -27,7 +27,8 @@
 # whose designer/levels holds committed locks, read with LEVEL_LOCKS_DIR unset,
 # a lock that is not tracked is refused by name and the tracked ones are baked.
 # In the
-# image, the world index and the three boot scripts equal the checkout's,
+# image, the world index, the pit files and the four boot scripts equal the
+# checkout's, a pit file that differs from pit.sha256 is refused before a build,
 # /etc/riftal/levels holds the locked zones and no other, each hashing to its
 # manifest, the digest list checks and the labels record them, and pocketmine
 # can write nothing under /etc/riftal or /opt/riftal/boot.
@@ -40,11 +41,11 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=73
+EXPECTED_ASSERTIONS=76
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
-boot_scripts=(deliver-world-index.sh seed-levels.sh level-args.sh)
+boot_scripts=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh)
 resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
 
 git_fixture() {
@@ -55,12 +56,13 @@ copy_release_files() {
   mkdir -p "$1/deploy" "$1/designer" "$1/images/release" "$1/images/plugins/instance-only"
   cp "$DIR/release-image.sh" "$1/deploy/"
   cp "$DIR/../designer/world_index.json" "$1/designer/"
+  cp -R "$DIR/../designer/pit" "$1/designer/"
   for name in "${boot_scripts[@]}"; do cp "$DIR/../images/plugins/$name" "$1/images/plugins/"; done
   cp "$DIR/../images/core-image.sh" "$DIR/../images/core-image.sha" "$1/images/"
   cp "$DIR/../images/release/Dockerfile" "$DIR/../images/release/start-release.sh" "$1/images/release/"
   cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" "$1/images/plugins/"
   cp -R "$DIR/../images/plugins/resource_packs" "$1/images/plugins/"
-  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$1/images/plugins/instance-only/"
+  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$1/images/plugins/instance-only/"
 }
 # $1 a new repository root holding one commit of the release files.
 commit_checkout() {
@@ -300,6 +302,17 @@ else
   fail "a boot script that cannot be copied failed without saying which: $out"
 fi
 
+commit_checkout "$work/badpit"
+printf '\n' >> "$work/badpit/designer/pit/pit_index.json"
+git_fixture -C "$work/badpit" commit -q -a -m pit
+if out="$(release_from "$work/badpit" 2>&1)"; then
+  fail "a pit index that differs from pit.sha256 was accepted"
+elif grep -qF "differs from its pit.sha256" <<<"$out" && [ -z "$(docker image ls -q "$image")" ]; then
+  pass "a pit index that differs from pit.sha256 is refused before a build"
+else
+  fail "a pit index that differs from pit.sha256 was refused without saying why: $out"
+fi
+
 # $1 a checkout, built with the default locks directory.
 release_default_locks() {
   (
@@ -476,9 +489,17 @@ else
     [ "$got" = "$want" ] || mismatch=$((mismatch + 1))
   done
   if [ "$mismatch" -eq 0 ]; then
-    pass "the three boot scripts in /opt/riftal/boot are the files in images/plugins byte for byte"
+    pass "the four boot scripts in /opt/riftal/boot are the files in images/plugins byte for byte"
   else
     fail "$mismatch boot script(s) differ from images/plugins"
+  fi
+
+  want_pit="$(cd "$DIR/../designer/pit" && sha256sum pit.sha256 pit_index.json mine_sets/*.bin)"
+  got_pit="$(in_image bash -c 'cd /etc/riftal/pit && sha256sum pit.sha256 pit_index.json mine_sets/*.bin' || true)"
+  if [ "$got_pit" = "$want_pit" ]; then
+    pass "/etc/riftal/pit holds designer/pit's manifest, index and mine sets byte for byte"
+  else
+    fail "/etc/riftal/pit holds: $got_pit"
   fi
 
   want_zones="$(ls "$locks" | sed 's/\.lock\.json$//')"

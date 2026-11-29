@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the ten production phars in
+# pinned by images/core-image.sha plus the eleven production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS go in the same place.
 # The resource packs and their resource_packs.yml go in
@@ -23,8 +23,10 @@
 #
 # The image also carries designer/world_index.json at /etc/riftal, every zone
 # with a lock at /etc/riftal/levels/<zone>, and the boot scripts and the digest
-# list of the index and manifests at /opt/riftal/boot (ADR 043).
-# start-release.sh reads none of them. Each zone is
+# list of the index and manifests at /opt/riftal/boot (ADR 043). It carries
+# designer/pit's index, mine position sets and manifest at /etc/riftal/pit, and
+# the build is refused when they differ from that manifest. start-release.sh
+# runs deliver-pit-index.sh on them and reads nothing else of these. Each zone is
 # copied out of its build volume through the pinned core image, and the build
 # is refused, naming the zone, before docker build when the volume is missing,
 # its manifest's content_sha256 differs from the lock's, its tree does not hash
@@ -60,7 +62,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 REQUIRED_PHARS=(
   RiftalCustody.phar RiftalAccounts.phar contracts.phar
-  RiftalMines.phar RiftalRanks.phar RiftalEconomy.phar
+  RiftalMines.phar RiftalRanks.phar RiftalCells.phar RiftalEconomy.phar
   RiftalGangs.phar RiftalRiots.phar RiftalPlots.phar RiftalAnvil.phar
 )
 
@@ -70,7 +72,7 @@ SHIPPED_PLUGINS=(RiftalDownstreamLimit.php)
 
 # The scripts the image carries in /opt/riftal/boot, byte for byte the files in
 # images/plugins.
-BOOT_SCRIPTS=(deliver-world-index.sh seed-levels.sh level-args.sh)
+BOOT_SCRIPTS=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh)
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game
 # commit, $4 the riftal-infra commit, each a full 40-character sha. Prints the
@@ -239,9 +241,10 @@ tracked_locks() {
   return "$bad"
 }
 
-# $1 the build context. Lays out etc/ and boot/ in it: the world index, every
-# zone with a lock, the boot scripts and the digest list of the index and of
-# each zone's manifest. Sets INDEX_SHA and LEVELS_LABEL to what the labels hold.
+# $1 the build context. Lays out etc/ and boot/ in it: the world index, the pit
+# files, every zone with a lock, the boot scripts and the digest list of the
+# index and of each zone's manifest. Sets INDEX_SHA and LEVELS_LABEL to what the
+# labels hold.
 # The locks are those of designer/levels, each tracked at HEAD, unless
 # LEVEL_LOCKS_DIR names another directory, which is not checked against git.
 # The caller tests this function's status, which turns errexit off inside it,
@@ -249,7 +252,7 @@ tracked_locks() {
 bake_levels() {
   local ctx="$1" locks="${LEVEL_LOCKS_DIR:-$SCRIPT_DIR/../designer/levels}"
   local prefix="${LEVEL_VOLUME_PREFIX:-riftal_smoke_level_}" index="$SCRIPT_DIR/../designer/world_index.json"
-  local lock zone pair list name digest
+  local lock zone pair list name digest pit="$SCRIPT_DIR/../designer/pit"
   INDEX_SHA="" LEVELS_LABEL=""
 
   if ! command -v jq >/dev/null 2>&1; then
@@ -272,6 +275,13 @@ bake_levels() {
   mkdir -p "$ctx/etc/levels" "$ctx/boot" || return 1
   cp "$index" "$ctx/etc/world_index.json" || return 1
   INDEX_SHA="$(sha256sum "$ctx/etc/world_index.json" | cut -d' ' -f1)" || return 1
+  mkdir -p "$ctx/etc/pit/mine_sets" || return 1
+  cp "$pit/pit.sha256" "$pit/pit_index.json" "$ctx/etc/pit/" || return 1
+  cp "$pit"/mine_sets/*.bin "$ctx/etc/pit/mine_sets/" || return 1
+  if ! (cd "$ctx/etc/pit" && sha256sum --check --quiet pit.sha256); then
+    printf '::error::%s differs from its pit.sha256, which every boot checks\n' "$pit"
+    return 1
+  fi
   list="$INDEX_SHA  /etc/riftal/world_index.json"$'\n'
   for lock in "$locks"/*.lock.json; do
     [ -e "$lock" ] || break
@@ -362,7 +372,7 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalMines RiftalRanks RiftalEconomy; do
+  for name in RiftalAccounts RiftalMines RiftalRanks RiftalCells RiftalEconomy; do
     mkdir -p "$ctx/plugin_data/$name"
     cp "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml"
     chmod 0444 "$ctx/plugin_data/$name/config.yml"

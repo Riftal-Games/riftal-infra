@@ -570,10 +570,10 @@ container runtime that serves labels, and fixture files, and starts no container
 run from a clean checkout of riftal-infra, builds an image on top of the pinned core
 image, `../images/core-image.sha`, which is `ubuntu:24.04` underneath and must
 already be on the daemon, since nothing here builds or pulls it. The image adds
-ten production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+eleven production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
-`RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`, `RiftalPlots.phar`
-and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
+`RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
+`RiftalPlots.phar` and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
 plugin `RiftalDownstreamLimit.php` from `../images/plugins`. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
@@ -597,7 +597,11 @@ The image also carries what an instance needs to join a level (ADR 043):
   with no lock at all is refused too. `LEVEL_LOCKS_DIR` and `LEVEL_VOLUME_PREFIX`
   override the locks directory and the volume prefix, which the self-tests use to
   build from volumes of their own.
-- `/opt/riftal/boot/deliver-world-index.sh`, `seed-levels.sh` and `level-args.sh`,
+- `/etc/riftal/pit/`: `pit_index.json`, the mine position sets and `pit.sha256`
+  from `../designer/pit` at the infra commit in the tag. The build is refused
+  before `docker build` when they differ from `pit.sha256`.
+- `/opt/riftal/boot/deliver-world-index.sh`, `deliver-pit-index.sh`,
+  `seed-levels.sh` and `level-args.sh`,
   byte for byte the files in `../images/plugins`, and
   `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
   zone's `level-manifest.json`, the record of what the tag holds. `level-args.sh` is
@@ -610,23 +614,28 @@ All of it is owned by root, files 0444, scripts 0555 and directories 0755, so
 `<zone>=<content_sha256>:<tree_sha256>`, comma separated. One image carries every zone,
 so one tag holds the levels of every instance.
 
-`start-release.sh` reads none of these: it does not check the digest list, deliver
-the index or seed a level (riftal-infra#1552).
+On every boot `start-release.sh` runs `deliver-pit-index.sh`, after its other
+checks have passed. It checks `/etc/riftal/pit` against `pit.sha256` and copies
+the index and the sets into the data folders of RiftalMines, RiftalRanks,
+RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects, and a file that is
+missing or differs stops the boot. `start-release.sh` does not check the digest
+list, deliver the world index or seed a level (riftal-infra#1552).
 
 The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
 RiftalAccounts, contracts and `RiftalDownstreamLimit.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
-`RiftalMines`, `RiftalRanks` and `RiftalEconomy`, space or comma separated, and
-a name outside those three stops the boot. The instance sets `RIFTAL_DB_HOST`
+`RiftalMines`, `RiftalRanks`, `RiftalCells` and `RiftalEconomy`, space or comma
+separated, and a name outside those four stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
 dev stack uses. The password of Accounts and of each added plugin comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|MINES|RANKS|ECONOMY>`, and a missing one stops the
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|MINES|RANKS|CELLS|ECONOMY>`, and a missing one stops the
 boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
-is what the label can be compared with.
+is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
+most 64 ASCII bytes: without it the plugins disable and the server stops.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
@@ -655,7 +664,7 @@ riftal-game. The file itself is not put in the image.
 
 The phars come from riftal-game's build. The recipes are in
 `../images/README.md` (Custody, Accounts, contracts) and in
-`../images/plugins/instance-only/README.md` (Mines, Ranks, Economy). The script
+`../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy). The script
 refuses a missing or empty one by name, and carries no dev-only plugin.
 
 Gangs, Riots, Plots and Anvil use the RiftalCustody recipe in
@@ -673,7 +682,7 @@ cp "$OUT/anvil.phar" RiftalAnvil.phar
 
 The image carries these four, but `start-release.sh` loads none of them: it
 gives them no roster entry, login or config, so `RIFTAL_PLUGINS` offers only
-Mines, Ranks and Economy. The dev stack's `instance` loads Gangs from
+Mines, Ranks, Cells and Economy. The dev stack's `instance` loads Gangs from
 `../images/plugins/instance-only/` (riftal-infra#697), not from the image.
 
 The tag is
@@ -712,7 +721,7 @@ file, the absence of a `latest` tag and the refusal of an existing tag. It runs
 a committed copy of the release files in a temporary repository, from another
 repository's directory, so the commit it checks is the one read from beside the
 script. In the image it checks each phar byte for byte,
-that `/opt/riftal/plugins` holds exactly the ten, that they are owned by
+that `/opt/riftal/plugins` holds exactly those files, that they are owned by
 root and mode 444, that their directories are root-owned and mode 755, that
 `pocketmine` can write none of them, that `/plugins` holds no phar, the Ubuntu
 24.04 release file, the `pocketmine` user and the pinned core revision label. It
@@ -725,19 +734,21 @@ stack's build volumes or the committed locks. It refuses, naming the zone, a loc
 with no volume (and leaves none created), a manifest whose `content_sha256` is not
 the lock's, a tree that is not its manifest's and a lock built on another core
 image, and refuses a locks directory with no lock, each before a build. In the
-image it checks that the index and the three boot scripts equal the checkout's
-files byte for byte, that `/etc/riftal/levels` holds exactly the locked zones and
+image it checks that the index, the pit files and the four boot scripts equal the
+checkout's files byte for byte, that `/etc/riftal/levels` holds exactly the locked zones and
 that each hashes to its manifest, that the two labels recording them match, that the digest
 list checks and lists the index and each manifest, that everything under
 `/etc/riftal` and `/opt/riftal/boot` is root-owned with the modes above, and that
-`pocketmine` can write none of it. It needs the pinned core image on the daemon.
+`pocketmine` can write none of it. A pit index that differs from `pit.sha256` is
+refused before a build. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, ten of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, eleven of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
-tag's version. It also checks the refusals above, the rendered configs and that
-the server's user cannot add a file to `/opt/riftal/plugins`. The build needs a
+tag's version. It also checks the refusals above, the rendered configs, the pit
+files delivered into the Mines, Ranks and Cells data folders, a boot without them
+refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The build needs a
 level, so the tags carry one fixture zone from a `riftal_smoke_` volume and a lock
 of the self-test's own. `instance-levels-check-selftest.sh` covers `level-args.sh`
 through the check that sources it.
