@@ -341,6 +341,10 @@ eligibility level`. With none mounted and no delivery step:
 `boot-selftest.sh` repeats both outcomes, and the unset-password refusal, in CI
 with a stand-in phar, since CI cannot read riftal-game.
 
+`../deliver-pit-index.sh` puts `pit_index.json` and the position sets in the same
+folder, for a build that reads the pit index where `pit` is loaded.
+`selftest.sh` holds that delivery.
+
 ## `RiftalPlots` and the `plots` login
 
 `RiftalPlots.phar` loads on `instance` and on `instance-b`
