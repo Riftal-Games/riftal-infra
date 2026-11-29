@@ -5,8 +5,8 @@
 # directory and /plugins is the ./plugins bind instance-b shares, so the
 # roster is assembled in the container's own disposable filesystem: every
 # plugin at the top of /plugins, plus RiftalMines.phar, RiftalRanks.phar,
-# RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar and RiftalCells.phar
-# once built. It mounts nothing and
+# RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar, RiftalCells.phar and
+# RiftalLogo.phar once built. It mounts nothing and
 # runs as uid 1000, so /data/plugin_data on a fresh volume stays writable by
 # PocketMine.
 #
@@ -139,12 +139,40 @@ fi
 
 if [ -f "$here/RiftalCells.phar" ]; then
 	# RiftalCells declares depend: [RiftalContracts, RiftalAccounts], both at
-	# the top of /plugins and so already in the roster. It opens no database
-	# connection and carries no login, and its shipped config is the one it
-	# writes for itself, so nothing is rendered onto the volume. The pit index
-	# it reads is in its data folder from deliver-pit-index.sh.
+	# the top of /plugins and so already in the roster. Its shipped config
+	# names a schema this stack does not have and it connects on enable, so
+	# without the config copied here and a password it fails its enable, as
+	# for RiftalRanks. The pit index it reads is in its data folder from
+	# deliver-pit-index.sh.
+	if [ -z "${RIFTAL_DB_PASSWORD_CELLS:-}" ]; then
+		echo "start-instance.sh: RiftalCells.phar is built and RIFTAL_DB_PASSWORD_CELLS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalCells
+	cp "$here/RiftalCells.config.yml" /data/plugin_data/RiftalCells/config.yml
 	cp "$here/RiftalCells.phar" "$roster/"
 fi
+
+if [ -f "$here/RiftalLogo.phar" ]; then
+	# RiftalLogo opens no database connection and carries no login, so nothing
+	# is rendered onto the volume.
+	cp "$here/RiftalLogo.phar" "$roster/"
+fi
+
+# RIFTAL_RESOURCE_PACK=on stages the pack in /plugins/resource_packs into
+# /data/resource_packs, with the resource_packs.yml that forces it, so a joining
+# client is sent the pack and refused when it declines. It is off unless asked
+# for, so no rig or dev stack boots with a forced pack by accident. /data is a
+# volume that outlives the container, so off removes what an earlier boot with
+# on staged, or the volume would keep forcing the pack.
+case "${RIFTAL_RESOURCE_PACK:-off}" in
+on) bash /plugins/resource_packs/stage-resource-pack.sh /data/resource_packs ;;
+off) rm -f /data/resource_packs/resource_packs.yml /data/resource_packs/bbstudio_RP.mcpack ;;
+*)
+	echo "start-instance.sh: RIFTAL_RESOURCE_PACK is \"$RIFTAL_RESOURCE_PACK\"; the choices are on and off" >&2
+	exit 1
+	;;
+esac
 
 cd /opt/pocketmine
 read -ra pm_args <<<"${POCKETMINE_ARGS:-}"

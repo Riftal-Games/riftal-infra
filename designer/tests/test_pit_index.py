@@ -23,7 +23,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "set_4x2x3.bin"
 SCRIPT = Path(__file__).resolve().parents[2] / "images" / "plugins" / "deliver-pit-index.sh"
 BED_BLOCKS = [19140, 17916, 16668, 15492, 14388, 13356, 12324, 11292, 10404, 9348, 8508, 7740, 6900, 11718]
 CONTESTED_BLOCKS = 5824
-INDEX_PLUGINS = ("RiftalMines", "RiftalRanks", "RiftalCells")
+INDEX_PLUGINS = ("RiftalMines", "RiftalRanks", "RiftalCells", "RiftalGangs", "RiftalRiots")
 SETS = (*(set_name(layer) for layer in range(1, 15)), CONTESTED)
 # Bits 0, 3, 10, 17 and 20 of a 4 x 2 x 3 box at (10, 60, -3), i = ((y - oy) * 3 + (z - oz)) * 4 + (x - ox), worked by hand.
 FIXTURE_POINTS = [(10, 60, -3), (13, 60, -3), (12, 60, -1), (11, 61, -2), (10, 61, -1)]
@@ -178,7 +178,7 @@ def deliver(tmp_path: Path, pit: Path, *command: str) -> tuple[subprocess.Comple
 
 
 @needs_script
-def test_a_boot_delivers_the_index_and_all_15_sets_to_three_folders_then_starts(tmp_path: Path) -> None:
+def test_a_boot_delivers_the_index_and_all_15_sets_to_five_folders_then_starts(tmp_path: Path) -> None:
     done, data = deliver(tmp_path, OUT_DIR, "printf", "%s|", "started")
     assert (done.returncode, done.stdout) == (0, "started|")
     assert sorted(p.name for p in data.iterdir()) == sorted(INDEX_PLUGINS)
@@ -290,3 +290,38 @@ def test_transit_holds_both_ends_of_every_flight_the_gate_hall_and_the_first_dec
 
 def test_the_open_pit_in_front_of_a_bay_and_the_middle_of_bridge_1_south_are_not_transit() -> None:
     assert not transit_at(committed_index(), np.array([[0, 208, 70], [0, 150, 80], [0, 208, 104]])).any()
+
+
+def test_the_quarry_and_farm_doorways_are_disjoint_walk_in_boxes_inside_the_forecourt() -> None:
+    index = committed_index()
+    forecourt = index["gate"]["forecourt"]
+    quarry, farm = index["doorways"]["portal_quarry"], index["doorways"]["portal_farm"]
+    for door in (quarry, farm):
+        assert door["world"] == "pit"
+        assert all(forecourt["min"][i] <= door["min"][i] <= door["max"][i] <= forecourt["max"][i] for i in range(3))
+        assert [door["max"][i] - door["min"][i] + 1 for i in range(3)] == [3, 3, 3]
+    assert quarry["max"][0] < farm["min"][0]
+
+
+def test_each_yard_exit_surrounds_the_yards_spawn_and_names_the_way_back_to_its_doorway() -> None:
+    index = committed_index()
+    locations = json.loads((Path(__file__).resolve().parents[1] / "world_index.json").read_text(encoding="utf-8"))["locations"]
+    spawns = {l["world"]: l["pos"] for l in locations if l["name"].endswith("_spawn")}
+    for yard in ("lumber", "quarry", "farm"):
+        area = index["doorways"][f"{yard}_exit"]
+        assert area["world"] == yard
+        assert all(area["min"][i] <= spawns[yard][i] <= area["max"][i] for i in range(3))
+        assert [area["max"][i] - area["min"][i] + 1 for i in range(3)] == [5, 3, 5]
+        assert f"portal_{yard}_out" in index["points"]
+    assert (index["doorways"]["quarry_exit"]["min"][1], index["doorways"]["farm_exit"]["min"][1]) == (40, 41)
+
+
+def test_the_quarry_and_farm_out_points_stand_in_front_of_their_doorways_inside_the_forecourt() -> None:
+    index = committed_index()
+    forecourt = index["gate"]["forecourt"]
+    for yard in ("quarry", "farm"):
+        door, out = index["doorways"][f"portal_{yard}"], index["points"][f"portal_{yard}_out"]
+        assert all(forecourt["min"][i] <= out[i] <= forecourt["max"][i] for i in range(3))
+        assert out[1] == door["min"][1] and out[0] == (door["min"][0] + door["max"][0]) // 2
+        assert out[2] < door["min"][2]
+        assert not all(door["min"][i] <= out[i] <= door["max"][i] for i in range(3))

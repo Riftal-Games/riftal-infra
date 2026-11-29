@@ -70,9 +70,14 @@ shield_window_minutes: 360
 # a gang holds in the contested mine to take control. A whole number from 1.
 capture_seconds: 600
 
-# gangs/docs/tuning-numbers.md: seconds between presence checks in the
-# contested mine. A whole number from 1.
+# gangs/docs/tuning-numbers.md: seconds between presence checks in the hall
+# under the tower. A whole number from 1.
 capture_round_seconds: 1
+
+# gangs/docs/tuning-numbers.md: the lease each round's capture.progress
+# effect state carries, docs/specs/030-effects-layer.md's default. A whole
+# number above capture_round_seconds.
+capture_progress_lease_seconds: 15
 
 # gangs/docs/tuning-numbers.md: seconds between each instance's asks for a
 # capture attempt to tell the controlling gang's members of. A whole number
@@ -81,5 +86,16 @@ capture_alert_poll_seconds: 2
 
 # The file in this plugin's data folder where riftal-infra delivers the
 # designer's world_index.json; resources/ bundles none. Its one world with
-# role "contested" is the contested mine.
+# role "contested" is where the shield notice counts.
 world_index: "world_index.json"
+
+# docs/pit/plan.md 10.4: the contested mine is the cylinder the pit index
+# names under "contested", a position set in the pit world, and only its
+# positions are gated. Capture presence counts in the hall under the tower
+# (Q14), as the same index zones it. index is a file in this plugin's data
+# folder, its mine_sets/ beside it; resources/ bundles none. Only an instance
+# with the pit world loaded reads them, gates breaks and runs capture rounds,
+# and there the plugin does not enable without them.
+pit:
+  world: "pit"
+  index: "pit_index.json"

@@ -21,10 +21,15 @@ world_index: "world_index.json"
 
 rank_order: ["A", "B", "C"]
 
-anti_afk_min_break_interval_ms: 100
+pit_index: "pit_index.json"
+pit_world: "pit"
+pit_name: "pit"
 
-login_hold_seconds: 10
-login_refusal_location: "mine_a_spawn"
+too_deep:
+  grace_seconds: 10
+  check_ticks: 10
+
+anti_afk_min_break_interval_ms: 100
 
 rankup:
   B: {cost_minor_units: 100, blocks_mined: 50}

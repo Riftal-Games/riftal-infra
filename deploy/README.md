@@ -603,7 +603,7 @@ The image also carries what an instance needs to join a level (ADR 043):
   zone's `level-manifest.json`, the record of what the tag delivers.
 
 All of it is owned by root, files 0444, scripts 0555 and directories 0755, so
-`pocketmine` can replace none of it. Two labels join the six below:
+`pocketmine` can replace none of it. Two of the labels below record them,
 `org.riftal.world-index-sha256` and `org.riftal.levels`, each zone as
 `<zone>=<content_sha256>:<tree_sha256>`, comma separated. One image carries every zone
 and `RIFTAL_LEVEL_ZONES` selects, so one tag serves every instance.
@@ -713,10 +713,11 @@ commit), when git cannot report its status, or when a tracked file differs from
 not inputs and do not refuse it. Build from a committed, clean checkout of the
 commit being released.
 
-The image records what it holds in eight labels: `org.riftal.core-image`,
+The image records what it holds in nine labels: `org.riftal.core-image`,
 `org.riftal.phars` (each phar's sha256), `org.riftal.script-plugins` (each
 script plugin's sha256), `org.riftal.game-commit`,
 `org.riftal.infra-commit`, `org.riftal.grants-sha256`,
+`org.riftal.resource-pack` (the sha256 of the studio's pack),
 `org.riftal.world-index-sha256` and `org.riftal.levels`.
 Recording the tag in `../instances/<id>/image` is a deploy, and an instance
 started from the image runs the image's own phars.
@@ -772,6 +773,23 @@ and `RIFTAL_SEED_CHOWN` set to any value, empty included, are refused too, since
 the tag's and whose tree is not is refused by `seed-levels.sh` with nothing under
 `/data/worlds`. `instance-levels-check-selftest.sh` runs unchanged against the
 shared `level-args.sh`.
+
+### Resource pack
+
+The pit's logo is drawn by the studio's resource pack (spec 028), so the image
+carries `bbstudio_RP.mcpack` and a `resource_packs.yml` with `force_resources:
+true` in `/opt/riftal/resource_packs`, read-only to `pocketmine`. Each boot
+runs `stage-resource-pack.sh`, which checks the pack against its recorded
+sha256 and installs both files into `/data/resource_packs`, where PocketMine
+reads them, so the image tag decides which pack a client is sent. A client that
+declines the pack is refused at login. The source is `images/plugins/resource_packs/`,
+and `images/resource-pack-selftest.sh` pins the pack's sha256, manifest, the
+yml and the staging, with no container engine. The dev stack's instance stages
+the same files when `RIFTAL_RESOURCE_PACK=on`. Otherwise it boots without
+them and removes any pack and `resource_packs.yml` an earlier boot with `on`
+left on the volume; `devtools/test-server/rebuild.sh` in riftal-pm sets it on
+`riftal-test-instance`. A new studio export replaces the file, its `.sha256`
+and the three constants in the self-test together.
 
 ## Environment
 

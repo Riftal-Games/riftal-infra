@@ -16,19 +16,33 @@ database:
 world_index: "world_index.json"
 
 # Lowest first, each name once. Every new account starts on the first entry. M6 extends it.
+# The k-th entry opens pit layer k, spec 026: a break on a deeper layer's
+# mine is refused, and only blocks from the rank's own layer count.
 rank_order: ["A", "B", "C"]
+
+# The pit index and its layer position sets, a path inside this plugin's data
+# folder, where riftal-infra's deliver-pit-index.sh delivers them. The plugin
+# refuses to enable without them; no copy is bundled under resources/.
+# pit_world is the pit's world folder name, the only world the layer gate reads.
+# pit_name is the pit's riot key prefix, riots' pit.name, so layer k riots
+# under <pit_name>_l<kk>.
+pit_index: "pit_index.json"
+pit_world: "pit"
+pit_name: "pit"
+
+# Going too deep, docs/pit/plan.md 7.4: a player on a layer deeper than their
+# rank's is warned for grace_seconds, docs/tuning-numbers.md's "Too-deep
+# grace", then made instigator of a riot there. check_ticks is how often each
+# online player's zone is read (ranks/docs/tuning-numbers.md). Only an
+# instance with the pit world loaded watches.
+too_deep:
+  grace_seconds: 10
+  check_ticks: 10
 
 # docs/tuning-numbers.md's "Anti-AFK minimum block-break interval", design
 # plan §4.3. A mined block that follows the same player's previous one by
 # less than this many milliseconds does not count toward the milestone.
 anti_afk_min_break_interval_ms: 100
-
-# riftal-game#206. A login in a mine above the first rank waits this long for
-# its own rank to load (ranks/docs/tuning-numbers.md) before it is refused:
-# sent to this world_index location, the one mines' join teleport ships with,
-# or disconnected when the location is missing, gated or not loaded here.
-login_hold_seconds: 10
-login_refusal_location: "mine_a_spawn"
 
 # docs/tuning-numbers.md's rank-up money cost and blocks-mined milestone, per
 # rank, design plan §4.2, keyed by the rank reached. Every rank but the first.
