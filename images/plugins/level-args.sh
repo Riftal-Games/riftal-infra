@@ -1,10 +1,9 @@
 #!/bin/bash
 # Sourced, never run. The rule one instance definition's RIFTAL_LEVEL_ZONES and
-# POCKETMINE_ARGS must meet. deploy/instance-levels-check.sh sources it in CI, and
-# the release image carries a copy in /opt/riftal/boot so that a boot can apply
-# the same rule (ADR 043 item 3); start-release.sh does not source it. Each
-# *_findings function takes its values as arguments, prints one finding per line
-# and returns 1 when it printed any.
+# POCKETMINE_ARGS must meet, one copy for deploy/instance-levels-check.sh in CI
+# and for the release image's start command (ADR 043 item 3), so the file CI read
+# is the rule the boot applies. Each *_findings function takes its values as
+# arguments, prints one finding per line and returns 1 when it printed any.
 #
 # A value is non-empty and holds letters, digits, space and _ . , : = / @ + -
 # only. A zone matches [a-z0-9_]+ and none repeats. POCKETMINE_ARGS is split on
