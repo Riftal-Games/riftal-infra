@@ -4,16 +4,17 @@
 # balance ledger as one made on `instance` (spec 017 criterion 20, ADR 022,
 # riftal-infra#348). It loads RiftalPlots too, so a claim made there is written
 # to the shared database through the plots login (spec 017 criterion 4,
-# riftal-infra#345); it hosts `plots_b`, never the `plots` level. RiftalMines,
-# RiftalRanks and RiftalGangs serve `instance`'s worlds alone and stay off it.
+# riftal-infra#345); it hosts `plots_b`, never the `plots` level. RiftalEffects
+# loads on every instance, so a preference chosen on one holds on the other
+# (spec 030). RiftalMines, RiftalRanks and RiftalGangs serve `instance`'s
+# worlds alone and stay off it.
 #
-# start-instance.sh loads whichever of RiftalMines, RiftalRanks, RiftalEconomy,
-# RiftalPlots and RiftalGangs sit beside it, on top of every plugin at the top
-# of /plugins. A copy staged in this container's own filesystem with
-# RiftalEconomy and RiftalPlots alone beside it gives instance-b that roster,
-# with the same config copy and the same refusal of a missing
-# RIFTAL_DB_PASSWORD_ECONOMY or RIFTAL_DB_PASSWORD_PLOTS as `instance`, and
-# writes nothing into the ./plugins bind both instances share.
+# start-instance.sh loads whichever of its optional phars sit beside it, on top
+# of every plugin at the top of /plugins. A copy staged in this container's own
+# filesystem with RiftalEconomy, RiftalPlots and RiftalEffects alone beside it
+# gives instance-b that roster, with the same config copy and the same refusal
+# of a missing RIFTAL_DB_PASSWORD_<NAME> as `instance`, and writes nothing into
+# the ./plugins bind both instances share.
 set -euo pipefail
 
 only=/plugins/instance-only
@@ -24,5 +25,8 @@ if [ -f "$only/RiftalEconomy.phar" ]; then
 fi
 if [ -f "$only/RiftalPlots.phar" ]; then
 	cp "$only/RiftalPlots.phar" "$only/RiftalPlots.config.yml" "$staged/"
+fi
+if [ -f "$only/RiftalEffects.phar" ]; then
+	cp "$only/RiftalEffects.phar" "$only/RiftalEffects.config.yml" "$staged/"
 fi
 exec bash "$staged/start-instance.sh"

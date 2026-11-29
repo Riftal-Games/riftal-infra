@@ -4,7 +4,9 @@
 # in /plugins or in a reused /plugins volume is ever loaded, and the image tag
 # decides which build runs.
 #
-# RiftalCustody, RiftalAccounts and contracts load on every instance. The
+# RiftalCustody, RiftalAccounts, contracts and RiftalEffects load on every
+# instance; RiftalEffects plays cues wherever a player is and keeps their
+# preferences in the shared database (spec 030). The
 # instance adds RiftalMines, RiftalRanks and RiftalEconomy by naming them in
 # RIFTAL_PLUGINS, separated by spaces or commas. Each plugin's config goes to
 # /data/plugin_data on every boot with the database host and schema from
@@ -28,7 +30,7 @@
 set -euo pipefail
 
 ROOT=/opt/riftal
-ALWAYS=(RiftalCustody RiftalAccounts contracts)
+ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects)
 OPTIONAL=(RiftalMines RiftalRanks RiftalEconomy)
 SCRIPTS=(RiftalDownstreamLimit.php)
 
@@ -52,7 +54,7 @@ for name in "${requested[@]}"; do
 	selected+=("$name")
 done
 
-with_login=(RiftalAccounts "${selected[@]}")
+with_login=(RiftalAccounts RiftalEffects "${selected[@]}")
 for name in "${with_login[@]}"; do
 	var="RIFTAL_DB_PASSWORD_${name#Riftal}"
 	var="${var^^}"

@@ -570,10 +570,11 @@ container runtime that serves labels, and fixture files, and starts no container
 run from a clean checkout of riftal-infra, builds an image on top of the pinned core
 image, `../images/core-image.sha`, which is `ubuntu:24.04` underneath and must
 already be on the daemon, since nothing here builds or pulls it. The image adds
-ten production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
-`RiftalAccounts.phar`, `contracts.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
-`RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`, `RiftalPlots.phar`
-and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
+eleven production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+`RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`,
+`RiftalMines.phar`, `RiftalRanks.phar`, `RiftalEconomy.phar`,
+`RiftalGangs.phar`, `RiftalRiots.phar`, `RiftalPlots.phar` and
+`RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
 plugin `RiftalDownstreamLimit.php` from `../images/plugins`. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
@@ -617,13 +618,13 @@ The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts and `RiftalDownstreamLimit.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+RiftalAccounts, contracts, RiftalEffects and `RiftalDownstreamLimit.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks` and `RiftalEconomy`, space or comma separated, and
 a name outside those three stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
-dev stack uses. The password of Accounts and of each added plugin comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|MINES|RANKS|ECONOMY>`, and a missing one stops the
+dev stack uses. The password of Accounts, Effects and each added plugin comes from
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|ECONOMY>`, and a missing one stops the
 boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with.
@@ -655,7 +656,7 @@ riftal-game. The file itself is not put in the image.
 
 The phars come from riftal-game's build. The recipes are in
 `../images/README.md` (Custody, Accounts, contracts) and in
-`../images/plugins/instance-only/README.md` (Mines, Ranks, Economy). The script
+`../images/plugins/instance-only/README.md` (Mines, Ranks, Economy, Effects). The script
 refuses a missing or empty one by name, and carries no dev-only plugin.
 
 Gangs, Riots, Plots and Anvil use the RiftalCustody recipe in
@@ -712,7 +713,7 @@ file, the absence of a `latest` tag and the refusal of an existing tag. It runs
 a committed copy of the release files in a temporary repository, from another
 repository's directory, so the commit it checks is the one read from beside the
 script. In the image it checks each phar byte for byte,
-that `/opt/riftal/plugins` holds exactly the ten, that they are owned by
+that `/opt/riftal/plugins` holds exactly the eleven, that they are owned by
 root and mode 444, that their directories are root-owned and mode 755, that
 `pocketmine` can write none of them, that `/plugins` holds no phar, the Ubuntu
 24.04 release file, the `pocketmine` user and the pinned core revision label. It
@@ -732,7 +733,7 @@ list checks and lists the index and each manifest, that everything under
 `/etc/riftal` and `/opt/riftal/boot` is root-owned with the modes above, and that
 `pocketmine` can write none of it. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, ten of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, eleven of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its

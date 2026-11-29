@@ -3,16 +3,16 @@
 Plugins the `instance` service loads and `instance-b` loads only in part
 (`../../compose.yaml`). `RiftalDevBots.php` one level up is a single script
 both instances want; `RiftalMines` is not, because it resets the worlds
-`instance` hosts and no others. `RiftalEconomy` and `RiftalPlots` are wanted
-on both (riftal-infra#348, #345), so `instance-b` takes those two from here and
-nothing else.
+`instance` hosts and no others. `RiftalEconomy`, `RiftalPlots` and
+`RiftalEffects` are wanted on both (riftal-infra#348, #345, #1539), so
+`instance-b` takes those three from here and nothing else.
 
 Both instances see this folder through the shared `./plugins` bind, and
 PocketMine never loads from a subfolder. `instance-b` runs
 `../instance-b/start.sh`, which stages a copy of `start-instance.sh` in the
-container's own filesystem with `RiftalEconomy.phar`, its config and
-`RiftalPlots.phar` alone beside it, so the rest of this folder never reaches
-its roster.
+container's own filesystem with `RiftalEconomy.phar`, `RiftalPlots.phar`,
+`RiftalEffects.phar` and their configs alone beside it, so the rest of this
+folder never reaches its roster.
 `instance` runs `start-instance.sh` instead of the image's `start-pocketmine`:
 it assembles its plugin roster in the container's own disposable filesystem
 and renders the config onto the volume as uid 1000. Both instances run it, and
@@ -38,11 +38,12 @@ fails on either.
 
 `*.phar` is gitignored by the repo root's `.gitignore`, and
 `RiftalMines.config.yml` by this folder's own, so a copy edited by hand to
-hold a database password is never committed. Six config files are tracked:
+hold a database password is never committed. Seven config files are tracked:
 `RiftalMines.config.yml.template`, and `RiftalRanks.config.yml`,
 `RiftalEconomy.config.yml`, `RiftalPlots.config.yml`,
-`RiftalGangs.config.yml` and `RiftalCells.config.yml`, which hold no
-password because each login's comes from the environment (see below).
+`RiftalGangs.config.yml`, `RiftalCells.config.yml` and
+`RiftalEffects.config.yml`, which hold no password because each login's comes
+from the environment (see below).
 
 ## Build `RiftalMines.phar` and `contracts.phar`
 
@@ -151,13 +152,15 @@ cp ../RiftalAccounts.phar RiftalAccounts.phar
 ```
 
 `start-instance.sh` copies only `RiftalMines.phar`, `RiftalRanks.phar`,
-`RiftalEconomy.phar`, `RiftalPlots.phar`, `RiftalGangs.phar` and
-`RiftalCells.phar` into the roster, so `instance` still loads
+`RiftalEconomy.phar`, `RiftalPlots.phar`, `RiftalGangs.phar`,
+`RiftalCells.phar`, `RiftalEffects.phar` and `RiftalLogo.phar` into the roster,
+so `instance` still loads
 `RiftalContracts` and `RiftalAccounts` once each, from the top of
 `plugins/`.
 
 Rebuild `RiftalMines.phar`, `RiftalRanks.phar`, `RiftalEconomy.phar`,
-`RiftalPlots.phar`, `RiftalGangs.phar`, `RiftalCells.phar`, `contracts.phar` and `RiftalAccounts.phar` whenever
+`RiftalPlots.phar`, `RiftalGangs.phar`, `RiftalCells.phar`,
+`RiftalEffects.phar`, `contracts.phar` and `RiftalAccounts.phar` whenever
 riftal-game's `main` moves past them, then run both `cp` lines again. Every
 top-level phar a rig loads has to be copied in again after each rebuild,
 because a rig reads only the copy here: a phar older than its plugin's
@@ -307,6 +310,26 @@ world `pit`, `sell_rim` and `rankup_rim` on the south rim and `sell_gate` and
 `RiftalRanks` read them from the index `deliver-world-index.sh` delivers, as
 they read `sell_npc_a` and `rankup_npc_a`. Each sits at the position
 `designer/specs/pit_index.json` gives, on a block of the structure.
+
+## `RiftalEffects` and the `effects` login
+
+`RiftalEffects.phar` (spec 030) loads on `instance` and on `instance-b` once
+built, because it plays cues on every instance and a preference chosen on one
+holds on the other. Build it with the recipe above, `effects` in place of
+`mines` in the copy loop and `effects:instance-only/RiftalEffects` in place of
+the `mines` pair. It declares `depend: [RiftalContracts, RiftalAccounts]` and
+`softdepend: [RiftalCustody]`, all met at the top of `plugins/`.
+
+`start-instance.sh` copies `RiftalEffects.config.yml` to
+`/data/plugin_data/RiftalEffects/config.yml` on every boot. It holds the
+`database` section alone, so every other key, the cue table included, is the
+one the phar ships. `deliver-pit-index.sh` puts the pit index and the position
+sets in the same folder. The password comes from `RIFTAL_DB_PASSWORD_EFFECTS`,
+which compose passes both instances from `images/.env`, and the boot stops
+naming it when it is unset. The migration runner provisions `effects` with
+`riftal_role_effects`, as for `ranks`; `player_effect_prefs` is riftal-game's
+migration 0044. A refused login does not stop the server: the plugin logs
+`effects: preferences are off` as an ERROR and every player gets Full.
 
 ## `RiftalGangs` and the `gangs` login
 

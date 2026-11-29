@@ -8,15 +8,16 @@
 # (riftal-infra#293), the pit delivery and mount beside them (riftal-infra#1507), the memory and CPU limits on mysql and both
 # instances (riftal-infra#460), and the seed step and lumber level mount that
 # `instance` alone carries (riftal-infra#1324). RiftalGangs (riftal-infra#697)
-# and RiftalCells (riftal-infra#1545) load the way RiftalRanks does.
+# and RiftalCells (riftal-infra#1545) load the way RiftalRanks does, and
+# RiftalEffects (riftal-infra#1539) loads on both instances.
 #
 # It reads the compose model docker compose resolves, renders the config into
 # a scratch directory, and runs start-instance.sh there with php and wget
 # stubbed. It also covers link-replaced.sh, which it runs against scratch
 # fixtures in a throwaway php:8.3-cli-alpine container, so it needs Docker and
 # that image, but neither the dev stack nor a built RiftalMines.phar,
-# RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar or
-# RiftalCells.phar.
+# RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
+# RiftalCells.phar or RiftalEffects.phar.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,12 +34,13 @@ GANGS_PW=selftestGangsPassword0001
 MINES_PW=selftestMinesPassword0001
 PLOTS_PW=selftestPlotsPassword0001
 CELLS_PW=selftestCellsPassword0001
-printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\n' \
-  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" > "$work/env"
+EFFECTS_PW=selftestEffectsPassword01
+printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\n' \
+  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" > "$work/env"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=145
+EXPECTED_ASSERTIONS=151
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -151,7 +153,7 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # the volume holds one an earlier boot rendered as root. With RANKS set,
 # RiftalRanks.phar is built, with ECONOMY set, RiftalEconomy.phar, and with
 # PLOTS set, RiftalPlots.phar, with GANGS set, RiftalGangs.phar, and with
-# CELLS set, RiftalCells.phar.
+# CELLS set, RiftalCells.phar, and with EFFECTS set, RiftalEffects.phar.
 ROOT_PW=rootPasswordFromAnEarlierBoot
 boot() {
   local owner="$1" root="$work/boot"
@@ -161,7 +163,7 @@ boot() {
   : > "$root/plugins/Cached.phar"
   cp "$DIR/render-config.sh" "$DIR/RiftalMines.config.yml.template" "$DIR/RiftalRanks.config.yml" \
     "$DIR/RiftalEconomy.config.yml" "$DIR/RiftalPlots.config.yml" "$DIR/RiftalGangs.config.yml" \
-    "$DIR/RiftalCells.config.yml" "$root/"
+    "$DIR/RiftalCells.config.yml" "$DIR/RiftalEffects.config.yml" "$root/"
   if [ -n "${MINES:-}" ]; then
     : > "$root/RiftalMines.phar"
     : > "$root/plugins/contracts.phar"
@@ -183,6 +185,9 @@ boot() {
   fi
   if [ -n "${CELLS:-}" ]; then
     : > "$root/RiftalCells.phar"
+  fi
+  if [ -n "${EFFECTS:-}" ]; then
+    : > "$root/RiftalEffects.phar"
   fi
   if [ -n "${LOGO:-}" ]; then
     : > "$root/RiftalLogo.phar"
@@ -329,6 +334,26 @@ check "with RiftalCells.phar built, an unset RIFTAL_DB_PASSWORD_CELLS stops the 
   '! CELLS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_CELLS is not set" "$b/out"'
 check "without RiftalCells.phar, no cells config lands and no cells password is needed" \
   'boot "$me" && [ ! -e "$cells_on_volume" ] && ! grep -q RiftalCells "$b/roster"'
+
+printf '\n== RiftalEffects connects as the effects login on both instances (riftal-infra#1539)\n'
+EFFECTS_CONFIG="$DIR/RiftalEffects.config.yml"
+effects_on_volume="$b/data/plugin_data/RiftalEffects/config.yml"
+# database is the one top-level key, so every other follows the phar's.
+check "the effects config is a database section alone, naming the compose mysql, its schema and the effects login, with no password" \
+  '[ "$(grep -E "^[^[:space:]#]" "$EFFECTS_CONFIG")" = "database:" ] &&
+    [ "$(db host "$EFFECTS_CONFIG")" = mysql ] && [ "$(db username "$EFFECTS_CONFIG")" = effects ] &&
+    [ "$(db schema "$EFFECTS_CONFIG")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx "  password: \"\"" "$EFFECTS_CONFIG"'
+check "instance and instance-b get RIFTAL_DB_PASSWORD_EFFECTS from images/.env" \
+  'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_EFFECTS == \"$EFFECTS_PW\"
+    and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_EFFECTS == \"$EFFECTS_PW\"" <<<"$real" >/dev/null'
+check "with RiftalEffects.phar built, the tracked config lands on the volume with no password and the phar joins the roster" \
+  'EFFECTS=1 boot "$me" RIFTAL_DB_PASSWORD_EFFECTS="$EFFECTS_PW" && grep -qx RiftalEffects.phar "$b/roster" &&
+    cmp -s "$EFFECTS_CONFIG" "$effects_on_volume" && ! grep -rqF "$EFFECTS_PW" "$b/data"'
+check "with RiftalEffects.phar built, an unset RIFTAL_DB_PASSWORD_EFFECTS stops the boot before php, naming it" \
+  '! EFFECTS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_EFFECTS is not set" "$b/out"'
+check "without RiftalEffects.phar, no effects config lands and no effects password is needed" \
+  'boot "$me" && [ ! -e "$effects_on_volume" ] && ! grep -q RiftalEffects "$b/roster"'
 
 printf '\n== RiftalLogo joins the roster when built and is absent otherwise (riftal-infra#1534)\n'
 check "with RiftalLogo.phar built it joins the roster" \
@@ -548,16 +573,16 @@ pit_deliver() {
 # different copy of, a file the pit manifest names.
 unfilled() {
   local plugin file
-  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots; do
+  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects; do
     while read -r _ file; do
       cmp -s "$PIT_DIR/$file" "$work/pit-deliver/data/plugin_data/$plugin/$file" || { echo "$plugin"; break; }
     done < "$PIT_DIR/pit.sha256"
   done
 }
-check "RiftalMines, RiftalRanks, RiftalCells, RiftalGangs and RiftalRiots each get the pit index and all 15 sets byte for byte, and the start command runs" \
+check "RiftalMines, RiftalRanks, RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects each get the pit index and all 15 sets byte for byte, and the start command runs" \
   '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 16 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
     [ -z "$(unfilled)" ] && [ "$(cat "$work/pit-deliver/out")" = "a|b c|" ]'
-for skipped in RiftalGangs RiftalRiots; do
+for skipped in RiftalGangs RiftalRiots RiftalEffects; do
   check "a pit delivery that skips $skipped is caught" \
     'sed "/^for plugin in /s/ $skipped//" "$DIR/../deliver-pit-index.sh" > "$work/skips.sh" &&
       ! cmp -s "$DIR/../deliver-pit-index.sh" "$work/skips.sh" && pit_deliver "$work/skips.sh" true &&

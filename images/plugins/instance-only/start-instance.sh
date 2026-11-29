@@ -1,14 +1,14 @@
 #!/bin/bash
 # The `instance` service's command in images/compose.yaml, and instance-b's
-# through ../instance-b/start.sh, which stages a copy with RiftalEconomy.phar
-# and RiftalPlots.phar alone beside it. PocketMine loads plugins from one flat
-# directory and /plugins is the ./plugins bind instance-b shares, so the
-# roster is assembled in the container's own disposable filesystem: every
-# plugin at the top of /plugins, plus RiftalMines.phar, RiftalRanks.phar,
-# RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar, RiftalCells.phar and
-# RiftalLogo.phar once built. It mounts nothing and
-# runs as uid 1000, so /data/plugin_data on a fresh volume stays writable by
-# PocketMine.
+# through ../instance-b/start.sh, which stages a copy with RiftalEconomy.phar,
+# RiftalPlots.phar and RiftalEffects.phar alone beside it. PocketMine loads
+# plugins from one flat directory and /plugins is the ./plugins bind instance-b
+# shares, so the roster is assembled in the container's own disposable
+# filesystem: every plugin at the top of /plugins, plus RiftalMines.phar,
+# RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
+# RiftalCells.phar, RiftalEffects.phar and RiftalLogo.phar once built. It
+# mounts nothing and runs as uid 1000, so /data/plugin_data on a fresh volume
+# stays writable by PocketMine.
 #
 # Everything else mirrors the image's start-pocketmine (pmmp-core
 # docker/start.sh), which cannot be reused here because it hard-codes
@@ -151,6 +151,20 @@ if [ -f "$here/RiftalCells.phar" ]; then
 	mkdir -p /data/plugin_data/RiftalCells
 	cp "$here/RiftalCells.config.yml" /data/plugin_data/RiftalCells/config.yml
 	cp "$here/RiftalCells.phar" "$roster/"
+fi
+
+if [ -f "$here/RiftalEffects.phar" ]; then
+	# RiftalEffects declares depend: [RiftalContracts, RiftalAccounts], both at
+	# the top of /plugins. A refused login does not fail its enable: it logs one
+	# error and every player gets the default preferences, so without this
+	# refusal a missing password boots a server that stores no choice.
+	if [ -z "${RIFTAL_DB_PASSWORD_EFFECTS:-}" ]; then
+		echo "start-instance.sh: RiftalEffects.phar is built and RIFTAL_DB_PASSWORD_EFFECTS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalEffects
+	cp "$here/RiftalEffects.config.yml" /data/plugin_data/RiftalEffects/config.yml
+	cp "$here/RiftalEffects.phar" "$roster/"
 fi
 
 if [ -f "$here/RiftalLogo.phar" ]; then
