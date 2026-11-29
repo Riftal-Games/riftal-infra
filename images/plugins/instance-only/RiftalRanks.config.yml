@@ -23,6 +23,11 @@ rank_order: ["A", "B", "C"]
 
 pit_index: "pit_index.json"
 pit_world: "pit"
+pit_name: "pit"
+
+too_deep:
+  grace_seconds: 10
+  check_ticks: 10
 
 anti_afk_min_break_interval_ms: 100
 

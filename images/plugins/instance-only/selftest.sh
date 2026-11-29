@@ -38,7 +38,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=143
+EXPECTED_ASSERTIONS=145
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -744,6 +744,16 @@ check "the delivered indexes hold every doorway region and destination the templ
 check "a doorway region or destination neither index holds is caught" \
   'sed "s/^    portal_farm:/    portal_gone:/; s/\"quarry_spawn\"/\"nowhere\"/" "$TEMPLATE" > "$mutated" &&
     [ "$(dead_doorways "$mutated")" = "$(printf "%s\n" portal_gone nowhere)" ]'
+# The layers config $1's pit rings name, and those of them the delivered pit
+# index gives no mine set, on which the plugin disables itself.
+pit_rings() { sed -n '/^pit:/,/^[^[:space:]]/s/^    - layer: \([0-9]*\)$/\1/p' "$1"; }
+setless_rings() {
+  comm -23 <(pit_rings "$1" | sort) <(jq -r '.layers[] | select(.mine.set) | .layer' "$PIT_INDEX" | tr -d '\r' | sort)
+}
+check "the template's pit rings are layers 1 to 3, each with a mine set in the delivered pit index" \
+  '[ "$(pit_rings "$TEMPLATE" | tr "\n" " ")" = "1 2 3 " ] && [ -z "$(setless_rings "$TEMPLATE")" ]'
+check "a pit ring the delivered index holds no mine set for is caught" \
+  'sed "s/^    - layer: 3$/    - layer: 99/" "$TEMPLATE" > "$mutated" && [ "$(setless_rings "$mutated")" = 99 ]'
 # Zones in the space-separated list $2 that the worlds section of config $1
 # does not register under its own name and fragment file. RiftalCustody
 # refuses every break but a crafting table in a zone no registered fragment

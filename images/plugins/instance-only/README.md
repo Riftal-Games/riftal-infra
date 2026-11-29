@@ -295,7 +295,11 @@ The `cells` config's `pit-world` and custody's shipped `static-worlds` name
 matching the level `instance` boots.
 `RiftalMines` registers no `pit` entry in `worlds`, since the pit's mines are the
 position sets `pit_index.json` delivers, so `selftest.sh` exempts `pit` from its
-every-seeded-zone-is-registered check.
+every-seeded-zone-is-registered check. The mines template's `pit` section declares
+`pit_l01` to `pit_l03` over those sets. Their fill is paced by
+`ring_refill_blocks_per_tick` and runs after the `Done (` line, so a join is not
+held for it; until a layer's `refill for "pit_l0<n>" complete` line, custody
+refuses every break in that layer.
 
 The pit's sell and rank-up blocks are four `world_index.json` locations in
 world `pit`, `sell_rim` and `rankup_rim` on the south rim and `sell_gate` and
