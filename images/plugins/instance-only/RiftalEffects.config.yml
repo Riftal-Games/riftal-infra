@@ -1,7 +1,6 @@
 # start-instance.sh copies this to /data/plugin_data/RiftalEffects/config.yml
-# on every boot, and the release image renders its host and schema from the
-# same file, so it stays authoritative; PluginBase::saveDefaultConfig() never
-# overwrites a file that already exists there.
+# on every boot, so it stays authoritative; PluginBase::saveDefaultConfig()
+# never overwrites a file that already exists there.
 #
 # Only `database` is overridden. The plugin fills every top-level key absent
 # from this file with its shipped value (riftal-game's ConfigDefaults), so the

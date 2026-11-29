@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the eleven production phars in
+# pinned by images/core-image.sha plus the ten production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS go in the same place.
 # The resource packs and their resource_packs.yml go in
@@ -59,7 +59,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../images/core-image.sh"
 
 REQUIRED_PHARS=(
-  RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar
+  RiftalCustody.phar RiftalAccounts.phar contracts.phar
   RiftalMines.phar RiftalRanks.phar RiftalEconomy.phar
   RiftalGangs.phar RiftalRiots.phar RiftalPlots.phar RiftalAnvil.phar
 )
@@ -362,7 +362,7 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalEffects RiftalMines RiftalRanks RiftalEconomy; do
+  for name in RiftalAccounts RiftalMines RiftalRanks RiftalEconomy; do
     mkdir -p "$ctx/plugin_data/$name"
     cp "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml"
     chmod 0444 "$ctx/plugin_data/$name/config.yml"
