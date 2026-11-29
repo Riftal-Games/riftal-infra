@@ -38,7 +38,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=140
+EXPECTED_ASSERTIONS=143
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -525,6 +525,40 @@ check "an instance without the pit delivery in its command is caught" \
   '[ "$(unpitted "$(edited "/- \/plugins\/deliver-pit-index.sh/{N;d}")")" = instance ]'
 check "an instance-b without the pit delivery in its command is caught" \
   '[ "$(unpitted "$(edited "s#\"bash\", \"/plugins/deliver-pit-index.sh\", ##")")" = instance-b ]'
+
+# Runs a copy of the delivery script $1 with /etc/riftal and /data moved under
+# a scratch root; the rest is the command it hands over to. A stale index
+# already sits in RiftalGangs' folder.
+PIT_DIR="$DIR/../../../designer/pit"
+pit_deliver() {
+  local script="$1" root="$work/pit-deliver"
+  shift
+  rm -rf "$root"
+  mkdir -p "$root/etc" "$root/data/plugin_data/RiftalGangs"
+  cp -R "$PIT_DIR" "$root/etc/pit"
+  printf '{}' > "$root/data/plugin_data/RiftalGangs/pit_index.json"
+  sed -e "s#/etc/riftal#$root/etc#g; s#/data#$root/data#g" "$script" > "$root/deliver.sh"
+  bash "$root/deliver.sh" "$@" > "$root/out" 2>&1
+}
+# The plugins that read PitGeometry and whose data folder lacks, or holds a
+# different copy of, a file the pit manifest names.
+unfilled() {
+  local plugin file
+  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots; do
+    while read -r _ file; do
+      cmp -s "$PIT_DIR/$file" "$work/pit-deliver/data/plugin_data/$plugin/$file" || { echo "$plugin"; break; }
+    done < "$PIT_DIR/pit.sha256"
+  done
+}
+check "RiftalMines, RiftalRanks, RiftalCells, RiftalGangs and RiftalRiots each get the pit index and all 15 sets byte for byte, and the start command runs" \
+  '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 16 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
+    [ -z "$(unfilled)" ] && [ "$(cat "$work/pit-deliver/out")" = "a|b c|" ]'
+for skipped in RiftalGangs RiftalRiots; do
+  check "a pit delivery that skips $skipped is caught" \
+    'sed "/^for plugin in /s/ $skipped//" "$DIR/../deliver-pit-index.sh" > "$work/skips.sh" &&
+      ! cmp -s "$DIR/../deliver-pit-index.sh" "$work/skips.sh" && pit_deliver "$work/skips.sh" true &&
+      [ "$(unfilled)" = "$skipped" ]'
+done
 
 printf '\n== the built levels reach instance and no other service (ADR 009 item 6)\n'
 # Services with a zone list that do not run seed-levels.sh straight after the
