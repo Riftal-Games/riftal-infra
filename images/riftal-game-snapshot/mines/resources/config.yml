@@ -66,6 +66,36 @@ refill_retry_limit: 1
 # just failed to load is not asked again in the same tick.
 refill_retry_delay_ticks: 100
 
+# docs/specs/026-pit-world-and-ring-mines.md, Layer mines: one mine per rings
+# entry, keyed <name>_l<layer>, its set the one the pit index in this plugin's
+# data folder names for that layer. A layer with no entry is never declared,
+# so nothing in it breaks. ores and reset_percent are root
+# docs/tuning-numbers.md rows. `pit: ~` turns the layer mines off; any other
+# fault here disables the plugin.
+pit:
+  name: "pit"
+  world: "pit"
+  index: "pit_index.json"
+  rings:
+    - layer: 1
+      rank: "A"
+      ores:
+        "minecraft:stone": 1.0
+        "minecraft:coal_ore": 0.5
+      reset_percent: 60
+    - layer: 2
+      rank: "B"
+      ores:
+        "minecraft:copper_ore": 1.0
+        "minecraft:iron_ore": 0.5
+      reset_percent: 60
+    - layer: 3
+      rank: "C"
+      ores:
+        "minecraft:iron_ore": 1.0
+        "minecraft:lapis_ore": 0.4
+      reset_percent: 60
+
 # docs/specs/026-pit-world-and-ring-mines.md, Doorways: walking into a region
 # under the pit index's doorways moves a player to its "to", a world_index
 # location of that name, else a pit index warp, else a pit index point of that
