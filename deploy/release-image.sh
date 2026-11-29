@@ -20,8 +20,9 @@
 #                       riftal_smoke_level_
 #
 # The image also carries designer/world_index.json at /etc/riftal, every zone
-# with a lock at /etc/riftal/levels/<zone>, and the boot scripts and digest
-# list start-release.sh applies at /opt/riftal/boot (ADR 043). Each zone is
+# with a lock at /etc/riftal/levels/<zone>, and the boot scripts and the digest
+# list of the index and manifests at /opt/riftal/boot (ADR 043).
+# start-release.sh reads none of them. Each zone is
 # copied out of its build volume through the pinned core image, and the build
 # is refused, naming the zone, before docker build when the volume is missing,
 # its manifest's content_sha256 differs from the lock's, its tree does not hash
@@ -65,8 +66,8 @@ REQUIRED_PHARS=(
 # from riftal-game; these are riftal-infra's own.
 SHIPPED_PLUGINS=(RiftalDownstreamLimit.php)
 
-# The scripts start-release.sh runs from /opt/riftal/boot, byte for byte the
-# files the dev stack and CI run from images/plugins.
+# The scripts the image carries in /opt/riftal/boot, byte for byte the files in
+# images/plugins.
 BOOT_SCRIPTS=(deliver-world-index.sh seed-levels.sh level-args.sh)
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game

@@ -29,8 +29,8 @@
 # plugin loads by its own config are not read here.
 #
 # The per-definition rule on those two values is images/plugins/level-args.sh,
-# which the release image's start command applies to the same values on the host.
-# What needs every definition or the locks stays here.
+# which the release image also carries (ADR 043 item 3). This script holds what
+# needs every definition or the locks.
 #
 # Environment: INSTANCES_DIR (default instances/ beside deploy/), LEVEL_LOCKS_DIR
 # (default designer/levels beside deploy/), JQ_BIN (default /usr/bin/jq),
