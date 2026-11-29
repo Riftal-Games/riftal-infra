@@ -602,24 +602,21 @@ The image also carries what an instance needs to join a level (ADR 043):
   before `docker build` when they differ from `pit.sha256`.
 - `/opt/riftal/boot/deliver-world-index.sh`, `deliver-pit-index.sh`,
   `seed-levels.sh` and `level-args.sh`,
-  byte for byte the files in `../images/plugins`, and
-  `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
-  zone's `level-manifest.json`, the record of what the tag holds. `level-args.sh` is
-  the per-definition rule on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS` that
-  `instance-levels-check.sh` sources in CI.
+  byte for byte the files in `../images/plugins`, so dev, CI and release run one copy,
+  and `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
+  zone's `level-manifest.json`, the record of what the tag delivers.
 
 All of it is owned by root, files 0444, scripts 0555 and directories 0755, so
 `pocketmine` can replace none of it. Two of the labels below record them,
 `org.riftal.world-index-sha256` and `org.riftal.levels`, each zone as
-`<zone>=<content_sha256>:<tree_sha256>`, comma separated. One image carries every zone,
-so one tag holds the levels of every instance.
+`<zone>=<content_sha256>:<tree_sha256>`, comma separated. One image carries every zone
+and `RIFTAL_LEVEL_ZONES` selects, so one tag serves every instance.
 
 On every boot `start-release.sh` runs `deliver-pit-index.sh`, after its other
 checks have passed. It checks `/etc/riftal/pit` against `pit.sha256` and copies
 the index and the sets into the data folders of RiftalMines, RiftalRanks,
 RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects, and a file that is
-missing or differs stops the boot. `start-release.sh` does not check the digest
-list, deliver the world index or seed a level (riftal-infra#1552).
+missing or differs stops the boot.
 
 The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
@@ -636,6 +633,31 @@ boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
 most 64 ASCII bytes: without it the plugins disable and the server stops.
+
+Before it writes anything to `/data`, the script also refuses a `/etc/riftal` that
+fails `sha256sum -c /opt/riftal/boot/etc-riftal.sha256`, so a file or volume mounted
+over the index or over a zone's `level-manifest.json` cannot change what the tag
+delivers; a `RIFTAL_LEVEL_ZONES` zone the list does not hold; and every finding of
+`../images/plugins/level-args.sh` on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`. That
+file holds the rule `instance-levels-check.sh` applies in CI to each instance
+definition, so CI and boot read one copy: each value set, non-empty and made of letters,
+digits, space and `_ . , : = / @ + -`; each zone matching `[a-z0-9_]+` and listed once;
+every `POCKETMINE_ARGS` token one long option, since core stops reading options at the
+first token that is not; no `--worlds` token; exactly one `--level-name=<zone>`, never
+a bare `--level-name`; and that zone in the list. `instance-levels-check.sh` keeps the
+checks that need every definition or the locks: a zone two definitions list and a
+zone with no lock. Then, for each listed zone already under `/data/worlds`, it logs
+`LEVEL DIFFERS <zone> seeded=<sha|none> tag=<sha>` when the folder's
+`level-manifest.json` `content_sha256` is not the tag's, and does not refuse, since a
+rollback or a relock leaves the seeded level in place until `LEVEL-REPLACE.md`
+runs. It then runs `deliver-world-index.sh` and `seed-levels.sh` from
+`/opt/riftal/boot` with no arguments, stopping if either fails, and starts
+PocketMine. No variable the script reads skips or weakens any of these steps, and
+`RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DIR` or `RIFTAL_SEED_CHOWN` set to any value
+stops the boot. An instance's `--level-name` comes from its `POCKETMINE_ARGS`. A
+release compose must set no `command:` or `entrypoint:` on a release-image service
+and mount nothing at or below `/etc/riftal` or `/opt/riftal`; a mount over
+`/opt/riftal/boot` replaces the digest list and the scripts it vouches for.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
@@ -748,10 +770,23 @@ refused before a build. It needs the pinned core image on the daemon.
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
 tag's version. It also checks the refusals above, the rendered configs, the pit
 files delivered into the Mines, Ranks and Cells data folders, a boot without them
-refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The build needs a
-level, so the tags carry one fixture zone from a `riftal_smoke_` volume and a lock
-of the self-test's own. `instance-levels-check-selftest.sh` covers `level-args.sh`
-through the check that sources it.
+refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
+zones copied from one level the core image generates into `riftal_smoke_`
+volumes of the self-test's own. The first boot, on an empty `/data`, must seed
+both with the tag's hashes and deliver the index to the six plugin folders, the
+second must seed nothing and log no `LEVEL DIFFERS`, and a third on a volume whose
+seeded zone has another `content_sha256` must boot and log it. Each boot
+refusal of the list above must stop the start command with its reason and leave
+the `/data` it was given empty: an index or a zone manifest mounted over the
+image's, a zone the image lacks, and every unset, empty or bad-character value of
+`RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`, a `--level-name` outside the list, two
+of them, none, a bare one, a `--worlds` token, a value token before it, a zone
+outside `[a-z0-9_]+` and a repeated zone. `RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DIR`
+and `RIFTAL_SEED_CHOWN` set to any value, empty included, are refused too, since
+`seed-levels.sh` reads them only for `wipe-volumes.sh`. A volume over a zone whose manifest is
+the tag's and whose tree is not is refused by `seed-levels.sh` with nothing under
+`/data/worlds`. `instance-levels-check-selftest.sh` runs unchanged against the
+shared `level-args.sh`.
 
 ### Resource packs
 

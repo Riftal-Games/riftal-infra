@@ -20,10 +20,9 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # deploy/release-image.sh, and the directory modes are set here so the umask
 # of whoever built the image does not decide them.
 # /etc/riftal holds the world index, the pit files and every built zone, and
-# /opt/riftal/boot the delivery and seeding scripts, level-args.sh and the
-# digest list of the index and each zone's manifest, under the same ownership.
-# Of these start-release.sh runs only deliver-pit-index.sh, which reads
-# /etc/riftal/pit.
+# /opt/riftal/boot the scripts start-release.sh runs, level-args.sh and the
+# digest list it checks the index and each zone's manifest against, under the
+# same ownership.
 COPY --chown=0:0 plugins/ /opt/riftal/plugins/
 COPY --chown=0:0 plugin_data/ /opt/riftal/plugin_data/
 COPY --chown=0:0 resource_packs/ /opt/riftal/resource_packs/
