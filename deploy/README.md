@@ -574,7 +574,8 @@ eleven production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar` and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
-plugin `RiftalDownstreamLimit.php` from `../images/plugins`. They are
+plugins `RiftalDownstreamLimit.php` and `RiftalCapture.php` from `../images/plugins`. A
+build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
 the base's two VOLUMEs, so a mount or a reused volume cannot hide them there or
@@ -605,6 +606,8 @@ The image also carries what an instance needs to join a level (ADR 043):
   byte for byte the files in `../images/plugins`, so dev, CI and release run one copy,
   and `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
   zone's `level-manifest.json`, the record of what the tag delivers.
+- `/opt/riftal/boot/boot-gate.sh` and `raknet-ping.php`, byte for byte the files
+  in `../images/plugins/restart` (ADR 045 item 2).
 
 All of it is owned by root, files 0444, scripts 0555 and directories 0755, so
 `pocketmine` can replace none of it. Two of the labels below record them,
@@ -622,7 +625,7 @@ The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts and `RiftalDownstreamLimit.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+RiftalAccounts, contracts, `RiftalDownstreamLimit.php` and `RiftalCapture.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells` and `RiftalEconomy`, space or comma
 separated, and a name outside those four stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
@@ -658,6 +661,19 @@ stops the boot. An instance's `--level-name` comes from its `POCKETMINE_ARGS`. A
 release compose must set no `command:` or `entrypoint:` on a release-image service
 and mount nothing at or below `/etc/riftal` or `/opt/riftal`; a mount over
 `/opt/riftal/boot` replaces the digest list and the scripts it vouches for.
+
+Before all of that, the script runs `/opt/riftal/boot/boot-gate.sh`, the gate the
+dev stack runs (`../images/README.md`, Restarts), which counts every start, a
+refused one included, and writes only `/tmp`. Under `restart: on-failure`, three
+starts each under 120 s apart park the container Up with the gate's
+`RIFTAL BOOT LOOP:` line, so a refusal does not restart forever. The image's
+`HEALTHCHECK` runs `php /opt/riftal/boot/raknet-ping.php` every 30 s, with a
+10 s timeout, 3 retries and a 180 s start period, so a parked container reads
+`unhealthy`. `RIFTAL_BOOT_STARTS` is not passed to the gate.
+
+`RiftalCapture.php` holds one tick when a backup asks through `/capture/request`
+(ADR 015). Without a `/capture` mount it warns and the server runs on, and no
+backup of that instance succeeds.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
@@ -726,8 +742,8 @@ not inputs and do not refuse it. Build from a committed, clean checkout of the
 commit being released.
 
 The image records what it holds in nine labels: `org.riftal.core-image`,
-`org.riftal.phars` (each phar's sha256), `org.riftal.script-plugins` (each
-script plugin's sha256), `org.riftal.game-commit`,
+`org.riftal.phars` (each phar's sha256, and that of `RiftalCapture.php`),
+`org.riftal.script-plugins` (each other script plugin's sha256), `org.riftal.game-commit`,
 `org.riftal.infra-commit`, `org.riftal.grants-sha256`,
 `org.riftal.resource-packs` (each resource pack's sha256),
 `org.riftal.world-index-sha256` and `org.riftal.levels`.
@@ -750,13 +766,15 @@ root and mode 444, that their directories are root-owned and mode 755, that
 refuses a malformed `GAME_COMMIT` and a `GRANTS_SQL` that is not a non-empty
 file, checks `org.riftal.game-commit`, `org.riftal.infra-commit` and
 `org.riftal.grants-sha256` against the inputs and that the image holds no
-`grants.sql`. It bakes two fixture zones from volumes under its own
+`grants.sql`. It checks that `RiftalCapture.php` is in the image and in
+`org.riftal.phars`, that a checkout where it is missing or empty is refused, and
+the healthcheck's command and timings. It bakes two fixture zones from volumes under its own
 `riftal_smoke_` prefix, locked against the pinned core image, never the dev
 stack's build volumes or the committed locks. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not
 the lock's, a tree that is not its manifest's and a lock built on another core
 image, and refuses a locks directory with no lock, each before a build. In the
-image it checks that the index, the pit files and the four boot scripts equal the
+image it checks that the index, the pit files and the six boot files equal the
 checkout's files byte for byte, that `/etc/riftal/levels` holds exactly the locked zones and
 that each hashes to its manifest, that the two labels recording them match, that the digest
 list checks and lists the index and each manifest, that everything under
@@ -785,8 +803,12 @@ outside `[a-z0-9_]+` and a repeated zone. `RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DI
 and `RIFTAL_SEED_CHOWN` set to any value, empty included, are refused too, since
 `seed-levels.sh` reads them only for `wipe-volumes.sh`. A volume over a zone whose manifest is
 the tag's and whose tree is not is refused by `seed-levels.sh` with nothing under
-`/data/worlds`. `instance-levels-check-selftest.sh` runs unchanged against the
-shared `level-args.sh`.
+`/data/worlds`. It also checks that `RiftalCapture` is enabled on every boot and
+that a boot without it is refused, that a booted instance reads healthy, that a
+refused boot under `restart: on-failure` parks after its third start, reads
+`unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
+the gate's file there. `instance-levels-check-selftest.sh` runs unchanged against
+the shared `level-args.sh`.
 
 ### Resource packs
 

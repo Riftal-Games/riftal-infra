@@ -2,7 +2,8 @@
 # Builds the release image (spec 016, acceptance criterion 3): the core image
 # pinned by images/core-image.sha plus the eleven production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
-# pushed anywhere. The script plugins of SHIPPED_PLUGINS go in the same place.
+# pushed anywhere. The script plugins of SHIPPED_PLUGINS and CAPTURE_SCRIPT go
+# in the same place, and a build without the latter is refused.
 # The resource packs and their resource_packs.yml go in
 # /opt/riftal/resource_packs, and org.riftal.resource-packs names each pack's
 # sha256.
@@ -23,7 +24,8 @@
 #
 # The image also carries designer/world_index.json at /etc/riftal, every zone
 # with a lock at /etc/riftal/levels/<zone>, and the boot scripts and digest
-# list start-release.sh applies at /opt/riftal/boot (ADR 043). It carries
+# list start-release.sh applies at /opt/riftal/boot (ADR 043), beside the
+# restart gate and the ping the image's healthcheck runs (ADR 045). It carries
 # designer/pit's index, mine position sets and manifest at /etc/riftal/pit, and
 # the build is refused when they differ from that manifest. Each zone is
 # copied out of its build volume through the pinned core image, and the build
@@ -52,8 +54,8 @@
 #
 # Sourcing this file sets errexit, nounset and pipefail in the caller, sources
 # images/core-image.sh and defines SCRIPT_DIR, release_tag, infra_commit,
-# REQUIRED_PHARS, SHIPPED_PLUGINS, BOOT_SCRIPTS, plugin_config, bake_levels and
-# main. It builds nothing.
+# REQUIRED_PHARS, SHIPPED_PLUGINS, CAPTURE_SCRIPT, BOOT_SCRIPTS, plugin_config,
+# bake_levels and main. It builds nothing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -69,9 +71,14 @@ REQUIRED_PHARS=(
 # from riftal-game; these are riftal-infra's own.
 SHIPPED_PLUGINS=(RiftalDownstreamLimit.php)
 
-# The scripts start-release.sh runs from /opt/riftal/boot, byte for byte the
-# files the dev stack and CI run from images/plugins.
-BOOT_SCRIPTS=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh)
+# The script plugin a backup run needs on every instance (ADR 015). Its sha256
+# is recorded in org.riftal.phars, beside the phars' (ADR 045).
+CAPTURE_SCRIPT=RiftalCapture.php
+
+# What start-release.sh and the image's healthcheck run from /opt/riftal/boot,
+# byte for byte the files the dev stack and CI run from images/plugins.
+BOOT_SCRIPTS=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh
+  restart/boot-gate.sh restart/raknet-ping.php)
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game
 # commit, $4 the riftal-infra commit, each a full 40-character sha. Prints the
@@ -301,8 +308,11 @@ bake_levels() {
   fi
 
   for name in "${BOOT_SCRIPTS[@]}"; do
-    cp "$SCRIPT_DIR/../images/plugins/$name" "$ctx/boot/$name" || return 1
-    chmod 0555 "$ctx/boot/$name" || return 1
+    cp "$SCRIPT_DIR/../images/plugins/$name" "$ctx/boot/${name##*/}" || return 1
+    case "$name" in
+      *.sh) chmod 0555 "$ctx/boot/${name##*/}" ;;
+      *) chmod 0444 "$ctx/boot/${name##*/}" ;;
+    esac || return 1
   done
   printf '%s' "$list" >"$ctx/boot/etc-riftal.sha256" || return 1
   chmod 0444 "$ctx/boot/etc-riftal.sha256" || return 1
@@ -323,6 +333,10 @@ main() {
       return 1
     fi
   done
+  if [ ! -s "$SCRIPT_DIR/../images/plugins/$CAPTURE_SCRIPT" ]; then
+    printf '::error::%s is missing or empty in %s; the release image carries it\n' "$CAPTURE_SCRIPT" "$SCRIPT_DIR/../images/plugins"
+    return 1
+  fi
 
   if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
     printf '::error::GAME_COMMIT "%s" is not a full 40-character riftal-game sha\n' "$commit"
@@ -357,6 +371,9 @@ main() {
     chmod 0444 "$ctx/plugins/$name"
     sums+="${sums:+,}$name=$(sha256sum "$ctx/plugins/$name" | cut -d' ' -f1)"
   done
+  cp "$SCRIPT_DIR/../images/plugins/$CAPTURE_SCRIPT" "$ctx/plugins/$CAPTURE_SCRIPT"
+  chmod 0444 "$ctx/plugins/$CAPTURE_SCRIPT"
+  sums+=",$CAPTURE_SCRIPT=$(sha256sum "$ctx/plugins/$CAPTURE_SCRIPT" | cut -d' ' -f1)"
 
   for name in "${SHIPPED_PLUGINS[@]}"; do
     cp "$SCRIPT_DIR/../images/plugins/$name" "$ctx/plugins/$name"

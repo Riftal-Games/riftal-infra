@@ -14,7 +14,10 @@
 # in REQUIRED_PHARS intact in /opt/riftal/plugins, owned by root, mode 0444 and
 # in a root-owned 0755 directory pocketmine cannot write, holds none in
 # /plugins, has pocketmine as its configured user and is never tagged latest.
-# Each file of SHIPPED_PLUGINS is held in /opt/riftal/plugins likewise. The
+# Each file of SHIPPED_PLUGINS is held in /opt/riftal/plugins likewise, and so
+# is RiftalCapture.php, whose sha256 is in org.riftal.phars; a checkout where it
+# is missing or empty is refused. The image's healthcheck is the RakNet ping in
+# /opt/riftal/boot with the dev stack's timings. The
 # committed resource packs, their yml and the staging script are held in
 # /opt/riftal/resource_packs read-only, and each pack's sha256 is in a label.
 # The levels are fixtures: two zones in volumes of the self-test's own
@@ -27,7 +30,7 @@
 # whose designer/levels holds committed locks, read with LEVEL_LOCKS_DIR unset,
 # a lock that is not tracked is refused by name and the tracked ones are baked.
 # In the
-# image, the world index, the pit files and the four boot scripts equal the
+# image, the world index, the pit files and the six boot files equal the
 # checkout's, a pit file that differs from pit.sha256 is refused before a build,
 # /etc/riftal/levels holds the locked zones and no other, each hashing to its
 # manifest, the digest list checks and the labels record them, and pocketmine
@@ -41,11 +44,12 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=76
+EXPECTED_ASSERTIONS=80
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
-boot_scripts=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh)
+boot_scripts=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh
+  restart/boot-gate.sh restart/raknet-ping.php)
 resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
 
 git_fixture() {
@@ -53,11 +57,12 @@ git_fixture() {
 }
 # $1 the root to lay the release files out under, at their repository paths.
 copy_release_files() {
-  mkdir -p "$1/deploy" "$1/designer" "$1/images/release" "$1/images/plugins/instance-only"
+  mkdir -p "$1/deploy" "$1/designer" "$1/images/release" "$1/images/plugins/instance-only" "$1/images/plugins/restart"
   cp "$DIR/release-image.sh" "$1/deploy/"
   cp "$DIR/../designer/world_index.json" "$1/designer/"
   cp -R "$DIR/../designer/pit" "$1/designer/"
-  for name in "${boot_scripts[@]}"; do cp "$DIR/../images/plugins/$name" "$1/images/plugins/"; done
+  for name in "${boot_scripts[@]}"; do cp "$DIR/../images/plugins/$name" "$1/images/plugins/$name"; done
+  cp "$DIR/../images/plugins/RiftalCapture.php" "$1/images/plugins/"
   cp "$DIR/../images/core-image.sh" "$DIR/../images/core-image.sha" "$1/images/"
   cp "$DIR/../images/release/Dockerfile" "$DIR/../images/release/start-release.sh" "$1/images/release/"
   cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" "$1/images/plugins/"
@@ -234,6 +239,14 @@ printf 'new\n' > "$infra/added"
 git -C "$infra" add added
 refuses_infra "$infra" "has tracked changes since $infra_sha" "a checkout with a staged new file"
 git -C "$infra" reset -q
+commit_checkout "$work/nocapture"
+git_fixture -C "$work/nocapture" rm -q images/plugins/RiftalCapture.php
+git_fixture -C "$work/nocapture" commit -q -m nocapture
+refuses_infra "$work/nocapture" "RiftalCapture.php is missing or empty" "a checkout without RiftalCapture.php"
+commit_checkout "$work/emptycapture"
+: > "$work/emptycapture/images/plugins/RiftalCapture.php"
+git_fixture -C "$work/emptycapture" commit -q -a -m emptycapture
+refuses_infra "$work/emptycapture" "RiftalCapture.php is missing or empty" "a checkout with an empty RiftalCapture.php"
 
 # $1 a locks directory, $2 the zone the refusal must name, $3 the message it
 # must carry, $4 the case. A refused build leaves no image.
@@ -363,7 +376,7 @@ else
     pass "no latest tag exists"
   fi
   mismatch=0
-  for name in "${REQUIRED_PHARS[@]}" "${SHIPPED_PLUGINS[@]}"; do
+  for name in "${REQUIRED_PHARS[@]}" "${SHIPPED_PLUGINS[@]}" RiftalCapture.php; do
     src="$phars/$name"
     [ -f "$src" ] || src="$DIR/../images/plugins/$name"
     want="$(sha256sum "$src" | cut -d' ' -f1)"
@@ -375,12 +388,25 @@ else
   else
     fail "$mismatch file(s) in /opt/riftal/plugins are not the ones given"
   fi
-  want_list="$(printf '/opt/riftal/plugins/%s\n' "${REQUIRED_PHARS[@]}" "${SHIPPED_PLUGINS[@]}" RiftalDownstreamLimit.php | sort -u)"
+  want_list="$(printf '/opt/riftal/plugins/%s\n' "${REQUIRED_PHARS[@]}" "${SHIPPED_PLUGINS[@]}" RiftalDownstreamLimit.php RiftalCapture.php | sort -u)"
   got_list="$(docker run --rm -m 1g --cpus 1 --entrypoint sh "$image:$tag" -c 'find /opt/riftal/plugins -mindepth 1 | sort')"
   if [ "$got_list" = "$want_list" ]; then
     pass "/opt/riftal/plugins holds exactly the required phars and script plugins"
   else
     fail "/opt/riftal/plugins holds: $got_list"
+  fi
+  want_capture="RiftalCapture.php=$(sha256sum "$DIR/../images/plugins/RiftalCapture.php" | cut -d' ' -f1)"
+  phars_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal.phars"}}' "$image:$tag" | tr , '\n')"
+  if grep -qxF -- "$want_capture" <<<"$phars_label"; then
+    pass "org.riftal.phars records the sha256 of RiftalCapture.php"
+  else
+    fail "org.riftal.phars lacks $want_capture: $phars_label"
+  fi
+  health="$(docker image inspect --format '{{json .Config.Healthcheck}}' "$image:$tag" | jq -c '[.Test, .Interval, .Timeout, .StartPeriod, .Retries]')"
+  if [ "$health" = '[["CMD","php","/opt/riftal/boot/raknet-ping.php"],30000000000,10000000000,180000000000,3]' ]; then
+    pass "the healthcheck is the RakNet ping every 30 s, timeout 10 s, start period 180 s, 3 retries"
+  else
+    fail "the image's healthcheck is $health"
   fi
   os="$(docker run --rm -m 1g --cpus 1 --entrypoint sh "$image:$tag" -c '. /etc/os-release && echo "$ID $VERSION_ID"')"
   if [ "$os" = "ubuntu 24.04" ]; then
@@ -485,13 +511,13 @@ else
   mismatch=0
   for name in "${boot_scripts[@]}"; do
     want="$(sha256sum "$DIR/../images/plugins/$name" | cut -d' ' -f1)"
-    got="$(in_image sha256sum "/opt/riftal/boot/$name" | cut -d' ' -f1 || true)"
+    got="$(in_image sha256sum "/opt/riftal/boot/${name##*/}" | cut -d' ' -f1 || true)"
     [ "$got" = "$want" ] || mismatch=$((mismatch + 1))
   done
   if [ "$mismatch" -eq 0 ]; then
-    pass "the four boot scripts in /opt/riftal/boot are the files in images/plugins byte for byte"
+    pass "the six boot files in /opt/riftal/boot are the files in images/plugins byte for byte"
   else
-    fail "$mismatch boot script(s) differ from images/plugins"
+    fail "$mismatch boot file(s) differ from images/plugins"
   fi
 
   want_pit="$(cd "$DIR/../designer/pit" && sha256sum pit.sha256 pit_index.json mine_sets/*.bin)"

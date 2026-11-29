@@ -10,7 +10,12 @@
 # the resource packs and the yml that forces them staged into /data, the pit
 # index and mine sets delivered into the Mines, Ranks and Cells data folders, a
 # boot without them refused, and that /opt/riftal/plugins cannot be written by
-# the server's user.
+# the server's user. RiftalCapture is on every roster and enabled, and a boot
+# without it is refused. A booted instance reads healthy, and a refused boot
+# under restart: on-failure parks after its third start, prints the gate's line,
+# reads unhealthy and leaves /data empty; RIFTAL_BOOT_STARTS does not move the
+# gate's file onto /data. Both health cases shorten the image's timings, which
+# release-image-selftest.sh holds.
 #
 # The tags carry two zones, built from one level the core image generates into
 # riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
@@ -33,7 +38,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=61
+EXPECTED_ASSERTIONS=67
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -46,6 +51,7 @@ tag_m="$(release_tag 2026-10-21 "$sha" "$GAME_COMMIT" "$infra_sha")"
 data_vol="riftal_smoke_start_$$_data"
 plugins_vol="riftal_smoke_start_$$_plugins"
 cname="riftal_smoke_start_$$"
+park="riftal_smoke_start_$$_park"
 level_prefix="riftal_smoke_start_$$_level_"
 gen_vol="riftal_smoke_start_$$_gen"
 empty_vol="riftal_smoke_start_$$_empty"
@@ -57,6 +63,8 @@ cleanup() {
   exec 3>&- 2>/dev/null || true
   docker stop -t 60 "$cname" >/dev/null 2>&1 || true
   docker rm -v "$cname" >/dev/null 2>&1 || true
+  docker stop -t 10 "$park" >/dev/null 2>&1 || true
+  docker rm -v "$park" >/dev/null 2>&1 || true
   docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -66,10 +74,23 @@ trap cleanup EXIT
 # must report the failed boot through the assertions, not end the script.
 trap '' PIPE
 
+# $1 a container, $2 a health status. Waits up to 60 s for it and prints the
+# last status read.
+await_health() {
+  local i status=""
+  for i in $(seq 1 60); do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$1" 2>/dev/null || true)"
+    [ "$status" = "$2" ] && break
+    sleep 1
+  done
+  printf '%s' "$status"
+}
+
 # $1 log file, then the arguments of docker run ending in the image. Starts the
 # server, waits for Done, sends stop on stdin and waits for the container to
 # exit. The container removes itself when it stops; --rm removes only anonymous
-# volumes, so named volumes survive for the next boot.
+# volumes, so named volumes survive for the next boot. With HEALTH_FILE set, the
+# running server's health status is written there before the stop.
 serve() {
   local log="$1" fifo="$work/stdin" i pid
   shift
@@ -83,6 +104,9 @@ serve() {
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
   done
+  if [ -n "${HEALTH_FILE:-}" ]; then
+    await_health "$cname" healthy >"$HEALTH_FILE"
+  fi
   { echo stop >&3; } 2>/dev/null || true
   exec 3>&-
   for i in $(seq 1 90); do
@@ -282,10 +306,48 @@ expect_level_refusal "RIFTAL_WORLDS_DIR set" "RIFTAL_WORLDS_DIR is set" RIFTAL_W
 expect_level_refusal "RIFTAL_WORLDS_DIR set empty" "RIFTAL_WORLDS_DIR is set" RIFTAL_WORLDS_DIR=
 expect_level_refusal "RIFTAL_SEED_CHOWN set" "RIFTAL_SEED_CHOWN is set" RIFTAL_SEED_CHOWN=1234:5678
 expect_level_refusal "RIFTAL_SEED_CHOWN set empty" "RIFTAL_SEED_CHOWN is set" RIFTAL_SEED_CHOWN=
+: >"$work/empty-capture"
+expect_level_refusal "an empty file over RiftalCapture.php" "/opt/riftal/plugins/RiftalCapture.php is missing from this image" \
+  -- -v "$work/empty-capture:/opt/riftal/plugins/RiftalCapture.php:ro"
+expect_level_refusal "RIFTAL_BOOT_STARTS naming /data beside an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" \
+  -RIFTAL_LEVEL_ZONES RIFTAL_BOOT_STARTS=/data/boot-starts
+
+# RIFTAL_SEED_CHOWN is the first thing the boot refuses, so a park shows the
+# gate runs ahead of every refusal.
+# container-cleanup: keep the restart policy needs the container to outlive each exit, and cleanup removes it
+docker run -d --restart on-failure --name "$park" -m 1g --cpus 1 --network none \
+  --health-interval 1s --health-start-period 1s -v "$empty_vol:/data" -e RIFTAL_SEED_CHOWN=1 "$image:$tag_n" >/dev/null
+gate_line="RIFTAL BOOT LOOP: 3 starts each under 120 s apart, PocketMine not started, container parked"
+parked_log=""
+for _ in $(seq 1 60); do
+  parked_log="$(docker logs "$park" 2>&1 || true)"
+  grep -qxF -- "$gate_line" <<<"$parked_log" && break
+  sleep 1
+done
+parked_state="$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$park" || true)"
+if [ "$parked_state" = "running 2" ] && [ "$(grep -cxF -- "$gate_line" <<<"$parked_log")" -eq 1 ] \
+  && [ "$(grep -c '^start-release.sh: RIFTAL_SEED_CHOWN is set' <<<"$parked_log")" -eq 2 ]; then
+  pass "two refused starts under restart: on-failure and the third parks Up, printing the gate's line"
+else
+  fail "the refused container is '$parked_state' and logged: $parked_log"
+fi
+parked_health="$(await_health "$park" unhealthy)"
+if [ "$parked_health" = unhealthy ]; then
+  pass "the parked container reads unhealthy"
+else
+  fail "the parked container reads '$parked_health'"
+fi
+if [ -z "$(docker run --rm -m 1g --cpus 1 -v "$empty_vol:/data" --entrypoint find "$image:$tag_n" /data -mindepth 1)" ]; then
+  pass "the parked container wrote nothing to /data"
+else
+  fail "the parked container wrote to /data"
+fi
+docker stop -t 10 "$park" >/dev/null
+docker rm -v "$park" >/dev/null
 
 # $1 tag, $2 RIFTAL_PLUGINS, $3 log file. Boots on the shared volumes.
 boot() {
-  serve "$3" -v "$data_vol:/data" -v "$plugins_vol:/plugins" \
+  serve "$3" -v "$data_vol:/data" -v "$plugins_vol:/plugins" --health-interval 2s --health-start-period 1s \
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
@@ -299,7 +361,7 @@ boot() {
 # $1 tag, $2 RIFTAL_PLUGINS, $3 version the tag's stub phars carry.
 check_boot() {
   local tag="$1" plugins="$2" version="$3" log="$work/boot-$1-$$.log"
-  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar "${SHIPPED_PLUGINS[@]}") p
+  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar "${SHIPPED_PLUGINS[@]}" RiftalCapture.php) p
   for p in ${plugins//,/ }; do files+=("$p.phar"); done
   boot "$tag" "$plugins" "$log"
 
@@ -342,7 +404,12 @@ index_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal
 log_n="$work/boot-$tag_n-$$.log"
 log_m="$work/boot-$tag_m-$$.log"
 
-check_boot "$tag_n" "RiftalMines RiftalRanks RiftalCells RiftalEconomy" 1.0.0
+HEALTH_FILE="$work/health" check_boot "$tag_n" "RiftalMines RiftalRanks RiftalCells RiftalEconomy" 1.0.0
+if [ "$(cat "$work/health" 2>/dev/null)" = healthy ]; then
+  pass "the booted instance reads healthy by the image's healthcheck"
+else
+  fail "the booted instance reads '$(cat "$work/health" 2>/dev/null)', not healthy"
+fi
 missing=""
 for entry in ${levels_label//,/ }; do
   zone="${entry%%=*}"

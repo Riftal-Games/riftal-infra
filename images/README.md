@@ -228,6 +228,10 @@ container, or replace it, which starts with no start times at all. A restart
 within 120 s of the last start parks again. `/dev-stack`'s `wslc run` lines
 carry none of the three yet.
 
+The release image carries the gate and the ping itself: `release/start-release.sh`
+runs the gate first, and the image declares the healthcheck, so a release service
+needs only the restart policy (`../deploy/README.md`, Release image).
+
 ## RiftalCustody
 
 Every instance loads riftal-game's `custody` plugin, `RiftalCustody`, which
