@@ -698,7 +698,7 @@ The image records what it holds in nine labels: `org.riftal.core-image`,
 `org.riftal.phars` (each phar's sha256), `org.riftal.script-plugins` (each
 script plugin's sha256), `org.riftal.game-commit`,
 `org.riftal.infra-commit`, `org.riftal.grants-sha256`,
-`org.riftal.resource-pack` (the sha256 of the studio's pack),
+`org.riftal.resource-packs` (each resource pack's sha256),
 `org.riftal.world-index-sha256` and `org.riftal.levels`.
 Recording the tag in `../instances/<id>/image` is a deploy, and an instance
 started from the image runs the image's own phars.
@@ -742,22 +742,24 @@ level, so the tags carry one fixture zone from a `riftal_smoke_` volume and a lo
 of the self-test's own. `instance-levels-check-selftest.sh` covers `level-args.sh`
 through the check that sources it.
 
-### Resource pack
+### Resource packs
 
-The pit's logo is drawn by the studio's resource pack (spec 028), so the image
-carries `bbstudio_RP.mcpack` and a `resource_packs.yml` with `force_resources:
-true` in `/opt/riftal/resource_packs`, read-only to `pocketmine`. Each boot
-runs `stage-resource-pack.sh`, which checks the pack against its recorded
-sha256 and installs both files into `/data/resource_packs`, where PocketMine
-reads them, so the image tag decides which pack a client is sent. A client that
-declines the pack is refused at login. The source is `images/plugins/resource_packs/`,
-and `images/resource-pack-selftest.sh` pins the pack's sha256, manifest, the
-yml and the staging, with no container engine. The dev stack's instance stages
-the same files when `RIFTAL_RESOURCE_PACK=on`. Otherwise it boots without
-them and removes any pack and `resource_packs.yml` an earlier boot with `on`
-left on the volume; `devtools/test-server/rebuild.sh` in riftal-pm sets it on
-`riftal-test-instance`. A new studio export replaces the file, its `.sha256`
-and the three constants in the self-test together.
+The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo (spec
+028) and `riftal_effects_RP.mcpack` holds the effects. The image carries both,
+a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
+whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
+to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every
+pack the stack names against its recorded sha256 and installs the packs and the
+yml into `/data/resource_packs`, where PocketMine reads them, so the image tag
+decides which packs a client is sent. A client that declines them is refused at
+login. The source is `images/plugins/resource_packs/`, and
+`images/resource-pack-selftest.sh` pins the list of packs, each header uuid,
+the yml and the staging, with no container engine. The dev stack's instance
+stages the same files when `RIFTAL_RESOURCE_PACK=on`. Otherwise it boots
+without them and removes any pack and `resource_packs.yml` an earlier boot with
+`on` left on the volume; `devtools/test-server/rebuild.sh` in riftal-pm sets it
+on `riftal-test-instance`. A new studio export of a listed pack replaces the
+file, copied byte for byte, and its `.sha256`.
 
 ## Environment
 

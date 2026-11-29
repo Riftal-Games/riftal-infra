@@ -16,9 +16,9 @@
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
 # stops the boot. It gates itself on the instance's flags.
 #
-# The resource pack in /opt/riftal/resource_packs is staged into
+# The resource packs in /opt/riftal/resource_packs are staged into
 # /data/resource_packs on every boot, with the resource_packs.yml that forces
-# it, so every joining client is sent the pack the image holds and a client
+# them, so every joining client is sent the packs the image holds and a client
 # that declines is refused.
 #
 # The image also carries RiftalGangs, RiftalRiots, RiftalPlots and RiftalAnvil.
