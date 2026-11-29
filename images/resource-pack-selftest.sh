@@ -1,26 +1,32 @@
 #!/usr/bin/env bash
-# Self-test for the resource pack the pit instance sends (riftal-infra#1534,
-# riftal-pm spec 028). Holds images/plugins/resource_packs to what the studio
-# handed over and to what PocketMine reads: the pack is the pinned bytes, its
-# manifest is the studio's pack at version 1.1.0, resource_packs.yml forces the
-# stack and names exactly that one file, and stage-resource-pack.sh puts both
-# in a data folder on every boot, again over files it left read-only, and
-# refuses a pack that differs from its recorded sha256 before writing anything.
+# Self-test for the resource packs an instance sends (riftal-infra#1534,
+# riftal-infra#1538). Holds images/plugins/resource_packs to what the studio
+# handed over and to what PocketMine reads: it holds exactly the listed packs,
+# each matches its own .sha256 and carries the studio's header uuid,
+# resource_packs.yml forces the stack and names exactly those packs, and
+# stage-resource-pack.sh puts them in a data folder on every boot, again over
+# files it left read-only, and refuses a pack or .sha256 that is missing or
+# differs before writing anything.
 # Needs bash, sha256sum and python3; no container engine.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$DIR/plugins/resource_packs"
 
-# The studio's bbstudio_RP.mcpack, 1.1.0. A new studio export is a new pack:
-# these three change together with the committed file and its .sha256.
-PACK_SHA=bd51834be1d7e90b4bcdb1e8754a703a957883decffe23bfaf207e9c800b37a2
-PACK_SIZE=525508
-PACK_UUID=4a2c1634-abd2-599e-90ed-eb065aea1b96
+# The studio's packs in resource_stack order, each with the header uuid the
+# studio keeps across versions. The bytes of a pack are pinned by the .sha256
+# beside it, so a new studio export changes those two files only.
+PACKS=(
+  "bbstudio_RP.mcpack 4a2c1634-abd2-599e-90ed-eb065aea1b96"
+  "riftal_effects_RP.mcpack 660a2563-b2f2-5082-8f93-af0aa910b22a"
+)
+NAMES=()
+for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
+want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=14
+EXPECTED_ASSERTIONS=$((10 + 5 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -39,38 +45,33 @@ fi
 work="$(mktemp -d)"
 trap 'chmod -R u+w "$work" 2>/dev/null || true; rm -rf "$work"' EXIT
 
-got="$(sha256sum "$SRC/bbstudio_RP.mcpack" | cut -d' ' -f1)"
-if [ "$got" = "$PACK_SHA" ]; then
-  pass "the committed pack is the pinned bytes, sha256 $PACK_SHA"
+committed="$(cd "$SRC" && printf '%s\n' *.mcpack | LC_ALL=C sort)"
+if [ "$committed" = "$(LC_ALL=C sort <<<"$want_names")" ]; then
+  pass "the committed packs are exactly: ${NAMES[*]}"
 else
-  fail "the committed pack has sha256 $got, not $PACK_SHA"
+  fail "the committed packs are: $committed"
 fi
 
-size="$(stat -c %s "$SRC/bbstudio_RP.mcpack")"
-if [ "$size" = "$PACK_SIZE" ]; then
-  pass "the pack is $PACK_SIZE bytes"
-else
-  fail "the pack is $size bytes, not $PACK_SIZE"
-fi
-
-if [ "$(cat "$SRC/bbstudio_RP.mcpack.sha256")" = "$PACK_SHA  bbstudio_RP.mcpack" ]; then
-  pass "bbstudio_RP.mcpack.sha256 names the pinned sha256 for the pack"
-else
-  fail "bbstudio_RP.mcpack.sha256 holds: $(cat "$SRC/bbstudio_RP.mcpack.sha256")"
-fi
-
-manifest="$("$py" -I - "$SRC/bbstudio_RP.mcpack" <<'PY'
+for entry in "${PACKS[@]}"; do
+  read -r name uuid <<<"$entry"
+  got="$(sha256sum "$SRC/$name" 2>/dev/null | cut -d' ' -f1 || true)"
+  if [ -n "$got" ] && [ "$(cat "$SRC/$name.sha256" 2>/dev/null || true)" = "$got  $name" ]; then
+    pass "$name matches $name.sha256"
+  else
+    fail "$name has sha256 '$got' and $name.sha256 holds: $(cat "$SRC/$name.sha256" 2>&1 || true)"
+  fi
+  manifest="$("$py" -I - "$SRC/$name" <<'PY'
 import json, sys, zipfile
 m = json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))
-h = m["header"]
-print(h["uuid"], ".".join(map(str, h["version"])), ",".join(x["type"] for x in m["modules"]))
+print(m["header"]["uuid"], ",".join(x["type"] for x in m["modules"]))
 PY
 )" || manifest="unreadable"
-if [ "$manifest" = "$PACK_UUID 1.1.0 resources" ]; then
-  pass "the manifest is the studio's resource pack $PACK_UUID at 1.1.0"
-else
-  fail "the manifest reads: $manifest"
-fi
+  if [ "$manifest" = "$uuid resources" ]; then
+    pass "the manifest of $name is the studio's resource pack $uuid"
+  else
+    fail "the manifest of $name reads: $manifest"
+  fi
+done
 
 yml="$SRC/resource_packs.yml"
 if [ "$(grep -c '^force_resources: true$' "$yml")" -eq 1 ] && ! grep -q '^force_resources: false' "$yml"; then
@@ -80,16 +81,10 @@ else
 fi
 
 stack="$(awk '/^resource_stack:/{in_stack=1; next} in_stack && /^[^ #]/{in_stack=0} in_stack && /^  - /{sub(/^  - /,""); print}' "$yml")"
-if [ "$stack" = "bbstudio_RP.mcpack" ]; then
-  pass "resource_stack names bbstudio_RP.mcpack and nothing else"
+if [ "$stack" = "$want_names" ]; then
+  pass "resource_stack names exactly: ${NAMES[*]}"
 else
   fail "resource_stack names: $stack"
-fi
-
-if [ -f "$SRC/$stack" ]; then
-  pass "the file resource_stack names is beside it"
-else
-  fail "resource_stack names $stack, which is not in $SRC"
 fi
 
 # $1 destination. Stages from a read-only copy of the source directory, the
@@ -103,13 +98,20 @@ stage_from_readonly_copy() {
   bash "$copy/stage-resource-pack.sh" "$1"
 }
 
+# $1 directory. True when it holds every listed pack and resource_packs.yml
+# byte for byte.
+holds_stack() {
+  local file
+  for file in "${NAMES[@]}" resource_packs.yml; do
+    cmp -s "$SRC/$file" "$1/$file" || return 1
+  done
+}
+
 dest="$work/data/resource_packs"
-if stage_from_readonly_copy "$dest" 2>"$work/stage.err" \
-  && cmp -s "$SRC/bbstudio_RP.mcpack" "$dest/bbstudio_RP.mcpack" \
-  && cmp -s "$yml" "$dest/resource_packs.yml"; then
-  pass "staging puts the pack and resource_packs.yml in the data folder byte for byte"
+if stage_from_readonly_copy "$dest" 2>"$work/stage.err" && holds_stack "$dest"; then
+  pass "staging puts every pack and resource_packs.yml in the data folder byte for byte"
 else
-  fail "staging did not leave the pack and resource_packs.yml: $(cat "$work/stage.err")"
+  fail "staging did not leave the packs and resource_packs.yml: $(cat "$work/stage.err")"
 fi
 
 if grep -q '^force_resources: true$' "$dest/resource_packs.yml"; then
@@ -119,43 +121,61 @@ else
 fi
 
 printf 'stale\n' > "$dest/resource_packs.yml"
-chmod 0444 "$dest/bbstudio_RP.mcpack"
-if stage_from_readonly_copy "$dest" 2>"$work/stage.err" \
-  && cmp -s "$yml" "$dest/resource_packs.yml" \
-  && cmp -s "$SRC/bbstudio_RP.mcpack" "$dest/bbstudio_RP.mcpack"; then
-  pass "a second boot restores a changed resource_packs.yml and replaces a read-only pack"
+for name in "${NAMES[@]}"; do chmod 0444 "$dest/$name" || true; done
+if stage_from_readonly_copy "$dest" 2>"$work/stage.err" && holds_stack "$dest"; then
+  pass "a second boot restores a changed resource_packs.yml and replaces read-only packs"
 else
   fail "a second boot did not restore the staged files: $(cat "$work/stage.err")"
 fi
 
-tampered="$work/tampered"
-cp -R "$SRC" "$tampered"
-printf 'x' >> "$tampered/bbstudio_RP.mcpack"
-if out="$(bash "$tampered/stage-resource-pack.sh" "$work/tampered-data" 2>&1)"; then
-  fail "a pack that differs from its sha256 was staged"
-elif grep -qF "differs from bbstudio_RP.mcpack.sha256" <<<"$out"; then
-  pass "a pack that differs from its sha256 is refused naming the sha256 file"
-else
-  fail "a tampered pack was refused without saying why: $out"
-fi
-if [ ! -e "$work/tampered-data" ]; then
-  pass "a refused pack leaves the data folder untouched"
-else
-  fail "a refused pack still created $work/tampered-data"
-fi
+# Puts a fresh copy of the source directory in $broken.
+broken_copy() {
+  broken="$(mktemp -d "$work/broken.XXXXXX")"
+  cp -R "$SRC/." "$broken/"
+}
 
-missing="$work/missing"
-cp -R "$SRC" "$missing"
-rm "$missing/resource_packs.yml"
-if out="$(bash "$missing/stage-resource-pack.sh" "$work/missing-data" 2>&1)"; then
-  fail "a missing resource_packs.yml was accepted"
-elif grep -qF "resource_packs.yml is missing or empty" <<<"$out"; then
-  pass "a missing resource_packs.yml is refused naming the file"
-else
-  fail "a missing resource_packs.yml was refused without saying why: $out"
-fi
+# $1 what is wrong with $broken, $2 the text its refusal must carry.
+refused() {
+  local out
+  if out="$(bash "$broken/stage-resource-pack.sh" "$broken/data" 2>&1)"; then
+    fail "$1 was staged"
+  elif ! grep -qF -- "$2" <<<"$out"; then
+    fail "$1 was refused without saying '$2': $out"
+  elif [ -e "$broken/data" ]; then
+    fail "$1 was refused after the data folder was created"
+  else
+    pass "$1 is refused naming '$2', with the data folder untouched"
+  fi
+}
 
-# The pack must be listed in no place that would load it as a plugin.
+for name in "${NAMES[@]}"; do
+  broken_copy
+  printf 'x' >> "$broken/$name"
+  refused "a $name that differs from its sha256" "differs from $name.sha256"
+  broken_copy
+  rm -f "$broken/$name"
+  refused "a missing $name" "$name is missing or empty"
+  broken_copy
+  rm -f "$broken/$name.sha256"
+  refused "a missing $name.sha256" "$name.sha256 is missing or empty"
+done
+
+# A tampered pack whose .sha256 holds another pack's line, which sha256sum
+# alone would accept.
+broken_copy
+cp "$broken/${NAMES[0]}.sha256" "$broken/${NAMES[1]}.sha256" || true
+printf 'x' >> "$broken/${NAMES[1]}"
+refused "a .sha256 that names another pack" "differs from ${NAMES[1]}.sha256"
+
+broken_copy
+rm -f "$broken/resource_packs.yml"
+refused "a missing resource_packs.yml" "resource_packs.yml is missing or empty"
+
+broken_copy
+printf 'force_resources: true\nresource_stack: []\n' > "$broken/resource_packs.yml"
+refused "a resource_packs.yml that names no pack" "resource_packs.yml names no pack"
+
+# The packs must be listed in no place that would load them as a plugin.
 if [ ! -e "$DIR/plugins/resource_packs/plugin.yml" ]; then
   pass "the resource_packs folder is not a plugin source folder"
 else
@@ -173,4 +193,4 @@ if [ "$FAILURES" -ne 0 ]; then
   printf '%s self-test assertion(s) failed\n' "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed: the pack is the pinned bytes, forced, and staged on every boot.\n' "$PASSES"
+printf 'all %s assertions passed: every pack matches its sha256, is forced, and is staged on every boot.\n' "$PASSES"

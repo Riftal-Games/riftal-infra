@@ -7,7 +7,7 @@
 # file equals its entry in the image's labels, the log enables exactly the
 # roster's plugins at the tag's version, and no stale copy is touched. Also
 # checks the refusals that stop a boot before PocketMine, the rendered configs,
-# the resource pack and the yml that forces it staged into /data, and that
+# the resource packs and the yml that forces them staged into /data, and that
 # /opt/riftal/plugins cannot be written by the server's user.
 # The build needs a level to bake, so the tags carry one fixture zone from a
 # volume and a lock of this test's own, never the dev stack's.
@@ -229,12 +229,14 @@ if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 2 ]; then
 else
   fail "a rendered config holds a password: $cfg"
 fi
-want_pack="$(sha256sum "$DIR/../images/plugins/resource_packs/bbstudio_RP.mcpack" | cut -d' ' -f1)"
-staged="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
-  'sha256sum /data/resource_packs/bbstudio_RP.mcpack; cat /data/resource_packs/resource_packs.yml' || true)"
-if [ "$(sed -n 1p <<<"$staged" | cut -d' ' -f1)" = "$want_pack" ] \
-  && grep -q '^force_resources: true$' <<<"$staged" && grep -q '^  - bbstudio_RP.mcpack$' <<<"$staged"; then
-  pass "the boot staged the committed pack and a resource_packs.yml that forces it into /data"
+resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
+want_sums="$(cd "$DIR/../images/plugins/resource_packs" && sha256sum "${resource_packs[@]}")"
+staged="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir /data/resource_packs --entrypoint sh "$image:$tag_n" -c \
+  "sha256sum ${resource_packs[*]}; cat resource_packs.yml" || true)"
+if [ "$(sed -n "1,${#resource_packs[@]}p" <<<"$staged")" = "$want_sums" ] \
+  && grep -q '^force_resources: true$' <<<"$staged" \
+  && [ "$(sed -n 's/^  - //p' <<<"$staged")" = "$(printf '%s\n' "${resource_packs[@]}")" ]; then
+  pass "the boot staged the committed packs and a resource_packs.yml that forces them into /data"
 else
   fail "/data/resource_packs after the boot: $staged"
 fi

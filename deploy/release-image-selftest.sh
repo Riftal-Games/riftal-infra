@@ -15,8 +15,8 @@
 # in a root-owned 0755 directory pocketmine cannot write, holds none in
 # /plugins, has pocketmine as its configured user and is never tagged latest.
 # Each file of SHIPPED_PLUGINS is held in /opt/riftal/plugins likewise. The
-# committed resource pack, its yml and the staging script are held in
-# /opt/riftal/resource_packs read-only, and the pack's sha256 is a label.
+# committed resource packs, their yml and the staging script are held in
+# /opt/riftal/resource_packs read-only, and each pack's sha256 is in a label.
 # The levels are fixtures: two zones in volumes of the self-test's own
 # riftal_smoke_ prefix, locked against the pinned core image, never the dev
 # stack's build volumes or the committed locks. A volume that is missing, a
@@ -45,6 +45,7 @@ pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
 boot_scripts=(deliver-world-index.sh seed-levels.sh level-args.sh)
+resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
 
 git_fixture() {
   git -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false "$@"
@@ -433,20 +434,20 @@ else
     fail "pocketmine can write: $writable"
   fi
   pack_dir=/opt/riftal/resource_packs
-  want_pack="$(sha256sum "$DIR/../images/plugins/resource_packs/bbstudio_RP.mcpack" | cut -d' ' -f1)"
-  got_pack="$(docker run --rm -m 1g --cpus 1 --entrypoint sha256sum "$image:$tag" "$pack_dir/bbstudio_RP.mcpack" | cut -d' ' -f1 || true)"
-  label_pack="$(docker image inspect --format '{{index .Config.Labels "org.riftal.resource-pack"}}' "$image:$tag")"
-  if [ "$got_pack" = "$want_pack" ] && [ "$label_pack" = "$want_pack" ]; then
-    pass "the image holds the committed resource pack and names its sha256 in org.riftal.resource-pack"
+  want_sums="$(cd "$DIR/../images/plugins/resource_packs" && sha256sum "${resource_packs[@]}" | awk '{sub(/^\*/, "", $2); print $2 "=" $1}')"
+  got_sums="$(docker run --rm -m 1g --cpus 1 --workdir "$pack_dir" --entrypoint sha256sum "$image:$tag" "${resource_packs[@]}" | awk '{print $2 "=" $1}' || true)"
+  label_sums="$(docker image inspect --format '{{index .Config.Labels "org.riftal.resource-packs"}}' "$image:$tag" | tr , '\n')"
+  if [ "$got_sums" = "$want_sums" ] && [ "$label_sums" = "$want_sums" ]; then
+    pass "the image holds the committed resource packs and names each sha256 in org.riftal.resource-packs"
   else
-    fail "resource pack in the image: $got_pack, label: $label_pack, committed: $want_pack"
+    fail "resource packs in the image: $got_sums, label: $label_sums, committed: $want_sums"
   fi
-  want_packs="$(printf '%s\n' "$pack_dir" "$pack_dir/bbstudio_RP.mcpack" "$pack_dir/bbstudio_RP.mcpack.sha256" "$pack_dir/resource_packs.yml" "$pack_dir/stage-resource-pack.sh" | sort)"
+  want_packs="$({ printf '%s\n' "$pack_dir"; printf "$pack_dir/%s\n" "${resource_packs[@]}" "${resource_packs[@]/%/.sha256}" resource_packs.yml stage-resource-pack.sh; } | sort)"
   got_packs="$(docker run --rm -m 1g --cpus 1 --entrypoint sh "$image:$tag" -c "find $pack_dir | sort")"
   pack_modes="$(docker run --rm -m 1g --cpus 1 --entrypoint sh "$image:$tag" -c "find $pack_dir \( -type f ! -user root -o -type f ! -perm 444 -o -type d ! -user root -o -type d ! -perm 755 \)")"
   pack_writable="$(docker run --rm -m 1g --cpus 1 --user pocketmine --entrypoint sh "$image:$tag" -c "for p in $pack_dir $pack_dir/*; do [ -w \"\$p\" ] && echo \"\$p\"; done; true")"
   if [ "$got_packs" = "$want_packs" ] && [ -z "$pack_modes" ] && [ -z "$pack_writable" ]; then
-    pass "$pack_dir holds exactly the pack, its sha256, its yml and the staging script, read-only to pocketmine"
+    pass "$pack_dir holds exactly the packs, their sha256 files, the yml and the staging script, read-only to pocketmine"
   else
     fail "$pack_dir holds: $got_packs / wrong owner or mode: $pack_modes / writable: $pack_writable"
   fi

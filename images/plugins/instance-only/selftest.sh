@@ -188,14 +188,16 @@ boot() {
     : > "$root/RiftalLogo.phar"
   fi
   cp -R "$DIR/../resource_packs" "$root/plugins/"
-  # One byte past the committed pack, which staging must refuse.
+  # One byte past the last committed pack of the stack, which staging must
+  # refuse.
   if [ -n "${TAMPER:-}" ]; then
-    printf x >> "$root/plugins/resource_packs/bbstudio_RP.mcpack"
+    printf x >> "$root/plugins/resource_packs/riftal_effects_RP.mcpack"
   fi
-  # The pack and yml an earlier boot with the pack on left on the volume.
+  # The packs and yml an earlier boot with them on left on the volume.
   if [ -n "${STALE:-}" ]; then
     mkdir -p "$root/data/resource_packs"
     : > "$root/data/resource_packs/bbstudio_RP.mcpack"
+    : > "$root/data/resource_packs/riftal_effects_RP.mcpack"
     : > "$root/data/resource_packs/resource_packs.yml"
   fi
   # A source folder DevTools would load, and two it would refuse.
@@ -334,23 +336,25 @@ check "with RiftalLogo.phar built it joins the roster" \
 check "without RiftalLogo.phar the roster has no logo and the boot still reaches php" \
   'boot "$me" && ! grep -q RiftalLogo "$b/roster"'
 
-printf '\n== RIFTAL_RESOURCE_PACK stages and forces the logo pack, or leaves none (riftal-infra#1534)\n'
+printf '\n== RIFTAL_RESOURCE_PACK stages and forces the packs, or leaves none (riftal-infra#1534, #1538)\n'
 packs="$DIR/../resource_packs"
-check "with RIFTAL_RESOURCE_PACK=on the data folder holds the pack and the forcing yml byte for byte" \
+check "with RIFTAL_RESOURCE_PACK=on the data folder holds both packs and the forcing yml byte for byte" \
   'boot "$me" RIFTAL_RESOURCE_PACK=on &&
     cmp -s "$packs/bbstudio_RP.mcpack" "$b/data/resource_packs/bbstudio_RP.mcpack" &&
+    cmp -s "$packs/riftal_effects_RP.mcpack" "$b/data/resource_packs/riftal_effects_RP.mcpack" &&
     cmp -s "$packs/resource_packs.yml" "$b/data/resource_packs/resource_packs.yml"'
 check "with RIFTAL_RESOURCE_PACK unset or off no resource_packs folder is made" \
   'boot "$me" && [ ! -e "$b/data/resource_packs" ] &&
     boot "$me" RIFTAL_RESOURCE_PACK=off && [ ! -e "$b/data/resource_packs" ]'
-check "with RIFTAL_RESOURCE_PACK off a pack and yml an earlier boot staged are removed" \
+check "with RIFTAL_RESOURCE_PACK off the packs and yml an earlier boot staged are removed" \
   'STALE=1 boot "$me" RIFTAL_RESOURCE_PACK=off &&
-    [ ! -e "$b/data/resource_packs/resource_packs.yml" ] && [ ! -e "$b/data/resource_packs/bbstudio_RP.mcpack" ]'
+    [ ! -e "$b/data/resource_packs/resource_packs.yml" ] && [ ! -e "$b/data/resource_packs/bbstudio_RP.mcpack" ] &&
+    [ ! -e "$b/data/resource_packs/riftal_effects_RP.mcpack" ]'
 check "RIFTAL_RESOURCE_PACK=yes stops the boot before php, naming the variable" \
   '! boot "$me" RIFTAL_RESOURCE_PACK=yes && [ ! -e "$b/args" ] && grep -q "RIFTAL_RESOURCE_PACK is \"yes\"" "$b/out"'
 check "with RIFTAL_RESOURCE_PACK=on a pack that differs from its sha256 stops the boot before php" \
   '! TAMPER=1 boot "$me" RIFTAL_RESOURCE_PACK=on && [ ! -e "$b/args" ] &&
-    grep -q "differs from bbstudio_RP.mcpack.sha256" "$b/out"'
+    grep -q "differs from riftal_effects_RP.mcpack.sha256" "$b/out"'
 
 printf '\n== RiftalEconomy connects as the economy login, its password only in the environment (riftal-infra#887)\n'
 ECONOMY_CONFIG="$DIR/RiftalEconomy.config.yml"
