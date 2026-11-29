@@ -5,13 +5,18 @@
 # decides which build runs.
 #
 # RiftalCustody, RiftalAccounts and contracts load on every instance. The
-# instance adds RiftalMines, RiftalRanks and RiftalEconomy by naming them in
-# RIFTAL_PLUGINS, separated by spaces or commas. Each plugin's config goes to
-# /data/plugin_data on every boot with the database host and schema from
-# RIFTAL_DB_HOST and RIFTAL_DB_SCHEMA. The password of each plugin's login
-# comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one stops
-# the boot here, because a plugin that fails to enable takes the whole server
-# down. /data is untouched until every check has passed.
+# instance adds RiftalMines, RiftalRanks, RiftalCells and RiftalEconomy by
+# naming them in RIFTAL_PLUGINS, separated by spaces or commas. Each plugin's
+# config goes to /data/plugin_data on every boot with the database host and
+# schema from RIFTAL_DB_HOST and RIFTAL_DB_SCHEMA. The password of each plugin's
+# login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
+# stops the boot here, because a plugin that fails to enable takes the whole
+# server down. /data is untouched until every check has passed.
+#
+# deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
+# its manifest and copies the pit index and mine position sets into the data
+# folders of the plugins that read them, on every boot. RiftalMines,
+# RiftalRanks and RiftalCells fail their enable without them.
 #
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
 # stops the boot. It gates itself on the instance's flags.
@@ -29,7 +34,7 @@ set -euo pipefail
 
 ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts)
-OPTIONAL=(RiftalMines RiftalRanks RiftalEconomy)
+OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy)
 SCRIPTS=(RiftalDownstreamLimit.php)
 
 refuse() {
@@ -88,7 +93,12 @@ done
 if [ ! -s "$ROOT/resource_packs/stage-resource-pack.sh" ]; then
 	refuse "$ROOT/resource_packs/stage-resource-pack.sh is missing from this image"
 fi
+if [ ! -s "$ROOT/boot/deliver-pit-index.sh" ]; then
+	refuse "$ROOT/boot/deliver-pit-index.sh is missing from this image"
+fi
 bash "$ROOT/resource_packs/stage-resource-pack.sh" /data/resource_packs
+# The script execs its arguments once the files are in place.
+bash "$ROOT/boot/deliver-pit-index.sh" true
 
 for name in "${with_login[@]}"; do
 	mkdir -p "/data/plugin_data/$name"

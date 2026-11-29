@@ -1,9 +1,10 @@
 #!/bin/bash
 # Runs ahead of each instance's start script: checks designer/pit/, mounted
-# read-only at /etc/riftal/pit, against the sha256 manifest it carries, then
-# copies pit_index.json and the 15 mine position sets into the data folders of
-# RiftalMines, RiftalRanks, RiftalCells, RiftalGangs, RiftalRiots and
-# RiftalEffects, and execs the command it was given. Any file that is missing or
+# read-only at /etc/riftal/pit or held there by the release image, against the
+# sha256 manifest it carries, then copies pit_index.json and the 15 mine
+# position sets into the data folders of RiftalMines, RiftalRanks, RiftalCells,
+# RiftalGangs, RiftalRiots and RiftalEffects, and execs the command it was
+# given. Any file that is missing or
 # differs stops the boot here, naming it, so no instance starts on a set that is
 # not the one the level was built with (riftal-infra#1507, spec 026). These are
 # the plugins that read PitGeometry, each from its own folder; RiftalEffects
@@ -42,7 +43,9 @@ fi
 for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects; do
 	mkdir -p "/data/plugin_data/$plugin/mine_sets"
 	for file in "${files[@]}"; do
-		cp "$src/$file" "/data/plugin_data/$plugin/$file"
+		# The release image's sources are mode 0444, and so is the copy an
+		# earlier boot left, which only -f can replace.
+		cp -f "$src/$file" "/data/plugin_data/$plugin/$file"
 	done
 done
 
