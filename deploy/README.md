@@ -582,6 +582,37 @@ keep an older tag's copies. `/plugins` in the image holds no phar. The script
 uses only the local Docker daemon and pushes nowhere. A registry is a separate
 decision, because a paid one costs money.
 
+The image also carries what an instance needs to join a level (ADR 043):
+
+- `/etc/riftal/world_index.json`, byte for byte `../designer/world_index.json` at
+  the infra commit in the tag.
+- `/etc/riftal/levels/<zone>/` for every zone with a committed
+  `../designer/levels/<zone>.lock.json`, and no other. Each is copied out of the
+  daemon's `riftal_smoke_level_<zone>` build volume through the pinned core image.
+  The build is refused before `docker build`, naming the zone, when that volume is
+  missing, when its `level-manifest.json` `content_sha256` is not the lock's, when its
+  file tree does not hash to the manifest's `tree_sha256`, or when the lock's
+  `core_image` is not the pinned core image's id on this daemon, so every zone is built
+  and locked on the daemon that builds the release, against the pinned tag. A build
+  with no lock at all is refused too. `LEVEL_LOCKS_DIR` and `LEVEL_VOLUME_PREFIX`
+  override the locks directory and the volume prefix, which the self-tests use to
+  build from volumes of their own.
+- `/opt/riftal/boot/deliver-world-index.sh`, `seed-levels.sh` and `level-args.sh`,
+  byte for byte the files in `../images/plugins`, and
+  `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
+  zone's `level-manifest.json`, the record of what the tag holds. `level-args.sh` is
+  the per-definition rule on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS` that
+  `instance-levels-check.sh` sources in CI.
+
+All of it is owned by root, files 0444, scripts 0555 and directories 0755, so
+`pocketmine` can replace none of it. Two of the labels below record them,
+`org.riftal.world-index-sha256` and `org.riftal.levels`, each zone as
+`<zone>=<content_sha256>:<tree_sha256>`, comma separated. One image carries every zone,
+so one tag holds the levels of every instance.
+
+`start-release.sh` reads none of these: it does not check the digest list, deliver
+the index or seed a level (riftal-infra#1552).
+
 The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
@@ -663,10 +694,12 @@ commit), when git cannot report its status, or when a tracked file differs from
 not inputs and do not refuse it. Build from a committed, clean checkout of the
 commit being released.
 
-The image records what it holds in six labels: `org.riftal.core-image`,
-`org.riftal.phars` (each phar's sha256), `org.riftal.game-commit`,
-`org.riftal.infra-commit`, `org.riftal.grants-sha256` and
-`org.riftal.resource-pack` (the sha256 of the studio's pack).
+The image records what it holds in nine labels: `org.riftal.core-image`,
+`org.riftal.phars` (each phar's sha256), `org.riftal.script-plugins` (each
+script plugin's sha256), `org.riftal.game-commit`,
+`org.riftal.infra-commit`, `org.riftal.grants-sha256`,
+`org.riftal.resource-pack` (the sha256 of the studio's pack),
+`org.riftal.world-index-sha256` and `org.riftal.levels`.
 Recording the tag in `../instances/<id>/image` is a deploy, and an instance
 started from the image runs the image's own phars.
 
@@ -686,14 +719,28 @@ root and mode 444, that their directories are root-owned and mode 755, that
 refuses a malformed `GAME_COMMIT` and a `GRANTS_SQL` that is not a non-empty
 file, checks `org.riftal.game-commit`, `org.riftal.infra-commit` and
 `org.riftal.grants-sha256` against the inputs and that the image holds no
-`grants.sql`. It needs the pinned core image on the daemon.
+`grants.sql`. It bakes two fixture zones from volumes under its own
+`riftal_smoke_` prefix, locked against the pinned core image, never the dev
+stack's build volumes or the committed locks. It refuses, naming the zone, a lock
+with no volume (and leaves none created), a manifest whose `content_sha256` is not
+the lock's, a tree that is not its manifest's and a lock built on another core
+image, and refuses a locks directory with no lock, each before a build. In the
+image it checks that the index and the three boot scripts equal the checkout's
+files byte for byte, that `/etc/riftal/levels` holds exactly the locked zones and
+that each hashes to its manifest, that the two labels recording them match, that the digest
+list checks and lists the index and each manifest, that everything under
+`/etc/riftal` and `/opt/riftal/boot` is root-owned with the modes above, and that
+`pocketmine` can write none of it. It needs the pinned core image on the daemon.
 
 `release-start-selftest.sh` builds two tags over stub plugins, ten of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
-own image's `org.riftal.phars` label names and enable exactly its roster at its
+own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
 tag's version. It also checks the refusals above, the rendered configs and that
-the server's user cannot add a file to `/opt/riftal/plugins`.
+the server's user cannot add a file to `/opt/riftal/plugins`. The build needs a
+level, so the tags carry one fixture zone from a `riftal_smoke_` volume and a lock
+of the self-test's own. `instance-levels-check-selftest.sh` covers `level-args.sh`
+through the check that sources it.
 
 ### Resource pack
 

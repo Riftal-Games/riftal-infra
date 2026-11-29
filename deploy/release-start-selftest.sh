@@ -9,6 +9,8 @@
 # checks the refusals that stop a boot before PocketMine, the rendered configs,
 # the resource pack and the yml that forces it staged into /data, and that
 # /opt/riftal/plugins cannot be written by the server's user.
+# The build needs a level to bake, so the tags carry one fixture zone from a
+# volume and a lock of this test's own, never the dev stack's.
 # Needs the core image pinned in images/core-image.sha and a committed, clean
 # checkout, since the tags name the riftal-infra commit. Everything it creates
 # is named riftal_smoke_ and removed on exit.
@@ -16,6 +18,7 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$DIR/release-image.sh"
+. "$DIR/release-fixture.sh"
 
 FAILURES=0
 PASSES=0
@@ -32,13 +35,14 @@ tag_m="$(release_tag 2026-10-21 "$sha" "$GAME_COMMIT" "$infra_sha")"
 data_vol="riftal_smoke_start_$$_data"
 plugins_vol="riftal_smoke_start_$$_plugins"
 cname="riftal_smoke_start_$$"
+level_prefix="riftal_smoke_start_$$_level_"
 work="$(mktemp -d)"
 chmod 0777 "$work"
 cleanup() {
   exec 3>&- 2>/dev/null || true
   docker stop -t 60 "$cname" >/dev/null 2>&1 || true
   docker rm -v "$cname" >/dev/null 2>&1 || true
-  docker volume rm "$data_vol" "$plugins_vol" >/dev/null 2>&1 || true
+  docker volume rm "$data_vol" "$plugins_vol" "${level_prefix}smoke_a" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -81,6 +85,14 @@ for version in 1.0.0 2.0.0 0.0.1; do
   docker run --rm -m 1g --cpus 1 -v "$work:/work" --entrypoint php "$CORE_IMAGE" \
     -d phar.readonly=0 /work/stub.php "/work/$version" "$version"
 done
+
+content="$(printf 'a%.0s' {1..64})"
+docker volume create "${level_prefix}smoke_a" >/dev/null
+fixture_tree "${level_prefix}smoke_a" smoke_a
+fixture_manifest "${level_prefix}smoke_a" "$content"
+mkdir "$work/locks"
+fixture_lock "$work/locks" smoke_a "$content" "$(docker image inspect --format '{{.Id}}' "$CORE_IMAGE")"
+export LEVEL_LOCKS_DIR="$work/locks" LEVEL_VOLUME_PREFIX="$level_prefix"
 
 RELEASE_IMAGE=$image RELEASE_DATE=2026-10-20 main "$work/1.0.0" >/dev/null && pass "tag N builds" || fail "tag N did not build"
 RELEASE_IMAGE=$image RELEASE_DATE=2026-10-21 main "$work/2.0.0" >/dev/null && pass "tag N+1 builds" || fail "tag N+1 did not build"
