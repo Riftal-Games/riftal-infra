@@ -446,7 +446,8 @@ build_ops_image() {
   cp "$SCRIPT_DIR/../images/release/Dockerfile.backup" "$bctx/Dockerfile" || return 1
   docker build -t "$base" "$SCRIPT_DIR/../images/backup" || return 1
   if ! docker build \
-    --build-arg "BACKUP_BASE=$base" \
+    --build-arg "BACKUP_BASE_REPO=${base%:*}" \
+    --build-arg "BACKUP_BASE_TAG=${base##*:}" \
     --label "org.riftal.infra-commit=$infra" \
     --label "org.riftal.game-commit=$commit" \
     --label "org.riftal.grants-sha256=$GRANTS_SHA" \

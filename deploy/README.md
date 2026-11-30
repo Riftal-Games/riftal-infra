@@ -790,8 +790,8 @@ stack's build volumes or the committed locks. In the ops image it checks that
 three labels equal the release image's and the two others match their forms,
 that the release image's `org.riftal.backup-image` is the ops image's id, that
 its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
-`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13. It refuses
-a script on neither list or both, a host script missing from the checkout, a
+`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13 and
+`wipe-lib.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
 `MIGRATIONS_DIR` without a `.sql` file or with one that cannot be copied, and an
 existing ops image tag. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not
