@@ -577,8 +577,8 @@ built on top of the pinned core image, `../images/core-image.sha`, which is
 builds or pulls it. The ops image is built from `../images/backup/Dockerfile`,
 which pulls `ubuntu:24.04` and its MySQL client packages, so that build needs the
 network or a warm cache. The release image adds
-eleven production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
-`RiftalAccounts.phar`, `contracts.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
+twelve production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+`RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar` and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php` and `RiftalCapture.php` from `../images/plugins`. A
@@ -632,13 +632,13 @@ The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts, `RiftalDownstreamLimit.php` and `RiftalCapture.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php` and `RiftalCapture.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells` and `RiftalEconomy`, space or comma
 separated, and a name outside those four stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
-dev stack uses. The password of Accounts and of each added plugin comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|MINES|RANKS|CELLS|ECONOMY>`, and a missing one stops the
+dev stack uses. The password of Accounts, Effects and each added plugin comes from
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY>`, and a missing one stops the
 boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
@@ -713,7 +713,7 @@ riftal-game. The file itself is not put in this image: the ops image holds it at
 
 The phars come from riftal-game's build. The recipes are in
 `../images/README.md` (Custody, Accounts, contracts) and in
-`../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy). The script
+`../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy, Effects). The script
 refuses a missing or empty one by name, and carries no dev-only plugin.
 
 Gangs, Riots, Plots and Anvil use the RiftalCustody recipe in
@@ -805,12 +805,12 @@ list checks and lists the index and each manifest, that everything under
 `pocketmine` can write none of it. A pit index that differs from `pit.sha256` is
 refused before a build. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, eleven of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, twelve of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
 tag's version. It also checks the refusals above, the rendered configs, the pit
-files delivered into the Mines, Ranks and Cells data folders, a boot without them
+files delivered into the Mines, Ranks, Cells and Effects data folders, a boot without them
 refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
 zones copied from one level the core image generates into `riftal_smoke_`
 volumes of the self-test's own. The first boot, on an empty `/data`, must seed

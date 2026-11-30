@@ -8,7 +8,7 @@
 # roster's plugins at the tag's version, and no stale copy is touched. Also
 # checks the refusals that stop a boot before PocketMine, the rendered configs,
 # the resource packs and the yml that forces them staged into /data, the pit
-# index and mine sets delivered into the Mines, Ranks and Cells data folders, a
+# index and mine sets delivered into the Mines, Ranks, Cells and Effects data folders, a
 # boot without them refused, and that /opt/riftal/plugins cannot be written by
 # the server's user. RiftalCapture is on every roster and enabled, and a boot
 # without it is refused. A booted instance reads healthy, and a refused boot
@@ -38,7 +38,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=67
+EXPECTED_ASSERTIONS=69
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -125,6 +125,7 @@ $files = [
   'RiftalCustody.phar' => ['RiftalCustody', null],
   'RiftalAccounts.phar' => ['RiftalAccounts', 'RiftalContracts'],
   'contracts.phar' => ['RiftalContracts', null],
+  'RiftalEffects.phar' => ['RiftalEffects', 'RiftalContracts, RiftalAccounts'],
   'RiftalMines.phar' => ['RiftalMines', 'RiftalContracts'],
   'RiftalRanks.phar' => ['RiftalRanks', 'RiftalContracts'],
   'RiftalCells.phar' => ['RiftalCells', 'RiftalContracts'],
@@ -200,7 +201,7 @@ refused() {
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
-    -e RIFTAL_DB_PASSWORD_CELLS=x \
+    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
     "${args[@]}" "$ref" 2>&1
 }
 
@@ -217,6 +218,7 @@ expect_refusal() {
 }
 
 expect_refusal "an unset accounts password" RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_ACCOUNTS=
+expect_refusal "an unset effects password" RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_EFFECTS=
 for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy; do
   expect_refusal "an unset ${pair%%:*} password" "RIFTAL_DB_PASSWORD_${pair%%:*}" \
     "RIFTAL_PLUGINS=${pair##*:}" "RIFTAL_DB_PASSWORD_${pair%%:*}="
@@ -228,6 +230,7 @@ expect_refusal "an unset database host" RIFTAL_DB_HOST RIFTAL_DB_HOST=
 # An empty mount over /etc/riftal/pit stands for an image without the pit files.
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
   -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x \
   -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0" \
   "$image:$tag_n" 2>&1)"; then
   fail "a boot without the pit files was accepted"
@@ -251,6 +254,7 @@ fi
 expect_level_refusal() {
   local what="$1" want="$2" out key data="${REFUSAL_DATA:-$empty_vol}" run=() mounts=()
   local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
+    [RIFTAL_DB_PASSWORD_EFFECTS]=x
     [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0")
   shift 2
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
@@ -356,7 +360,7 @@ boot() {
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
-    -e RIFTAL_DB_PASSWORD_CELLS=x \
+    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
     -e "RIFTAL_PLUGINS=$2" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" \
     -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0" \
@@ -366,7 +370,7 @@ boot() {
 # $1 tag, $2 RIFTAL_PLUGINS, $3 version the tag's stub phars carry.
 check_boot() {
   local tag="$1" plugins="$2" version="$3" log="$work/boot-$1-$$.log"
-  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar "${SHIPPED_PLUGINS[@]}" RiftalCapture.php) p
+  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar "${SHIPPED_PLUGINS[@]}" RiftalCapture.php) p
   for p in ${plugins//,/ }; do files+=("$p.phar"); done
   boot "$tag" "$plugins" "$log"
 
@@ -436,14 +440,14 @@ else
 fi
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
   /data/plugin_data/RiftalMines/config.yml /data/plugin_data/RiftalAccounts/config.yml \
-  /data/plugin_data/RiftalCells/config.yml)"
-if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 3 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 3 ] \
-  && grep -q '^  username: "cells"' <<<"$cfg"; then
-  pass "the Mines, Accounts and Cells configs carry the given host and schema, Cells the cells login"
+  /data/plugin_data/RiftalCells/config.yml /data/plugin_data/RiftalEffects/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 4 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 4 ] \
+  && grep -q '^  username: "cells"' <<<"$cfg" && grep -q '^  username: "effects"' <<<"$cfg"; then
+  pass "the Mines, Accounts, Cells and Effects configs carry the given host and schema, Cells and Effects their own logins"
 else
-  fail "the rendered configs lack the given host or schema, or the cells login: $cfg"
+  fail "the rendered configs lack the given host or schema, or the cells or effects login: $cfg"
 fi
-if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 3 ]; then
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 4 ]; then
   pass "the rendered configs hold no password"
 else
   fail "a rendered config holds a password: $cfg"
@@ -460,7 +464,7 @@ else
   fail "/data/resource_packs after the boot: $staged"
 fi
 want_pit="$(cd "$DIR/../designer/pit" && sha256sum pit_index.json mine_sets/*.bin)"
-for plugin in RiftalMines RiftalRanks RiftalCells; do
+for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects; do
   got_pit="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir "/data/plugin_data/$plugin" \
     --entrypoint sh "$image:$tag_n" -c 'sha256sum pit_index.json mine_sets/*.bin' || true)"
   if [ "$got_pit" = "$want_pit" ]; then
