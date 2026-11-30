@@ -4,9 +4,11 @@
 # in /plugins or in a reused /plugins volume is ever loaded, and the image tag
 # decides which build runs.
 #
-# RiftalCustody, RiftalAccounts and contracts load on every instance. The
-# instance adds RiftalMines, RiftalRanks, RiftalCells and RiftalEconomy by
-# naming them in RIFTAL_PLUGINS, separated by spaces or commas. Each plugin's
+# RiftalCustody, RiftalAccounts, contracts and RiftalEffects load on every
+# instance; RiftalEffects keeps each player's effect settings in the shared
+# database (spec 030). The instance adds RiftalMines, RiftalRanks, RiftalCells
+# and RiftalEconomy by naming them in RIFTAL_PLUGINS, separated by spaces or
+# commas. Each plugin's
 # config goes to /data/plugin_data on every boot with the database host and
 # schema from RIFTAL_DB_HOST and RIFTAL_DB_SCHEMA. The password of each plugin's
 # login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
@@ -16,7 +18,8 @@
 # deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
 # its manifest and copies the pit index and mine position sets into the data
 # folders of the plugins that read them, on every boot. RiftalMines,
-# RiftalRanks and RiftalCells fail their enable without them.
+# RiftalRanks and RiftalCells fail their enable without them, and RiftalEffects
+# logs an error and tracks no layer.
 #
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
 # stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
@@ -48,7 +51,7 @@
 set -euo pipefail
 
 ROOT=/opt/riftal
-ALWAYS=(RiftalCustody RiftalAccounts contracts)
+ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects)
 OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy)
 SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php)
 BOOT=$ROOT/boot
@@ -94,7 +97,7 @@ for name in "${requested[@]}"; do
 	selected+=("$name")
 done
 
-with_login=(RiftalAccounts "${selected[@]}")
+with_login=(RiftalAccounts RiftalEffects "${selected[@]}")
 for name in "${with_login[@]}"; do
 	var="RIFTAL_DB_PASSWORD_${name#Riftal}"
 	var="${var^^}"
