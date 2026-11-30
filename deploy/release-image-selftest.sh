@@ -119,12 +119,20 @@ cd "$elsewhere"
 . "$infra/deploy/release-image.sh"
 level_prefix="riftal_smoke_rel_$$_level_"
 level_vols=()
+# docker image ls takes one repository argument at most, so list all and filter.
+remove_images() {
+  docker image ls --format '{{.Repository}} {{.Tag}}' 2>/dev/null \
+    | awk -v a="$image" -v b="$bimage" -v c="$bimage-base" '($1 == a || $1 == b || $1 == c) { print $1 ":" $2 }' \
+    | xargs -r docker image rm >/dev/null 2>&1 || true
+}
 cleanup() {
-  docker image ls --format '{{.Repository}}:{{.Tag}}' "$image" "$bimage" "$bimage-base" | xargs -r docker image rm >/dev/null 2>&1 || true
+  remove_images
   docker volume rm "${level_vols[@]}" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
+# A persistent daemon may hold images an earlier run left behind.
+remove_images
 
 core_image
 core_id="$(docker image inspect --format '{{.Id}}' "$CORE_IMAGE")"
