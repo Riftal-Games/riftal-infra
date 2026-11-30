@@ -146,7 +146,8 @@ provision_backup_login() {
 # leaves the container running. Removing it by name is what frees the runner.
 run_restore() {
   local backup_set="$1" user="${2:-root}" rc=0 mount_b=(-v "$WORLD_B_VOL:/worlds/world-b")
-  local script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore.sh}" mount=(-v "$script:$RESTORE_BIN:ro")
+  local script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore.sh}"
+  local mount=(-v "$script:$RESTORE_BIN:ro")
   if [ -n "${RESTORE_OMIT_B:-}" ]; then
     mount_b=()
   elif [ -n "${RESTORE_RO_B:-}" ]; then
