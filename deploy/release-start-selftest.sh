@@ -225,6 +225,7 @@ expect_refusal "an unset database host" RIFTAL_DB_HOST RIFTAL_DB_HOST=
 # An empty mount over /etc/riftal/pit stands for an image without the pit files.
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
   -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x \
   -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0" \
   "$image:$tag_n" 2>&1)"; then
   fail "a boot without the pit files was accepted"
@@ -248,6 +249,7 @@ fi
 expect_level_refusal() {
   local what="$1" want="$2" out key data="${REFUSAL_DATA:-$empty_vol}" run=() mounts=()
   local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
+    [RIFTAL_DB_PASSWORD_EFFECTS]=x
     [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0")
   shift 2
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
