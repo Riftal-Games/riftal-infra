@@ -911,6 +911,53 @@ mutants they test over the same path. The migration runner meets the Ubuntu
 client in place of `mysql:8`'s. MySQL itself stays `mysql:8`. CI runs the three on the dev image too, so a
 script that passes in one and fails in the other shows which side differs.
 
+## Image transfer
+
+`transfer-images.sh` moves the release image (R) and the ops image (B) to a
+host with no registry. It is on the not-carried list, because it runs on the
+target before B is loaded there. MySQL is not in the archive: the compose runs
+it by digest from Docker Hub.
+
+```bash
+deploy/transfer-images.sh save <release dir> <R ref> <B ref>
+deploy/transfer-images.sh load <release dir>
+```
+
+`save` runs on the building daemon and refuses a ref that is untagged or
+`latest`, two refs with different tags, a release directory that is not empty,
+an image missing any `org.riftal.*` label its kind needs, and a pair that fails
+the pair check below. It writes three files to the directory: `images-<tag>.tar`
+holding R and B, `record`, and `meta`.
+
+`record` holds exactly three `KEY=VALUE` lines, `R_ID`, `B_ID` and
+`ARCHIVE_SHA256`, each 64 lowercase hex digits. `meta` holds `R_REF`, `B_REF`
+and `SAVE_STORE`, the building daemon's image store, which is `graphdriver-<driver>`
+or `containerd-<driver>`. The ids a daemon reports depend on its store, so the
+two daemons must run the same one. `record` is written last.
+
+`load` runs on the target from the copied directory, in this order, and stops at
+the first refusal:
+
+1. `record` and `meta` parse, and the directory holds one `.tar`;
+2. the archive's sha256 equals `ARCHIVE_SHA256`;
+3. the daemon's image store equals `SAVE_STORE`;
+4. `docker load`, then R and B each hold the recorded id;
+5. every `org.riftal.*` label is read back, and the pair check holds: R's
+   `org.riftal.backup-image` is B's id, and B's `infra-commit`, `game-commit`
+   and `grants-sha256` equal R's;
+6. with `MYSQL_IMAGE=mysql@sha256:<digest>` set to the compose's pin, the
+   daemon holds that image and its `RepoDigests` carry the digest.
+
+Steps 1 to 3 run before `docker load`, so a refused archive leaves the target
+untouched. A refusal after the load leaves the images loaded and unusable until
+the cause is found. `CONTAINER_RUNTIME` names another runtime, as for the checks
+above.
+
+`transfer-images-selftest.sh` runs both modes against a fake runtime that keeps
+each daemon as a directory, so it needs no daemon and runs before any container
+step in CI. It checks each refusal above, and that dropping a pair label from
+the script fails it.
+
 ## Environment
 
 | Variable | Required | Default | Meaning |
