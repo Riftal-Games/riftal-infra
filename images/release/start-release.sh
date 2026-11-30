@@ -19,7 +19,13 @@
 # RiftalRanks and RiftalCells fail their enable without them.
 #
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
-# stops the boot. It gates itself on the instance's flags.
+# stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
+# and RiftalCapture holds only on a request in /capture, warning without one.
+#
+# boot-gate.sh in /opt/riftal/boot runs before everything else, so a refused
+# boot counts as a start too. Under a restart policy, three starts each under
+# 120 s apart park the container: the gate never returns, and the image's
+# healthcheck reads it as unhealthy. The gate writes only /tmp.
 #
 # The image delivers its own world index and levels (ADR 043). Before /data is
 # written the boot refuses a /etc/riftal that does not match the digest list the
@@ -44,7 +50,7 @@ set -euo pipefail
 ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts)
 OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy)
-SCRIPTS=(RiftalDownstreamLimit.php)
+SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php)
 BOOT=$ROOT/boot
 DIGESTS=$BOOT/etc-riftal.sha256
 LEVELS=/etc/riftal/levels
@@ -58,6 +64,11 @@ refuse() {
 content_sha256() {
 	sed -n 's/^ *"content_sha256": *"\([0-9a-f]\{64\}\)",\{0,1\} *$/\1/p' "$1" 2>/dev/null || true
 }
+
+# A child with no arguments returns unless it parks. RIFTAL_BOOT_STARTS moves
+# the start times for the gate's self-test, and here it could put them on /data
+# or somewhere they never add up, so the gate does not see it.
+env -u RIFTAL_BOOT_STARTS "$BOOT/boot-gate.sh"
 
 # seed-levels.sh reads these to serve deploy/wipe-volumes.sh. A boot that
 # honoured them would seed from a folder this image did not verify, or away from
