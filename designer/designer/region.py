@@ -25,9 +25,6 @@ WORLD_MIN_Y, WORLD_MAX_Y = -64, 319
 # A ``Heightmap``'s height for an empty column: below the floor, so no surface can share it.
 EMPTY_Y = WORLD_MIN_Y - 1
 
-# DesignBridge's ``get_heightmap`` height for an empty column, which a surface at y -1 shares.
-WIRE_EMPTY_Y = -1
-
 # Blocks a ground heightmap looks through, so a tree is not a surface.
 CANOPY_SUFFIXES = ("_leaves", "_log", "_wood")
 
@@ -482,25 +479,19 @@ def fetch_heightmap(bridge: Bridge, world: str, bounds: Bounds2D, *, need_top: b
 
     ``need_top`` guarantees the top blocks: when the server reports none, the
     tile's observed height range is fetched as a region and the tops derived.
-    A wire height of ``WIRE_EMPTY_Y`` is empty only when its top is air; a
-    server that reports no tops has the y -1 layer fetched to tell them apart.
+    The server reports an empty column as ``EMPTY_Y``.
     """
     tiles = []
     for tile in bounds.tiles():
         result = bridge.call_job("get_heightmap", world=world, bounds=tile.to_json())["result"]
         heights = np.asarray(result["heights"], dtype=np.int16).reshape(tile.shape)
-        empty = heights == WIRE_EMPTY_Y
+        empty = heights == EMPTY_Y
         top, palette = None, [AIR]
         if result.get("top") is not None:
             top, palette = np.asarray(result["top"], dtype=np.int16).reshape(tile.shape), list(result["palette"])
             if AIR not in palette:
                 palette.append(AIR)
-            empty &= class_lut(palette)[top] == BlockClass.AIR
             top[empty] = palette.index(AIR)
-        elif empty.any():
-            layer = Bounds((tile.min[0], WIRE_EMPTY_Y, tile.min[1]), (tile.max[0], WIRE_EMPTY_Y, tile.max[1]))
-            empty &= fetch_region(bridge, world, layer).classes()[0] == BlockClass.AIR
-        heights[empty] = EMPTY_Y
         if top is None and need_top:
             top = np.zeros(tile.shape, dtype=np.int16)
             if (~empty).any():
