@@ -120,7 +120,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/wipe-selftest.sh deploy/wipe-volumes-selftest.sh
   deploy/write-latency-probe-selftest.sh deploy/write-latency-selftest.sh
   deploy/transfer-images.sh deploy/transfer-images-selftest.sh deploy/level-venue.sh
-  deploy/level-venue-selftest.sh
+  deploy/level-venue-selftest.sh deploy/image-config-digest-selftest.sh
   migrations/selftest.sh images/core-image.sh images/core-image-selftest.sh
   images/custody-selftest.sh images/devtools-image.sh images/dump-login-selftest.sh
   images/refresh-riftal-game-snapshot.sh images/resource-pack-selftest.sh
@@ -215,7 +215,7 @@ image_config_digest() {
   if [ -z "$cfg" ] || ! sum="$(tar -xOf "$tmp/image.tar" "$cfg" | sha256sum | cut -d' ' -f1)" || ! [[ "$sum" =~ ^[0-9a-f]{64}$ ]]; then
     rm -rf "$tmp"
     printf '::error::image %s: no config blob can be read from its docker save
-' "$1"
+' "$1" >&2
     return 1
   fi
   rm -rf "$tmp"
