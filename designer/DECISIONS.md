@@ -1151,3 +1151,12 @@ owns and says nothing of the terrain above it. `plots_grid` and `plots_edge` are
 step builds them. `plot_grid_valid` reads both from the built index and fails on a second region of either tag in
 the level, a box that is not whole chunks, not square or even-sided, a grid outside its edge on x or z, and a
 middle chunk that differs. Y is not compared, because the plots plugin ignores it.
+
+## 2026-12-01 The committed index holds the builder's `lumber` region, not a hand-defined yard (#312)
+
+The committed index carries `lumber`, the region `build_mine` emits for `specs/lumber.json`: the outer box
+`-10,38,-10` to `10,52,10`, tags `mine` and `safe_zone`, meta `reset_percent` 60. It replaces
+`lumber_safe_zone`, whose box was wider than the mine. A level build refuses a committed entry it does not
+reproduce exactly, so a test holds the committed entry to the builder's output. RiftalRiots makes a world
+safe from any region of it tagged `safe_zone` and reads the tag and the world, never the name or the box, so
+the smaller box changes no riot. No check names the box.
