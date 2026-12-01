@@ -936,6 +936,18 @@ def test_spawn_npc_move_and_remove_round_trip(server: FakeBridge) -> None:
     assert call("remove_entity", id=entity_id)["code"] == "ENTITY_NOT_FOUND"
 
 
+def test_move_entity_refuses_a_cross_world_move_and_leaves_the_entity_put(server: FakeBridge) -> None:
+    server.worlds["quarry"] = FakeWorld()
+    entity_id = call("spawn_npc", name="Sellmaster", at="spawn", kind="villager")["entity_id"]
+
+    refused = call("move_entity", id=entity_id, at="4,4,4", world="quarry")
+    assert refused["ok"] is False and refused["code"] == "BAD_ARGS"
+    assert server.entities[entity_id]["world"] == "design" and server.entities[entity_id]["pos"] == [0, 64, 0]
+
+    moved = call("move_entity", id=entity_id, at="4,4,4", world="design")
+    assert moved["ok"] and moved["world"] == "design" and server.entities[entity_id]["pos"] == [4, 4, 4]
+
+
 def test_set_spawn_reaches_the_named_world(server: FakeBridge) -> None:
     result = call("set_spawn", world="design", at="spawn")
     assert result["ok"] and result["pos"] == [0, 64, 0] and server.spawns["design"] == [0, 64, 0]

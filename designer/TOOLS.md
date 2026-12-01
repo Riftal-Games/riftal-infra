@@ -221,12 +221,16 @@ Returns: tps, tps_avg, tick_usage, tick_usage_avg, memory_bytes.
 
 ## move_entity
 
-Move entity or NPC ``id`` to ``at`` (a name, ``x,z`` or ``x,y,z``).
+Move entity or NPC ``id`` to ``at`` (a name, ``x,z`` or ``x,y,z``) inside the world it is in.
+
+``world`` is the entity's current world; any other is refused with BAD_ARGS. Bare coordinates
+with no ``world`` leave the choice to the bridge, and a column with no ``y`` is then measured
+in the default world.
 
 ```json
-{"properties": {"at": {"title": "At", "type": "string"}, "id": {"title": "Id", "type": "string"}}, "required": ["id", "at"], "title": "move_entityArguments", "type": "object"}
+{"properties": {"at": {"title": "At", "type": "string"}, "id": {"title": "Id", "type": "string"}, "world": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null, "title": "World"}}, "required": ["id", "at"], "title": "move_entityArguments", "type": "object"}
 ```
-Returns: id, world, pos.
+Returns: id, pos, and world when one was given or ``at`` names a location.
 
 ## persist_mark
 
