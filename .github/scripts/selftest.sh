@@ -875,7 +875,7 @@ tree_case() {
 }
 
 # Outside deploy/alpha/ the alpha rules do not apply, and neither do the
-# placeholders: spec 016's production compose, where only the proxy publishes, is
+# placeholders: spec 016's production compose, where only the instance publishes, is
 # not judged by them, and a file that reads a secret it does not get fails
 # `docker compose config`, on its missing secret.
 expect_alpha_scope() {
@@ -1140,10 +1140,10 @@ production_case PRODUCTION_DEV_PATH sed -i '1i # RIFTAL_DEV_ENV'  "$PRODUCTION_C
 expect_real_production
 
 section "production compose lint, images, volumes and what the release image owns"
-production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql:8#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql:latest#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql@sha256:0000#' "$PRODUCTION_COMPOSE"
-production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: ${MYSQL_IMAGE:-mysql:8}#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: ${MYSQL_IMAGE:-mysql:latest}#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:latest#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_INSTANCE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$PRODUCTION_COMPOSE"

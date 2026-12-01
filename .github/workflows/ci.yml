@@ -137,7 +137,7 @@ jobs:
       # also judged by the alpha port policy and the alpha compose lint, and one
       # under deploy/production/ by the production port rules, which let only
       # the instance publish, and the production compose lint.
-      - name: Compose port policy, 19132 as udp, binds on 127.0.0.1, alpha compose lint
+      - name: Compose port policy, 19132 as udp, binds on 127.0.0.1, alpha compose lint, production compose lint
         run: uv run --frozen --project designer bash .github/scripts/scan.sh ports
 
       # Scoped to images, the stack that exhausted the dev PC's memory
