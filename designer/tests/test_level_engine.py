@@ -27,6 +27,13 @@ SPELLINGS = {
     "docker": {"ps": ["ps"], "rm": ["rm"], "volume rm": ["volume", "rm"]},
 }
 
+CONFIG_BLOB = b'{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}'
+CONFIG = hashlib.sha256(CONFIG_BLOB).hexdigest()
+MANIFEST_BLOB = json.dumps({"schemaVersion": 2, "config": {"digest": f"sha256:{CONFIG}"}, "layers": []}).encode()
+MANIFEST = hashlib.sha256(MANIFEST_BLOB).hexdigest()
+INDEX_BLOB = json.dumps({"schemaVersion": 2, "manifests": [{"digest": f"sha256:{MANIFEST}"}]}).encode()
+INDEX = hashlib.sha256(INDEX_BLOB).hexdigest()
+
 
 def tar_of(files: dict[str, bytes]) -> bytes:
     out = io.BytesIO()
@@ -36,6 +43,15 @@ def tar_of(files: dict[str, bytes]) -> bytes:
             info.size = len(body)
             tar.addfile(info, io.BytesIO(body))
     return out.getvalue()
+
+
+def image_tar(manifest: bytes = MANIFEST_BLOB, config: bytes | None = CONFIG_BLOB, index: bytes = INDEX_BLOB, listed: object = None) -> bytes:
+    """What ``image save`` writes on either runtime: an OCI layout with the legacy ``manifest.json`` beside it."""
+    files = {f"blobs/sha256/{hashlib.sha256(b).hexdigest()}": b for b in (manifest, index)}
+    if config is not None:
+        files[f"blobs/sha256/{hashlib.sha256(config).hexdigest()}"] = config
+    files["manifest.json"] = json.dumps([{"Config": f"blobs/sha256/{CONFIG}"}] if listed is None else listed).encode()
+    return tar_of(files)
 
 
 class FakeEngine:
@@ -60,6 +76,9 @@ class FakeEngine:
         self.absent_says = b"Error response from daemon: get volume: no such volume"
         self.inspect_error: bytes | None = None
         self.vanished: dict[str, bytes] = {}
+        self.image_id = f"sha256:{CONFIG}"
+        self.saved_image = image_tar()
+        self.save_error: bytes | None = None
         self.stop_log, self.boot_log, self.exit_lag, self.written = stop_log, boot_log, exit_lag, b""
 
     @staticmethod
@@ -95,13 +114,18 @@ class FakeEngine:
             code, err = 1, self.vanished[gone]
         elif args[0] == "inspect":
             name = next((n for n in self.mounts if self.id_of(n) == args[1]), args[1])
-            info = {"Name": f"/{name}", "Image": "sha256:core", "State": {"Status": "exited" if name in self.exited else "running"}}
+            info = {"Name": f"/{name}", "Image": self.image_id, "State": {"Status": "exited" if name in self.exited else "running"}}
             if name in self.lag and (left := self.lag.pop(name) - 1):
                 self.lag[name] = left
             elif name in self.logs and stack.SHUTDOWN_MARKER in self.logs[name]:
                 self.exited.add(name)
             info["Mounts"] = [{"Type": "volume", "Name": v} for v in self.mounts.get(name, [])]
             out = json.dumps([{k: v for k, v in info.items() if k not in self.omit}]).encode()
+        elif args[:3] == ["image", "save", "-o"]:
+            if self.save_error is not None:
+                code, err = 1, self.save_error
+            else:
+                Path(args[3]).write_bytes(self.saved_image)
         elif args[:2] == ["run", "-d"]:
             name = args[args.index("--name") + 1]
             self.mounts[name], self.logs[name] = [name], self.boot_log + self.booted
@@ -163,7 +187,7 @@ def test_build_boots_stops_and_writes_the_lock_and_manifest(fake: FakeBridge, ro
     assert f"DESIGNBRIDGE_TOKEN={engine.tokens[0]}" in run
     verbs, remove = engine.verbs(), " ".join(SPELLINGS[runtime]["rm"])
     assert verbs.index("attach riftal_smoke_levelbuild_zt") < verbs.index(f"{remove} riftal_smoke_levelbuild_zt") < verbs.index("run --rm")
-    assert (lock["core_image"], lock["designbridge_commit"], lock["toolkit_commit"]) == ("sha256:core", "designbridge-sha", f"{root.name}-sha")
+    assert (lock["core_image"], lock["designbridge_commit"], lock["toolkit_commit"]) == (f"sha256:{CONFIG}", "designbridge-sha", f"{root.name}-sha")
     tree, size, _ = read_tree(tar_of(engine.level))
     assert lock["size_bytes"] == size == 12
     assert json.loads(engine.written) == {"content_sha256": lock["content_sha256"], "tree_sha256": tree}
@@ -388,6 +412,51 @@ def test_an_inspect_without_the_image_key_is_named_and_still_stops(fake: FakeBri
     with pytest.raises(stack.StackError, match="no 'Image' key"):
         _build(engine, fake, root)
     assert "rm riftal_smoke_levelbuild_zt" in engine.verbs() and not (root / "levels" / "zt.lock.json").exists()
+
+
+@pytest.mark.parametrize(("runtime", "reported"), [("wslc", CONFIG), ("docker", MANIFEST), ("docker", INDEX)])
+def test_the_lock_records_the_config_digest_whichever_form_the_engine_reports(fake: FakeBridge, root: Path, runtime: str, reported: str) -> None:
+    engine = FakeEngine()
+    engine.image_id = f"sha256:{reported}"
+    lock = json.loads(_build(engine, fake, root, runtime).read_text(encoding="utf-8"))
+    assert lock["core_image"] == f"sha256:{CONFIG}"
+    save = next(a for a in engine.calls if a[1:3] == ["image", "save"])
+    assert save[-1] == f"sha256:{reported}" and save[3] == "-o"
+
+
+@pytest.mark.parametrize(("what", "match"), [
+    ("tag", "not a sha256 id"),
+    ("unknown", "its form cannot be told"),
+    ("layer", "not its manifest or an index"),
+    ("no_config", "no config blob"),
+    ("two_images", "exactly one image"),
+    ("foreign_manifest", "not its manifest or an index"),
+    ("save_failed", "image save failed"),
+])
+def test_an_image_whose_config_digest_cannot_be_told_refuses_and_writes_no_lock(fake: FakeBridge, root: Path, what: str, match: str) -> None:
+    engine = FakeEngine()
+    layer = b'{"not": "a manifest"}'
+    foreign = json.dumps({"schemaVersion": 2, "config": {"digest": "sha256:" + "0" * 64}}).encode()
+    if what == "tag":
+        engine.image_id = "local-pocketmine-mp:latest"
+    elif what == "unknown":
+        engine.image_id = "sha256:" + "1" * 64
+    elif what == "layer":
+        engine.image_id = f"sha256:{hashlib.sha256(layer).hexdigest()}"
+        engine.saved_image = tar_of({f"blobs/sha256/{hashlib.sha256(layer).hexdigest()}": layer, f"blobs/sha256/{CONFIG}": CONFIG_BLOB, "manifest.json": json.dumps([{"Config": f"blobs/sha256/{CONFIG}"}]).encode()})
+    elif what == "no_config":
+        engine.saved_image = image_tar(config=None)
+    elif what == "two_images":
+        engine.saved_image = image_tar(listed=[{"Config": f"blobs/sha256/{CONFIG}"}] * 2)
+    elif what == "foreign_manifest":
+        engine.image_id = f"sha256:{hashlib.sha256(foreign).hexdigest()}"
+        engine.saved_image = image_tar(manifest=foreign)
+    else:
+        engine.save_error = b"no such image"
+    with pytest.raises(LevelError, match=match):
+        _build(engine, fake, root, "docker")
+    assert "rm riftal_smoke_levelbuild_zt" in engine.verbs() and "tee" not in engine.calls[-1]
+    assert not (root / "levels" / "zt.lock.json").exists()
 
 
 @pytest.mark.parametrize(("stop_log", "findings", "match"), [
