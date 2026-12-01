@@ -11,6 +11,12 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_MYSQL_NOT_DIGEST     mysql's image is anything but a literal
                                   mysql@sha256:<64 hex>, so a moving tag such
                                   as mysql:8 cannot reach production
+  PRODUCTION_MYSQL_BINLOG         mysql's command: lacks one of
+                                  --binlog-format=ROW, --binlog-row-image=FULL,
+                                  --binlog-expire-logs-seconds=2592000 and
+                                  --binlog-expire-logs-auto-purge=ON, sets one
+                                  to another value, or turns the binary log off,
+                                  so retention is never left to an image default
   PRODUCTION_INSTANCE_UNPINNED    the instance's image is not a literal
                                   name:tag, or the tag is latest
   PRODUCTION_INSTANCE_NO_DEFINITION  no env_file: entry is an
@@ -40,6 +46,7 @@ Exit 0 when clean, 1 when there are findings, 2 when the input is unreadable.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -64,6 +71,14 @@ from check_port_policy import Finding
 SERVICES = {"mysql", "instance"}
 MYSQL_DIGEST_RE = re.compile(r"^mysql@sha256:[0-9a-f]{64}$")
 DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools", re.I)
+# Each value is what deploy/binlog-check.sh reads back from the running server.
+BINLOG_FLAGS = {
+    "--binlog-format": ("ROW",),
+    "--binlog-row-image": ("FULL",),
+    "--binlog-expire-logs-seconds": ("2592000",),
+    "--binlog-expire-logs-auto-purge": ("ON", "1", "TRUE"),
+}
+BINLOG_OFF_FLAGS = {"--skip-log-bin", "--disable-log-bin"}
 OWNED_KEYS = ("command", "entrypoint", "healthcheck", "volumes_from")
 OWNED_ENVIRONMENT = ("POCKETMINE_ARGS", "RIFTAL_LEVEL_ZONES")
 
@@ -73,6 +88,23 @@ def read_text(path):
         return Path(path).read_text(encoding="utf-8")
     except OSError:
         return ""
+
+
+def command_flags(command):
+    if isinstance(command, str):
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            tokens = []
+    elif isinstance(command, list):
+        tokens = [str(token) for token in command]
+    else:
+        tokens = []
+    flags = {}
+    for token in tokens:
+        name, _, value = token.partition("=")
+        flags.setdefault(name, []).append(value.upper())
+    return flags
 
 
 def lint(path, root, document, findings):
@@ -120,6 +152,23 @@ def lint(path, root, document, findings):
                 "PRODUCTION_MYSQL_NOT_DIGEST",
                 "services.mysql",
                 f"image {image!r} is not a literal mysql@sha256:<64 hex>.",
+            )
+
+        flags = command_flags(mysql.get("command"))
+        for name, accepted in BINLOG_FLAGS.items():
+            values = flags.get(name, [])
+            if not values or any(value not in accepted for value in values):
+                add(
+                    "PRODUCTION_MYSQL_BINLOG",
+                    "services.mysql",
+                    f"command: does not set {name}={accepted[0]} "
+                    "and nothing else.",
+                )
+        for name in sorted(BINLOG_OFF_FLAGS & set(flags)):
+            add(
+                "PRODUCTION_MYSQL_BINLOG",
+                "services.mysql",
+                f"command: passes {name}, which turns the binary log off.",
             )
 
     instance = services.get("instance")
