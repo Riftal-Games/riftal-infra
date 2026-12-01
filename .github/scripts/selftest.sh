@@ -885,6 +885,9 @@ expect_alpha_scope() {
   mkdir -p "$tree/deploy/other"
   mv "$tree/$ALPHA_COMPOSE" "$tree/deploy/other/compose.yaml"
   sed -i 's/--xbox-auth=true/--xbox-auth=false/' "$tree/instances/mines/instance.env"
+  # 19132/tcp is the NetherNet signaling publish, which only the alpha and
+  # production publishers may declare. Anywhere else it is BEDROCK_TCP_PUBLISH.
+  sed -i '/:19132\/tcp"/d' "$tree/deploy/other/compose.yaml"
   out="$(bash "$SCAN" ports "$tree/deploy/other/compose.yaml" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] && grep -qF 'required variable' <<<"$out"; then
