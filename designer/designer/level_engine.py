@@ -13,6 +13,7 @@ import re
 import secrets
 import subprocess
 import tarfile
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -41,6 +42,7 @@ FAILED = re.compile(r"/(ERROR|CRITICAL|EMERGENCY|ALERT)\]|Exception")
 DOCS = ("design_npcs.json", "design_texts.json")
 VOLUME_ABSENT = re.compile(r"no such volume|volume\b.*\b(not found|does not exist)", re.IGNORECASE)
 CONTAINER_ABSENT = re.compile(r"no such (object|container)", re.IGNORECASE)
+IMAGE_ID = re.compile(r"sha256:([0-9a-f]{64})")
 
 Runner = Callable[[list[str], "bytes | None", float], "subprocess.CompletedProcess[bytes]"]
 
@@ -235,6 +237,58 @@ def stop(engine: Engine, name: str) -> str:
     return log
 
 
+def config_digest(engine: Engine, reported: str) -> str:
+    """``sha256:<hex>`` of the config blob of the image a container reports as ``reported`` (ADR 009 item 11).
+
+    ``wslc`` reports that digest itself and Docker's containerd store reports the digest of the
+    manifest or index that wraps it, so the id is never compared as reported: the image is saved,
+    its config blob is hashed, and ``reported`` must be that hash or the hash of a manifest or
+    index blob in the same save. Any other id is a form this cannot tell, and refuses.
+    """
+    named = IMAGE_ID.fullmatch(reported)
+    if not named:
+        raise LevelError(f"the build container reports its image as {reported!r}, not a sha256 id, so the config digest cannot be derived")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "image.tar"
+        engine("image", "save", "-o", str(path), reported, timeout=BOOT_TIMEOUT)
+        try:
+            return _config_digest_in(path, named.group(1))
+        except (tarfile.TarError, ValueError, LookupError, TypeError, AttributeError) as exc:
+            raise LevelError(f"the saved image {reported} is not a layout the config digest can be read from: {exc}") from exc
+
+
+def _config_digest_in(path: Path, reported: str) -> str:
+    with tarfile.open(path) as tar:
+        members = {m.name.removeprefix("./"): m for m in tar if m.isfile()}
+
+        def read(name: str) -> bytes | None:
+            member = members.get(name)
+            reader = tar.extractfile(member) if member else None
+            return reader.read() if reader else None
+
+        listed = json.loads(read("manifest.json") or b"null")
+        if not isinstance(listed, list) or len(listed) != 1:
+            raise LevelError("the saved image's manifest.json does not list exactly one image")
+        config = read(listed[0]["Config"])
+        if config is None:
+            raise LevelError(f"the saved image has no config blob at {listed[0]['Config']!r}")
+        digest = hashlib.sha256(config).hexdigest()
+        if reported == digest:
+            return f"sha256:{digest}"
+        blob = read(f"blobs/sha256/{reported}")
+        if blob is None or hashlib.sha256(blob).hexdigest() != reported:
+            raise LevelError(f"sha256:{reported} is neither the config digest sha256:{digest} nor a manifest or index in the saved image, so its form cannot be told")
+        doc = json.loads(blob)
+        if doc.get("config", {}).get("digest") == f"sha256:{digest}":
+            return f"sha256:{digest}"
+        for entry in doc.get("manifests") or []:
+            child = str(entry.get("digest", "")).removeprefix("sha256:")
+            body = read(f"blobs/sha256/{child}")
+            if body is not None and hashlib.sha256(body).hexdigest() == child and json.loads(body).get("config", {}).get("digest") == f"sha256:{digest}":
+                return f"sha256:{digest}"
+        raise LevelError(f"sha256:{reported} is a blob of the saved image but not its manifest, nor an index leading to the manifest of sha256:{digest}, so its form cannot be told")
+
+
 def read_tree(data: bytes) -> tuple[str, int, dict[str, Any]]:
     """The tree hash, the uncompressed size and the marker and text files of a tar of the level folder.
 
@@ -316,9 +370,10 @@ def build(
     state: dict[str, Any] = {"stopped": False}
 
     def after_stop() -> Saved:
-        image = str(engine.field(name, "Image"))
+        reported = str(engine.field(name, "Image"))
         state["stopped"] = True
         _clean(name, stop(engine, name))
+        image = config_digest(engine, reported)
         tar = engine("run", "--rm", *limits.tool(), "-v", f"{name}:/data:ro", stack.IMAGE, "tar", "-C", f"/data/worlds/{zone}", "-cf", "-", ".", timeout=BOOT_TIMEOUT)
         state["tree"], size, docs = read_tree(tar.stdout)
         return Saved(image, designbridge_commit(runner, sources.designbridge), commit(runner, root), size, *(docs.get(d) for d in DOCS))

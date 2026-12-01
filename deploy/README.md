@@ -610,7 +610,7 @@ The image also carries what an instance needs to join a level (ADR 043):
   The build is refused before `docker build`, naming the zone, when that volume is
   missing, when its `level-manifest.json` `content_sha256` is not the lock's, when its
   file tree does not hash to the manifest's `tree_sha256`, or when the lock's
-  `core_image` is not the pinned core image's id on this daemon, so every zone is built
+  `core_image` is not the pinned core image's config digest on this daemon, so every zone is built
   and locked on the daemon that builds the release, against the pinned tag. A build
   with no lock at all is refused too. `LEVEL_LOCKS_DIR` and `LEVEL_VOLUME_PREFIX`
   override the locks directory and the volume prefix, which the self-tests use to

@@ -165,7 +165,7 @@ for version in 1.0.0 2.0.0 0.0.1; do
     -d phar.readonly=0 /work/stub.php "/work/$version" "$version"
 done
 
-core_id="$(docker image inspect --format '{{.Id}}' "$CORE_IMAGE")"
+core_id="$(image_config_digest "$CORE_IMAGE")"
 content_a="$(printf 'a%.0s' {1..64})"
 content_b="$(printf 'b%.0s' {1..64})"
 content_other="$(printf 'c%.0s' {1..64})"

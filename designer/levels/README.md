@@ -128,7 +128,7 @@ read and written by `designer/level.py`.
 | Key | Meaning |
 |---|---|
 | `zone`, `generator`, `seed`, `bounds` | Copied from the recipe |
-| `core_image` | Image id of the `local-pocketmine-mp` the build ran on |
+| `core_image` | Config digest (`sha256:<hex>` of the image's config blob) of the `local-pocketmine-mp` the build ran on, the same on every engine |
 | `designbridge_commit`, `toolkit_commit` | Commits of the DesignBridge source and this toolkit |
 | `inputs` | sha256 of the recipe, each step's spec, and each palette as `palette:<name>` |
 | `chunks` | Chunks `scan_items` walked: every chunk the saved level holds |

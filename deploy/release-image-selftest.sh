@@ -138,7 +138,7 @@ trap cleanup EXIT
 remove_images
 
 core_image
-core_id="$(docker image inspect --format '{{.Id}}' "$CORE_IMAGE")"
+core_id="$(image_config_digest "$CORE_IMAGE")"
 content_a="$(printf 'a%.0s' {1..64})"
 content_b="$(printf 'b%.0s' {1..64})"
 locks="$work/locks"
