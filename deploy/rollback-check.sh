@@ -9,8 +9,8 @@
 # loaded on this daemon. The check deploys N and confirms the running image id
 # is the record's, reads the labels back from it and compares the tag's core,
 # game and infra parts with them, writes a marker into /data and a row into
-# MySQL, redeploys N-1 the same way, holds the verification window with no
-# restart, the same image id and clean logs, and reads both markers back. Tags
+# MySQL, redeploys N-1 the same way, holds the verification window healthy with
+# no restart, the same image id and clean logs, and reads both markers back. Tags
 # whose ops images carry another grants.sql or migrations set are refused before
 # anything starts: that rollback is ROLLOUT.md, "When a restore is a rollback".
 #
@@ -19,12 +19,11 @@
 # <date>-waterdog<7>-infra<7>). With none set the report says "proxy image:
 # SKIPPED"; with only some set the check is refused.
 #
-# CONTAINER_RUNTIME (default docker), INSTANCE_ENV (default
-# instances/alpha/instance.env, which must run --xbox-auth=true) and MYSQL_IMAGE
-# (default the digest of deploy/production/compose.yaml) are optional.
-# ROLLBACK_WINDOW_SECONDS defaults to the spec's 600 and a smaller value is
-# refused unless ROLLBACK_SELFTEST=1. ROLLBACK_POLL_SECONDS defaults to 5 and
-# ROLLBACK_BOOT_SECONDS, how long a container has to come up, to 300.
+# Optional: CONTAINER_RUNTIME (default docker), INSTANCE_ENV (default
+# instances/alpha/instance.env, which must run --xbox-auth=true), MYSQL_IMAGE
+# (default the digest of deploy/production/compose.yaml),
+# ROLLBACK_WINDOW_SECONDS (default the spec's 600; less is refused unless
+# ROLLBACK_SELFTEST=1), ROLLBACK_POLL_SECONDS (5) and ROLLBACK_BOOT_SECONDS (300).
 #
 # Everything created is named riftal_smoke_rb_<pid>_*, publishes no port and
 # sits on an --internal network. Containers stop with docker stop (SIGTERM, 60 s),
@@ -228,6 +227,7 @@ bring_up() {
   say "  running image id sha256:$got equals the recorded id"
   check_labels "$kind" "$got" "$tag"
   BASE_RC[$name]="$(cinfo "$name" "$FMT_RESTARTS")"
+  [ "${BASE_RC[$name]}" = 0 ] || { bad "$name restarted ${BASE_RC[$name]} time(s) before the window"; return 1; }
   BASE_STARTED[$name]="$(cinfo "$name" "$FMT_STARTED")"
   EXPECT_ID[$name]="$want"
   KIND_OF[$name]="$kind"
@@ -249,12 +249,14 @@ retire() {
 }
 
 sample() {
-  local name="$1" rc started status got
+  local name="$1" rc started status got health
   status="$(cinfo "$name" "$FMT_STATUS" 2>&1 || true)"
   rc="$(cinfo "$name" "$FMT_RESTARTS" 2>&1 || true)"
   started="$(cinfo "$name" "$FMT_STARTED" 2>&1 || true)"
   got="$(cinfo "$name" "$FMT_IMAGE" 2>&1 || true)"
+  health="$(cinfo "$name" "$FMT_HEALTH" 2>&1 || true)"
   [ "$status" = running ] || { bad "$name is $status in the window"; return 1; }
+  { [ "${KIND_OF[$name]}" != release ] && [ -z "$health" ]; } || [ "$health" = healthy ] || { bad "$name is \"$health\" and not healthy in the window"; return 1; }
   [ "$rc" = "${BASE_RC[$name]}" ] || { bad "$name RestartCount went from ${BASE_RC[$name]} to $rc"; return 1; }
   [ "$started" = "${BASE_STARTED[$name]}" ] || { bad "$name StartedAt went from ${BASE_STARTED[$name]} to $started"; return 1; }
   [ "$(hex64 "$got" || true)" = "${EXPECT_ID[$name]}" ] || { bad "$name image id is $got in the window"; return 1; }
@@ -269,7 +271,7 @@ hold_window() {
     [ $((SECONDS - start)) -lt "$WINDOW" ] || break
     nap
   done
-  say "  $samples samples: running, RestartCount, StartedAt and image id unchanged"
+  say "  $samples samples: running and healthy, RestartCount, StartedAt and image id unchanged"
 }
 
 check_logs() {
@@ -359,18 +361,14 @@ rehearse() {
   local proxy="$1" rel="${PREFIX}_instance" prx="${PREFIX}_proxy"
   setup_stack "${REL_N[b_ref]}" || return 1
   bring_up "$rel" release "${REL_N[r_ref]}" "${REL_N[r_id]}" "${REL_N[tag]}" || return 1
-  if [ "$proxy" -eq 1 ]; then
-    bring_up "$prx" proxy "${PRX_N[ref]}" "${PRX_N[id]}" "${PRX_N[tag]}" || return 1
-  fi
+  [ "$proxy" -eq 0 ] || bring_up "$prx" proxy "${PRX_N[ref]}" "${PRX_N[id]}" "${PRX_N[tag]}" || return 1
   write_markers "${REL_N[r_ref]}" "${REL_N[tag]}" || return 1
 
   say "rollback to ${REL_P[tag]}"
   if [ "$proxy" -eq 1 ]; then retire "$prx" proxy-n || return 1; fi
   retire "$rel" instance-n || return 1
   bring_up "$rel" release "${REL_P[r_ref]}" "${REL_P[r_id]}" "${REL_P[tag]}" || return 1
-  if [ "$proxy" -eq 1 ]; then
-    bring_up "$prx" proxy "${PRX_P[ref]}" "${PRX_P[id]}" "${PRX_P[tag]}" || return 1
-  fi
+  [ "$proxy" -eq 0 ] || bring_up "$prx" proxy "${PRX_P[ref]}" "${PRX_P[id]}" "${PRX_P[tag]}" || return 1
   [ "$FAILS" -eq 0 ] || return 1
   if [ "$proxy" -eq 1 ]; then hold_window "$rel" "$prx" || return 1; else hold_window "$rel" || return 1; fi
   check_logs "$rel" instance-prev
@@ -419,7 +417,7 @@ run_check() {
 
   rehearse "$proxy" || :
   if [ "$FAILS" -eq 0 ]; then
-    say "ROLLBACK CHECK PASS: ${REL_N[tag]} to ${REL_P[tag]}$([ "$proxy" -eq 1 ] || printf ", proxy image SKIPPED")"
+    say "ROLLBACK CHECK PASS: ${REL_N[tag]} to ${REL_P[tag]}$([ "$proxy" -eq 1 ] || printf ", proxy image SKIPPED"), ${WINDOW}s window"
     return 0
   fi
   say "ROLLBACK CHECK FAIL: $FAILS finding(s)"

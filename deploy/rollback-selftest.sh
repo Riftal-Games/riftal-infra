@@ -12,7 +12,7 @@ SCRIPT="${ROLLBACK_CHECK:-$DIR/rollback-check.sh}"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=36
+EXPECTED_ASSERTIONS=37
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -60,7 +60,7 @@ case "$1 ${2:-}" in
       '{{.RestartCount}}') n="$(bump "$4" rccalls)"; if fault restart "$img" && [ "$n" -gt 1 ]; then echo 1; else echo 0; fi ;;
       '{{.State.StartedAt}}') n="$(bump "$4" stcalls)"; if fault started "$img" && [ "$n" -gt 1 ]; then echo "t$n"; else echo t1; fi ;;
       '{{.State.Status}}') echo "$(<"$c/status")" ;;
-      '{{if .State.Health}}'*) echo "$(<"$c/health")" ;;
+      '{{if .State.Health}}'*) n="$(bump "$4" hcalls)"; if fault unhealthy "$img" && [ "$n" -gt 1 ]; then echo unhealthy; else echo "$(<"$c/health")"; fi ;;
     esac ;;
   "exec -e")
     [ -d "$d/containers/$4" ] || exit 1
@@ -217,9 +217,6 @@ mkproxy "$d" P 2026-12-01 34 5
 check "$d" PROXY_REF_N="$PREF_N" PROXY_ID_N="$PID_N" PROXY_REF_PREV="$PREF_P" PROXY_ID_PREV="$PID_P"
 expect "a named proxy pair is deployed and passes" 0 "ROLLBACK CHECK PASS: $TAG_rel_n to $TAG_rel_p"
 expect "the proxy labels are read back" 0 "org.riftal.waterdog-commit="
-fresh; d="$D"
-mkproxy "$d" N 2026-12-02 12 4
-mkproxy "$d" P 2026-12-01 34 5
 check "$d" PROXY_REF_N="$PREF_N" PROXY_ID_N="$PID_N" PROXY_REF_PREV="$PREF_P"
 expect "a proxy named in part is refused" 2 "needs all four of PROXY_REF_N"
 printf 'f%.0s' {1..40} >"$d/images/${PREF_N//[\/:@]/_}/labels/org.riftal.waterdog-commit"
@@ -258,6 +255,10 @@ fresh; d="$D"
 echo "$TAG_rel_p" >"$d/fault/idchange"
 check "$d"
 expect "an image id that moves in the window fails" 1 "image id is sha256:"
+fresh; d="$D"
+echo "$TAG_rel_p" >"$d/fault/unhealthy"
+check "$d"
+expect "a release instance that turns unhealthy in the window fails" 1 "not healthy in the window"
 fresh; d="$D"
 echo "$TAG_rel_p" >"$d/fault/dirty"
 check "$d"
