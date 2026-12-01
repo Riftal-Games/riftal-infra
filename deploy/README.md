@@ -356,8 +356,19 @@ The shared database keeps its binary log for **30 days**
 The riftal-pm workspace's ADR 005 names the binlog as the only per-change
 history of a balance, and hands its retention to this repo (riftal-infra#268).
 
-These are `mysql:8`'s own defaults, and nothing in this repo sets them.
-Verified 2026-09-29 on `mysql:8` at repo digest
+The production compose, `production/compose.yaml`, sets the four that
+`mysql:8` would otherwise default, as `command:` flags on its `mysql` service:
+`--binlog-format=ROW`, `--binlog-row-image=FULL`,
+`--binlog-expire-logs-seconds=2592000` and `--binlog-expire-logs-auto-purge=ON`.
+They are flags only, so the image's entrypoint still starts `mysqld`. The log
+itself is on by default and the compose never turns it off.
+`.github/scripts/check_production_compose.py` refuses in CI a `mysql` service
+that lacks one of the four, sets one to another value or passes
+`--skip-log-bin`. The image is held by digest, so a pull moves nothing, and the
+flags keep a later digest bump from moving retention.
+
+The dev stack, `images/compose.yaml`, sets nothing and runs on `mysql:8`'s own
+defaults. Verified 2026-09-29 on `mysql:8` at repo digest
 `mysql@sha256:0744ee5ef89ce6ccfa13de3e579fe6b9e27f93dd70da9c06d2c908b1b193fb8d`,
 MySQL 8.4.11, a throwaway container started with no options:
 
@@ -366,13 +377,13 @@ log_bin=1 binlog_format=ROW binlog_row_image=FULL
 binlog_expire_logs_seconds=2592000 binlog_expire_logs_auto_purge=1
 ```
 
-`mysql:8` is a floating tag, so the default can move under us on a pull.
+`mysql:8` is a floating tag, so that default can move under us on a pull.
 `binlog-check.sh` reads those five values from a running server and fails,
 naming the setting, if any differs. Run it against a database before relying
-on its binlog as history, and against the production database definition
-when one exists, as part of bringing it up. `binlog-selftest.sh` runs it in CI
-against a default `mysql:8`, which must pass, and against one started with a
-one-day retention, which must fail.
+on its binlog as history. Against production it is step 4 of `GO-LIVE.md`,
+part of bringing it up. `binlog-selftest.sh` runs it in CI against a default
+`mysql:8`, which must pass, and against one started with a one-day retention,
+which must fail.
 
 What this means for backup and restore:
 

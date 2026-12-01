@@ -21,6 +21,11 @@ services:
     image: mysql@sha256:0000000000000000000000000000000000000000000000000000000000000000
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}
+    command:
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --binlog-expire-logs-seconds=2592000
+      - --binlog-expire-logs-auto-purge=ON
     volumes:
       - riftal-mysql:/var/lib/mysql
     mem_limit: 2G
