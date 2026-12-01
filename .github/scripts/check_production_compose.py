@@ -14,9 +14,12 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_MYSQL_BINLOG         mysql's command: lacks one of
                                   --binlog-format=ROW, --binlog-row-image=FULL,
                                   --binlog-expire-logs-seconds=2592000 and
-                                  --binlog-expire-logs-auto-purge=ON, sets one
-                                  to another value, or turns the binary log off,
-                                  so retention is never left to an image default
+                                  --binlog-expire-logs-auto-purge=ON, finally
+                                  sets one to another value, or turns the binary
+                                  log off, in any spelling mysqld accepts; or
+                                  mysql sets entrypoint:, which could start
+                                  mysqld with other flags. So retention is never
+                                  left to an image default
   PRODUCTION_INSTANCE_UNPINNED    the instance's image is not a literal
                                   name:tag, or the tag is latest
   PRODUCTION_INSTANCE_NO_DEFINITION  no env_file: entry is an
@@ -71,14 +74,14 @@ from check_port_policy import Finding
 SERVICES = {"mysql", "instance"}
 MYSQL_DIGEST_RE = re.compile(r"^mysql@sha256:[0-9a-f]{64}$")
 DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools", re.I)
-# Each value is what deploy/binlog-check.sh reads back from the running server.
+# Keyed by the normalised option name. Each value is what
+# deploy/binlog-check.sh reads back from the running server.
 BINLOG_FLAGS = {
-    "--binlog-format": ("ROW",),
-    "--binlog-row-image": ("FULL",),
-    "--binlog-expire-logs-seconds": ("2592000",),
-    "--binlog-expire-logs-auto-purge": ("ON", "1", "TRUE"),
+    "binlog-format": ("ROW",),
+    "binlog-row-image": ("FULL",),
+    "binlog-expire-logs-seconds": ("2592000",),
+    "binlog-expire-logs-auto-purge": ("ON", "1", "TRUE"),
 }
-BINLOG_OFF_FLAGS = {"--skip-log-bin", "--disable-log-bin"}
 OWNED_KEYS = ("command", "entrypoint", "healthcheck", "volumes_from")
 OWNED_ENVIRONMENT = ("POCKETMINE_ARGS", "RIFTAL_LEVEL_ZONES")
 
@@ -90,7 +93,26 @@ def read_text(path):
         return ""
 
 
+def option(token):
+    """Return (name, value) as mysqld reads a --option token, else None.
+
+    mysqld reads _ as -, drops a leading loose-, reads skip- and disable- as the
+    option off and enable- as it on, and a boolean given no value as on.
+    """
+    if not token.startswith("--"):
+        return None
+    name, equals, value = token[2:].partition("=")
+    name = name.replace("_", "-")
+    if name.startswith("loose-"):
+        name = name[len("loose-"):]
+    for prefix, state in (("skip-", "OFF"), ("disable-", "OFF"), ("enable-", "ON")):
+        if name.startswith(prefix):
+            return name[len(prefix):], state
+    return name, value.upper() if equals else "ON"
+
+
 def command_flags(command):
+    """Map each normalised option name to the value mysqld ends up with."""
     if isinstance(command, str):
         try:
             tokens = shlex.split(command)
@@ -102,8 +124,9 @@ def command_flags(command):
         tokens = []
     flags = {}
     for token in tokens:
-        name, _, value = token.partition("=")
-        flags.setdefault(name, []).append(value.upper())
+        parsed = option(token)
+        if parsed is not None:
+            flags[parsed[0]] = parsed[1]
     return flags
 
 
@@ -156,19 +179,24 @@ def lint(path, root, document, findings):
 
         flags = command_flags(mysql.get("command"))
         for name, accepted in BINLOG_FLAGS.items():
-            values = flags.get(name, [])
-            if not values or any(value not in accepted for value in values):
+            if flags.get(name) not in accepted:
                 add(
                     "PRODUCTION_MYSQL_BINLOG",
                     "services.mysql",
-                    f"command: does not set {name}={accepted[0]} "
-                    "and nothing else.",
+                    f"command: does not finally set --{name}={accepted[0]}.",
                 )
-        for name in sorted(BINLOG_OFF_FLAGS & set(flags)):
+        if flags.get("log-bin") == "OFF":
             add(
                 "PRODUCTION_MYSQL_BINLOG",
                 "services.mysql",
-                f"command: passes {name}, which turns the binary log off.",
+                "command: turns the binary log off.",
+            )
+        if "entrypoint" in mysql:
+            add(
+                "PRODUCTION_MYSQL_BINLOG",
+                "services.mysql",
+                "sets entrypoint:, so the flags in command: are not the ones "
+                "mysqld starts with.",
             )
 
     instance = services.get("instance")
