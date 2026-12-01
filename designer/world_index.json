@@ -225,17 +225,19 @@
   "regions": [
     {
       "max": [
-        31,
-        63,
-        31
+        10,
+        52,
+        10
       ],
-      "meta": {},
+      "meta": {
+        "reset_percent": 60
+      },
       "min": [
-        -32,
-        40,
-        -32
+        -10,
+        38,
+        -10
       ],
-      "name": "lumber_safe_zone",
+      "name": "lumber",
       "tags": [
         "mine",
         "safe_zone"
@@ -336,7 +338,7 @@
       "world": "plots"
     }
   ],
-  "updated": "2026-11-27T00:00:00+00:00",
+  "updated": "2026-12-01T00:00:00+00:00",
   "version": 1,
   "worlds": [
     {
