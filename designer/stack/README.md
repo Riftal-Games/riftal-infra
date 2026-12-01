@@ -73,6 +73,47 @@ container under `--memory 1G --cpus 1`:
 uv run designer stack build-devtools
 ```
 
+## Build contracts.phar
+
+Every game plugin declares `depend: [RiftalContracts]`, so a stack that loads
+one without `contracts.phar` makes PocketMine log `Unknown dependency:
+RiftalContracts` and shut the whole server down. DesignBridge
+itself does not depend on it, so a bare designer stack boots without the phar
+and the gap only shows once a game plugin is added. `contracts.phar` goes at
+the top of `plugins/`, where every phar is loaded from, so it needs no mount of
+its own and is picked up beside `DevTools.phar`.
+
+It is built with riftal-game's own CI script, the recipe `images/README.md`
+gives for the dev stack's phars: pinned `pharynx`, a `composer install
+--no-dev`, and a check that the phar holds a `plugin.yml`. Build it once per
+clone, and again when `contracts` changes. `--user` lets the container write
+into the two `mktemp` directories, which only their owner can open.
+
+```sh
+GAME=../../../riftal-game
+BUILD=$(mktemp -d) OUT=$(mktemp -d)
+git -C "$GAME" archive origin/main contracts .github/scripts/packages.sh | tar -x -C "$BUILD"
+curl -fsSLo "$BUILD/pharynx.phar" \
+  https://github.com/SOF3/pharynx/releases/download/0.3.8/pharynx.phar
+echo "de84964df51d595a9d521ee42df010cf6e817b1e5ceef17de6ef884c41b28133  $BUILD/pharynx.phar" | sha256sum -c -
+curl -fsSLo "$BUILD/composer-setup.php" https://getcomposer.org/installer
+
+docker run --rm -m 2g --cpus 2 --user "$(id -u):$(id -g)" -v "$BUILD:/build" -v "$OUT:/out" \
+  -e COMPOSER_ALLOW_SUPERUSER=1 -e HOME=/tmp --entrypoint bash local-pocketmine-mp -c '
+    mkdir -p /tmp/bin
+    php /build/composer-setup.php --install-dir=/tmp/bin --filename=composer --quiet
+    PATH=/tmp/bin:$PATH bash /build/.github/scripts/packages.sh phar /build /build/pharynx.phar /out
+  '
+cp "$OUT/contracts.phar" plugins/contracts.phar
+```
+
+`contracts.phar` is named after its folder, as `packages.sh` names every phar;
+PocketMine loads a plugin by its `plugin.yml` name, `RiftalContracts`, which
+declares `load: STARTUP`, so it enables before any plugin that depends on it.
+The boot log is the proof, never the exit code: `Loading RiftalContracts` and
+`Enabling RiftalContracts` must come before the first dependent plugin's lines,
+and the log must reach `Done (` with no `/(ERROR|CRITICAL|EMERGENCY|ALERT)]`.
+
 ## Level build limits
 
 `designer level build <zone>` runs its server container
