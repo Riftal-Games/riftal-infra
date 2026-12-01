@@ -948,6 +948,15 @@ def test_move_entity_refuses_a_cross_world_move_and_leaves_the_entity_put(server
     assert moved["ok"] and moved["world"] == "design" and server.entities[entity_id]["pos"] == [4, 4, 4]
 
 
+def test_move_entity_with_bare_coordinates_leaves_the_world_to_the_bridge(server: FakeBridge) -> None:
+    server.worlds["quarry"] = FakeWorld()
+    server.entities["e9"] = {"world": "quarry", "pos": [0, 64, 0], "yaw": 0.0, "kind": "villager", "name": "Miner", "meta": {}}
+
+    moved = call("move_entity", id="e9", at="4,4,4")
+    assert moved["ok"] and moved["pos"] == [4, 4, 4] and "world" not in moved
+    assert server.entities["e9"]["world"] == "quarry" and server.entities["e9"]["pos"] == [4, 4, 4]
+
+
 def test_set_spawn_reaches_the_named_world(server: FakeBridge) -> None:
     result = call("set_spawn", world="design", at="spawn")
     assert result["ok"] and result["pos"] == [0, 64, 0] and server.spawns["design"] == [0, 64, 0]
