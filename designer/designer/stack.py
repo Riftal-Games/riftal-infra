@@ -24,7 +24,8 @@ STACK_DIR = PROJECT_ROOT / "stack"
 COMPOSE_FILE = STACK_DIR / "compose.yaml"
 SERVICE = "designer"
 CONTAINER_NAME = "designer"
-IMAGE = "local-pocketmine-mp"
+# DESIGNER_CORE_IMAGE names one exact tag where the bare tag, whatever was built last, is not wanted.
+IMAGE = os.environ.get("DESIGNER_CORE_IMAGE") or "local-pocketmine-mp"
 TOOL_MEMORY = "1G"
 TOOL_CPUS = "1"
 CHECKOUTS_DIR = STACK_DIR.parent.parent.parent

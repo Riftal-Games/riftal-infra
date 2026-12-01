@@ -1,4 +1,6 @@
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -321,3 +323,10 @@ def test_exec_wraps_a_timeout_as_a_stack_error(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(subprocess, "run", raises)
     with pytest.raises(stack.StackError, match="timed out"):
         stack._exec(["wslc", "logs", "designer"], timeout=1)
+
+
+@pytest.mark.parametrize(("env", "image"), [({}, "local-pocketmine-mp"), ({"DESIGNER_CORE_IMAGE": "local-pocketmine-mp:abc"}, "local-pocketmine-mp:abc")])
+def test_the_core_image_is_the_bare_tag_unless_one_is_named(env: dict[str, str], image: str) -> None:
+    base = {k: v for k, v in os.environ.items() if k != "DESIGNER_CORE_IMAGE"}
+    run = subprocess.run([sys.executable, "-c", "from designer import stack; print(stack.IMAGE)"], env={**base, **env}, capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == image

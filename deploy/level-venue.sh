@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# The body of .github/workflows/level-venue.yml: rebuilds the level of every
+# zone that has a lock on a core image the runner's daemon already holds, and
+# either prints the new locks (relock) or builds the release image from them
+# (release). Nothing is pushed, uploaded or pulled.
+#
+#   level-venue.sh relock|release <core pin sha> <expected core image id>
+#
+#   GAME_COMMIT   required, the full riftal-game sha GAME_DIR holds, recorded in
+#                 each lock as its designbridge_commit and in the release image
+#   GAME_DIR      required, the riftal-game tree
+#   PLUGINS_DIR   required, the folder DevTools.phar is built into
+#   DEVTOOLS_SRC  the DevTools plugin source, required unless PLUGINS_DIR
+#                 already holds DevTools.phar
+#   PHARS_DIR     release only, the folder pharynx built every plugin into, one
+#                 <folder>.phar per riftal-game package
+#   LEVELS_DIR    where the locks are, default designer/levels of the checkout
+#   DESIGNER_CMD  the toolkit's command, default uv run on designer/
+#   RELEASE_SCRIPT  default deploy/release-image.sh
+#
+# The pin is the tag local-pocketmine-mp:<sha>. It must resolve to the given
+# image id on this daemon, or nothing is built. A release is built only on the
+# pin images/core-image.sha names, since release-image.sh reads that file.
+# In release mode a zone whose rebuilt content_sha256 differs from its
+# committed lock refuses the run, naming it, before any image is built.
+#
+# Every container started here, and the volumes riftal_smoke_level_<zone> and
+# riftal_smoke_levelbuild_<zone> of every zone, are removed on every exit, and
+# the committed locks are put back.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+LEVELS_DIR="${LEVELS_DIR:-$ROOT/designer/levels}"
+RELEASE_SCRIPT="${RELEASE_SCRIPT:-$SCRIPT_DIR/release-image.sh}"
+SCRATCH=""
+ZONES=()
+
+# $1 a lock. Prints its content_sha256, nothing unless it holds exactly one.
+lock_digest() {
+  local found
+  found="$(sed -n 's/^ *"content_sha256": *"\([0-9a-f]\{64\}\)",\{0,1\} *$/\1/p' "$1")"
+  if [ "$(printf '%s' "$found" | grep -c .)" -eq 1 ]; then
+    printf '%s' "$found"
+  fi
+}
+
+# $1 the pin sha, $2 the expected image id. Succeeds only when the tag is on
+# this daemon and its id is the expected one.
+confirm_core() {
+  local tag="local-pocketmine-mp:$1" id
+  if ! id="$(docker image inspect --format '{{.Id}}' "$tag" 2>/dev/null)"; then
+    printf '::error::%s is not on this daemon; nothing pulls it\n' "$tag"
+    return 1
+  fi
+  if [ "$id" != "$2" ]; then
+    printf '::error::%s is %s on this daemon, not the expected %s\n' "$tag" "$id" "$2"
+    return 1
+  fi
+  printf 'core image %s is %s\n' "$tag" "$id"
+}
+
+# Fills ZONES with every zone that has a lock, in name order.
+find_zones() {
+  local file name
+  ZONES=()
+  for file in "$LEVELS_DIR"/*.lock.json; do
+    [ -f "$file" ] || continue
+    name="${file##*/}"
+    ZONES+=("${name%.lock.json}")
+  done
+  if [ "${#ZONES[@]}" -eq 0 ]; then
+    printf '::error::%s holds no lock\n' "$LEVELS_DIR"
+    return 1
+  fi
+}
+
+# $1 the pin sha. Builds DevTools.phar, which loads DesignBridge from source,
+# with the PHP of the pinned image.
+build_devtools() {
+  [ -s "$PLUGINS_DIR/DevTools.phar" ] && return 0
+  if [ ! -f "${DEVTOOLS_SRC:-}/src/ConsoleScript.php" ]; then
+    printf '::error::DEVTOOLS_SRC "%s" holds no src/ConsoleScript.php\n' "${DEVTOOLS_SRC:-}"
+    return 1
+  fi
+  chmod 0777 "$PLUGINS_DIR"
+  docker run --rm -m 1g --cpus 1 \
+    -v "$DEVTOOLS_SRC:/src:ro" -v "$PLUGINS_DIR:/out" "local-pocketmine-mp:$1" \
+    php -dphar.readonly=0 /src/src/ConsoleScript.php \
+    --make src,plugin.yml,resources,stub.php --relative /src \
+    --stub stub.php --out /out/DevTools.phar
+}
+
+# $1 the pin sha, $2 a zone.
+build_zone() {
+  local -a designer
+  read -ra designer <<<"${DESIGNER_CMD:-uv run --frozen --project $ROOT/designer designer}"
+  printf '::group::level build %s\n' "$2"
+  DESIGNER_RUNTIME=docker DESIGNER_CORE_IMAGE="local-pocketmine-mp:$1" \
+    DESIGNER_DESIGNBRIDGE_COMMIT="$GAME_COMMIT" RIFTAL_GAME_DIR="$GAME_DIR" \
+    "${designer[@]}" level build "$2" \
+    --designbridge "$GAME_DIR/designbridge" --plugins "$PLUGINS_DIR" \
+    --memory 2G --cpus 2 --tool-memory 1G --tool-cpus 1
+  printf '::endgroup::\n'
+}
+
+# Prints each zone's lock, which a pull request commits.
+print_locks() {
+  local zone
+  for zone in "${ZONES[@]}"; do
+    printf '::group::designer/levels/%s.lock.json\n' "$zone"
+    cat "$LEVELS_DIR/$zone.lock.json"
+    printf '::endgroup::\n'
+  done
+}
+
+# Fails, naming every zone whose rebuilt content_sha256 is not its committed one.
+compare_locks() {
+  local zone built committed bad=0
+  for zone in "${ZONES[@]}"; do
+    built="$(lock_digest "$LEVELS_DIR/$zone.lock.json")"
+    committed="$(lock_digest "$SCRATCH/committed/$zone.lock.json")"
+    if [ -z "$built" ] || [ "$built" != "$committed" ]; then
+      printf '::error::zone %s rebuilt to content_sha256 "%s", its committed lock has "%s"\n' "$zone" "$built" "$committed"
+      bad=1
+    fi
+  done
+  return "$bad"
+}
+
+restore_locks() {
+  [ -d "$SCRATCH/committed" ] && cp "$SCRATCH"/committed/*.lock.json "$LEVELS_DIR/"
+  return 0
+}
+
+cleanup() {
+  local zone
+  for zone in "${ZONES[@]}"; do
+    docker rm -f -v "riftal_smoke_levelbuild_$zone" >/dev/null 2>&1 || true
+    docker volume rm -f "riftal_smoke_level_$zone" "riftal_smoke_levelbuild_$zone" >/dev/null 2>&1 || true
+  done
+  restore_locks
+  [ -n "$SCRATCH" ] && rm -rf "$SCRATCH"
+  return 0
+}
+
+# $1 the pin sha. Names each built phar after its plugin, as release-image.sh
+# expects, into PHARS_DIR/named.
+name_phars() {
+  local phar folder name
+  mkdir -p "$PHARS_DIR/named"
+  for phar in "$PHARS_DIR"/*.phar; do
+    [ -f "$phar" ] || continue
+    folder="$(basename "$phar" .phar)"
+    [ -f "$GAME_DIR/$folder/plugin.yml" ] || continue
+    name="$(sed -n 's/^name: *["'\'']\{0,1\}\([A-Za-z0-9_]*\).*$/\1/p' "$GAME_DIR/$folder/plugin.yml" | head -1)"
+    [ -n "$name" ] || { printf '::error::%s/plugin.yml names no plugin\n' "$folder"; return 1; }
+    cp "$phar" "$PHARS_DIR/named/$name.phar"
+  done
+}
+
+# Builds the release image and prints what the daemon holds for it.
+release() {
+  local out="$SCRATCH/release.out" tag id bid
+  name_phars
+  GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$GAME_DIR/lib/resources/sql/grants.sql" \
+    MIGRATIONS_DIR="$GAME_DIR/lib/resources/sql/migrations" \
+    "$RELEASE_SCRIPT" "$PHARS_DIR/named" | tee "$out"
+  tag="$(sed -n 's/^release image \([^ ]*\) (\(sha256:[0-9a-f]*\)) built from .*$/\1/p' "$out")"
+  id="$(sed -n 's/^release image \([^ ]*\) (\(sha256:[0-9a-f]*\)) built from .*$/\2/p' "$out")"
+  bid="$(sed -n 's/^ops image \([^ ]*\) (\(sha256:[0-9a-f]*\))$/\2/p' "$out")"
+  if [ -z "$tag" ] || [ -z "$id" ] || [ -z "$bid" ]; then
+    printf '::error::release-image.sh printed no release and ops image lines\n'
+    return 1
+  fi
+  printf 'tag %s\nR %s\nB %s\nrunner %s\n' "$tag" "$id" "$bid" "${RUNNER_NAME:-unknown}"
+  docker image inspect --format '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' "$tag" | grep '^org\.riftal\.' | sort
+}
+
+main() {
+  local mode="${1:-}" pin="${2:-}" id="${3:-}" zone dir pinned
+  case "$mode" in
+    relock | release) ;;
+    *) printf 'usage: level-venue.sh relock|release <core pin sha> <expected core image id>\n' >&2; return 2 ;;
+  esac
+  [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::pin "%s" is not a full 40-character sha\n' "$pin"; return 1; }
+  [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '::error::image id "%s" is not sha256:<64 hex>\n' "$id"; return 1; }
+  [[ "${GAME_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::GAME_COMMIT "%s" is not a full 40-character sha\n' "${GAME_COMMIT:-}"; return 1; }
+  for zone in GAME_DIR PLUGINS_DIR; do
+    [ -d "${!zone:-}" ] || { printf '::error::%s "%s" is not a directory\n' "$zone" "${!zone:-}"; return 1; }
+  done
+  if [ "$mode" = release ]; then
+    pinned="$(tr -d '[:space:]' < "$ROOT/images/core-image.sha")"
+    if [ "$pin" != "$pinned" ]; then
+      printf '::error::a release builds on the pin images/core-image.sha names (%s), not %s; merge the pin first\n' "$pinned" "$pin"
+      return 1
+    fi
+    [ -d "${PHARS_DIR:-}" ] || { printf '::error::PHARS_DIR "%s" is not a directory\n' "${PHARS_DIR:-}"; return 1; }
+  fi
+
+  confirm_core "$pin" "$id" || return 1
+  find_zones || return 1
+  SCRATCH="$(mktemp -d)"
+  trap cleanup EXIT
+  mkdir "$SCRATCH/committed"
+  cp "$LEVELS_DIR"/*.lock.json "$SCRATCH/committed/"
+
+  build_devtools "$pin"
+  for zone in "${ZONES[@]}"; do
+    build_zone "$pin" "$zone"
+  done
+
+  if [ "$mode" = relock ]; then
+    print_locks
+    return 0
+  fi
+  compare_locks || return 1
+  restore_locks
+  release
+}
+
+# $1 a workflow. Prints the riftal-game sha its source action is pinned to,
+# which is the commit of the tree that action hands the job.
+workflow_game_commit() {
+  sed -n 's|^ *uses: Riftal-Games/riftal-game/\.github/actions/source@\([0-9a-f]\{40\}\)\( .*\)\{0,1\}$|\1|p' "$1"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  case "${1:-}" in
+    game-commit) workflow_game_commit "${2:?usage: level-venue.sh game-commit <workflow>}" ;;
+    *) main "$@" ;;
+  esac
+fi
