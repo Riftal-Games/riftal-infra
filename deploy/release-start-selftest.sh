@@ -17,6 +17,12 @@
 # gate's file onto /data. Both health cases shorten the image's timings, which
 # release-image-selftest.sh holds.
 #
+# A last boot names Gangs, Riots, Plots, Anvil and Logo. It must enable all
+# five, render the Gangs, Riots and Plots configs with the given host and schema
+# and no password, hold in each of those three a world_index.json equal to the
+# image's own, with nothing mounted at or below /etc/riftal, and leave Anvil's
+# and Logo's data folders without a file.
+#
 # The tags carry two zones, built from one level the core image generates into
 # riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
 # on an empty /data must seed both zones and deliver the index to the six plugin
@@ -38,7 +44,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=69
+EXPECTED_ASSERTIONS=81
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -134,6 +140,7 @@ $files = [
   'RiftalRiots.phar' => ['RiftalRiots', 'RiftalContracts'],
   'RiftalPlots.phar' => ['RiftalPlots', 'RiftalContracts'],
   'RiftalAnvil.phar' => ['RiftalAnvil', 'RiftalContracts'],
+  'RiftalLogo.phar' => ['RiftalLogo', 'RiftalContracts'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
@@ -219,11 +226,12 @@ expect_refusal() {
 
 expect_refusal "an unset accounts password" RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_ACCOUNTS=
 expect_refusal "an unset effects password" RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_EFFECTS=
-for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy; do
+for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy \
+  GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots; do
   expect_refusal "an unset ${pair%%:*} password" "RIFTAL_DB_PASSWORD_${pair%%:*}" \
     "RIFTAL_PLUGINS=${pair##*:}" "RIFTAL_DB_PASSWORD_${pair%%:*}="
 done
-expect_refusal "an unknown plugin" RiftalPlots RIFTAL_PLUGINS=RiftalPlots
+expect_refusal "an unknown plugin" DesignBridge RIFTAL_PLUGINS=DesignBridge
 expect_refusal "a plugins path in the arguments" --plugins=/plugins POCKETMINE_ARGS=--plugins=/plugins
 expect_refusal "an unset database host" RIFTAL_DB_HOST RIFTAL_DB_HOST=
 
@@ -361,6 +369,7 @@ boot() {
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
+    -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
     -e "RIFTAL_PLUGINS=$2" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" \
     -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0" \
@@ -488,6 +497,35 @@ if [ "$(grep -c 'LEVEL DIFFERS' "$log_n")" -eq 1 ] && grep -qxF "$want_differs" 
   pass "a volume whose seeded zone has another content_sha256 booted and logged: $want_differs"
 else
   fail "the differing zone was not logged as '$want_differs': $(grep -E 'LEVEL' "$log_n")"
+fi
+
+check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo" 1.0.0
+cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
+  /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 3 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 3 ] \
+  && grep -q '^  username: "gangs"' <<<"$cfg" && grep -q '^  username: "riots"' <<<"$cfg" && grep -q '^  username: "plots"' <<<"$cfg"; then
+  pass "the Gangs, Riots and Plots configs carry the given host and schema and their own logins"
+else
+  fail "the rendered configs lack the given host or schema, or a login: $cfg"
+fi
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 3 ]; then
+  pass "the Gangs, Riots and Plots configs hold no password"
+else
+  fail "a rendered config holds a password: $cfg"
+fi
+delivered="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sha256sum "$image:$tag_n" \
+  /data/plugin_data/{RiftalGangs,RiftalRiots,RiftalPlots}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
+if [ "$delivered" = " 3 $index_label" ]; then
+  pass "Gangs, Riots and Plots each hold the image's own world index, with nothing mounted under /etc/riftal"
+else
+  fail "the delivered indexes were: $delivered, the image's is $index_label"
+fi
+stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
+  'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo -type f 2>/dev/null; true')"
+if [ -z "$stray" ]; then
+  pass "Anvil and Logo, enabled, have no file in their data folders"
+else
+  fail "files in the Anvil or Logo data folders: $stray"
 fi
 
 printf '\n'

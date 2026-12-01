@@ -6,14 +6,17 @@
 #
 # RiftalCustody, RiftalAccounts, contracts and RiftalEffects load on every
 # instance; RiftalEffects keeps each player's effect settings in the shared
-# database (spec 030). The instance adds RiftalMines, RiftalRanks, RiftalCells
-# and RiftalEconomy by naming them in RIFTAL_PLUGINS, separated by spaces or
-# commas. Each plugin's
-# config goes to /data/plugin_data on every boot with the database host and
-# schema from RIFTAL_DB_HOST and RIFTAL_DB_SCHEMA. The password of each plugin's
+# database (spec 030). The instance adds RiftalMines, RiftalRanks, RiftalCells,
+# RiftalEconomy, RiftalGangs, RiftalRiots, RiftalPlots, RiftalAnvil and
+# RiftalLogo by naming them in RIFTAL_PLUGINS, separated by spaces or commas.
+# Each plugin with a database login has its config go to /data/plugin_data on
+# every boot with the database host and schema from RIFTAL_DB_HOST and
+# RIFTAL_DB_SCHEMA. The password of each plugin's
 # login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
 # stops the boot here, because a plugin that fails to enable takes the whole
-# server down. /data is untouched until every check has passed.
+# server down. RiftalAnvil and RiftalLogo have no login, so they get no
+# password, no config and no file from this script. /data is untouched until
+# every check has passed.
 #
 # deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
 # its manifest and copies the pit index and mine position sets into the data
@@ -43,16 +46,12 @@
 # /data/resource_packs on every boot, with the resource_packs.yml that forces
 # them, so every joining client is sent the packs the image holds and a client
 # that declines is refused.
-#
-# The image also carries RiftalGangs, RiftalRiots, RiftalPlots and RiftalAnvil.
-# This script gives them no login and no config, so none is offered here. The
-# dev stack's `instance` loads Gangs from plugins/instance-only/, not from the
-# image.
 set -euo pipefail
 
 ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects)
-OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy)
+OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo)
+NO_LOGIN=(RiftalAnvil RiftalLogo)
 SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php)
 BOOT=$ROOT/boot
 DIGESTS=$BOOT/etc-riftal.sha256
@@ -97,7 +96,12 @@ for name in "${requested[@]}"; do
 	selected+=("$name")
 done
 
-with_login=(RiftalAccounts RiftalEffects "${selected[@]}")
+with_login=(RiftalAccounts RiftalEffects)
+for name in "${selected[@]}"; do
+	if [[ " ${NO_LOGIN[*]} " != *" $name "* ]]; then
+		with_login+=("$name")
+	fi
+done
 for name in "${with_login[@]}"; do
 	var="RIFTAL_DB_PASSWORD_${name#Riftal}"
 	var="${var^^}"

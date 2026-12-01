@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the twelve production phars in
+# pinned by images/core-image.sha plus the thirteen production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS and CAPTURE_SCRIPT go
 # in the same place, and a build without the latter is refused.
@@ -81,6 +81,7 @@ REQUIRED_PHARS=(
   RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar
   RiftalMines.phar RiftalRanks.phar RiftalCells.phar RiftalEconomy.phar
   RiftalGangs.phar RiftalRiots.phar RiftalPlots.phar RiftalAnvil.phar
+  RiftalLogo.phar
 )
 
 # Script plugins read from images/plugins in this repository. The phars come
@@ -175,12 +176,14 @@ infra_commit() {
   printf '%s\n' "$sha"
 }
 
-# $1 a plugin name. Prints the dev stack's config for it, which start-release.sh
-# renders the database host and schema of.
+# $1 a plugin name. Prints the config start-release.sh renders the database
+# host and schema of: the dev stack's where it has one, and for RiftalRiots,
+# which the dev stack does not load, riftal-game's own.
 plugin_config() {
   local images="$SCRIPT_DIR/../images/plugins"
   case "$1" in
     RiftalAccounts) printf '%s\n' "$images/RiftalAccounts.config.yml" ;;
+    RiftalRiots) printf '%s\n' "$SCRIPT_DIR/../images/release/config/RiftalRiots.config.yml" ;;
     RiftalMines) printf '%s\n' "$images/instance-only/RiftalMines.config.yml.template" ;;
     *) printf '%s\n' "$images/instance-only/$1.config.yml" ;;
   esac
@@ -542,7 +545,7 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy; do
+  for name in RiftalAccounts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots; do
     mkdir -p "$ctx/plugin_data/$name"
     cp "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml"
     chmod 0444 "$ctx/plugin_data/$name/config.yml"
