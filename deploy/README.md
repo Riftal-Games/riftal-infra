@@ -348,6 +348,10 @@ Replacing one zone's level on a volume that already holds it is
 back, which touches nothing else; this restore is its fallback and discards the database
 and every volume with it. Every swap of alpha or production data is Nasir's.
 
+Moving one zone's level onto a second instance of the same image tag is
+[`INSTANCE-SPLIT.md`](INSTANCE-SPLIT.md), the pre-proxy form of `/add-instance`. It
+records which of its steps have been rehearsed on staging and which have not.
+
 ## Binary log retention
 
 The shared database keeps its binary log for **30 days**
