@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=346
+EXPECTED_ASSERTIONS=362
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -791,7 +791,7 @@ spell_release_image_with_registry() {
 add_second_publisher() {
   add_second_instance
   add_after "$ALPHA_COMPOSE" instance-b '^    image:' \
-    '    ports:\n      - "127.0.0.1:19132:19132/udp"'
+    '    ports:\n      - "127.0.0.1:19132:19132/udp"\n      - "127.0.0.1:19132:19132/tcp"\n      - "127.0.0.1:19140-19160:19140-19160/udp"'
 }
 
 # An env_file that is no instances/<id>/instance.env.
@@ -885,6 +885,9 @@ expect_alpha_scope() {
   mkdir -p "$tree/deploy/other"
   mv "$tree/$ALPHA_COMPOSE" "$tree/deploy/other/compose.yaml"
   sed -i 's/--xbox-auth=true/--xbox-auth=false/' "$tree/instances/mines/instance.env"
+  # 19132/tcp is the NetherNet signaling publish, which only the alpha and
+  # production publishers may declare. Anywhere else it is BEDROCK_TCP_PUBLISH.
+  sed -i '/:19132\/tcp"/d' "$tree/deploy/other/compose.yaml"
   out="$(bash "$SCAN" ports "$tree/deploy/other/compose.yaml" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] && grep -qF 'required variable' <<<"$out"; then
@@ -966,24 +969,38 @@ alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/ --auto-report.enabled=0//' inst
 alpha_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=true --xbox-auth=true/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=0 --auto-report.enabled=0/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=0 --enable-ipv6=0/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=raknet --transport.name=raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet --transport.name=nethernet,raknet/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/ --enable-ipv6=0//' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=1/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/ --transport.name=raknet//' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet,raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/ --transport.name=nethernet,raknet//' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet,nethernet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet,webrtc/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_DEV_BOTS sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/mines/instance.env
 alpha_case "ALPHA_PUBLISH_DEV_BOTS ALPHA_RELEASE_COMMAND" add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["--riftal-dev-bots=on"]'
 alpha_case ALPHA_PUBLISH_DEV_ENV add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
 alpha_case ALPHA_MULTIPLE_PUBLISHERS add_second_publisher
-alpha_case LOOPBACK_BIND_REQUIRED sed -i 's/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
-alpha_case BEDROCK_TCP_PUBLISH sed -i 's#19132/udp#19132#' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/udp/s/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/\${ALPHA_BIND:-127.0.0.1}://' "$ALPHA_COMPOSE"
+alpha_case "ALPHA_PUBLISH_PORT BEDROCK_TCP_PUBLISH" add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:19133:19132"'
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:7551:7551/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19132/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:7551:7551#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19132-19133:19132-19133/udp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19132\/udp/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19132\/tcp/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19140-19160/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160#19140-19159#g' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160#19140-19161#g' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160:19140-19160/udp#19140-19160:19140-19160/tcp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160:19140-19160#19150-19170:19140-19160#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/tcp#:7551:7551/tcp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:7551:7551/udp"'
+alpha_case ALPHA_PUBLISH_PORT add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:19134:19134/udp"'
 
 section "alpha lint, ADR 043 items 3 and 4 on the release-image service"
 alpha_case ALPHA_RELEASE_COMMAND add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["start"]'
@@ -1002,7 +1019,7 @@ alpha_case ALPHA_RELEASE_VOLUMES_FROM add_after "$ALPHA_COMPOSE" instance '^    
 alpha_case ALPHA_RELEASE_ENV_FILE_EXTRA add_second_env_file
 alpha_case ALPHA_RELEASE_ENV_ZONES add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: mine_a'
 alpha_case ALPHA_RELEASE_ENV_ZONES list_environment_with_zones
-alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=raknet'
+alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 alpha_case ALPHA_RELEASE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_RELEASE_NO_DEFINITION point_at_stray_env
 alpha_case ALPHA_OPS_ON_RELEASE_IMAGE put_backup_on_release_image
@@ -1126,13 +1143,15 @@ production_case PRODUCTION_PUBLISHER_NOT_INSTANCE publish_on_mysql '127.0.0.1:33
 production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE LOOPBACK_BIND_REQUIRED" publish_on_mysql '3306:3306'
 production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE LOOPBACK_BIND_REQUIRED" publish_on_mysql '3306'
 production_case "PRODUCTION_SERVICE_UNEXPECTED PRODUCTION_PUBLISHER_NOT_INSTANCE" add_published_extra_service
-production_case LOOPBACK_BIND_REQUIRED sed -i 's/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
-production_case BEDROCK_TCP_PUBLISH sed -i 's#19132/udp#19132#' "$PRODUCTION_COMPOSE"
+production_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/udp/s/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE BEDROCK_TCP_PUBLISH" publish_on_mysql '127.0.0.1:19132:19132'
+production_case ALPHA_PUBLISH_PORT sed -i '/:19132\/tcp/d' "$PRODUCTION_COMPOSE"
 production_case ALPHA_PUBLISH_PORT add_after "$PRODUCTION_COMPOSE" instance '^    ports:' '      - "${INSTANCE_BIND:-127.0.0.1}:3306:3306"'
 production_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$PRODUCTION_COMPOSE"
 production_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=false/' instances/pit/instance.env
 production_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=false/' instances/pit/instance.env
-production_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet,raknet/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/pit/instance.env
 production_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/pit/instance.env
 production_case "ALPHA_PUBLISH_DEV_BOTS PRODUCTION_DEV_PATH" sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/pit/instance.env
 production_case "ALPHA_PUBLISH_DEV_ENV PRODUCTION_DEV_PATH" add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
@@ -1154,7 +1173,7 @@ production_case PRODUCTION_SERVICE_MISSING sed -i '/^  instance:/,$d' "$PRODUCTI
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    image:' '    command: ["start"]'
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    restart:' '    healthcheck:\n      disable: true'
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: pit'
-production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=raknet'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 production_case PRODUCTION_BUILD_KEY add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    build: ./mysql'
 production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-world:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"
 

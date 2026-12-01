@@ -3,8 +3,9 @@
 #
 # The shape of deploy/production/compose.yaml: mysql by digest, one instance on
 # the release image taking its flags only from its definition's instance.env,
-# every data volume external, and one publish, 19132/udp on a bind that defaults
-# to 127.0.0.1. Each secret is a ${NAME:?} the scan gives a placeholder.
+# every data volume external, and three publishes, 19132/udp, 19132/tcp and
+# 19140-19160/udp, each on a bind that defaults to 127.0.0.1. Each secret is a
+# ${NAME:?} the scan gives a placeholder.
 #
 # volumes: comes first and services: last, so selftest.sh can append a service
 # block to the end of a copy of this file.
@@ -33,6 +34,8 @@ services:
       RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it}
     ports:
       - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp"
+      - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/tcp"
+      - "${INSTANCE_BIND:-127.0.0.1}:19140-19160:19140-19160/udp"
     volumes:
       - riftal-world:/data
       - riftal-capture:/capture:ro
