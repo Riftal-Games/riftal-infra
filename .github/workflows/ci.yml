@@ -178,6 +178,9 @@ jobs:
       - name: Resource pack self-test
         run: bash images/resource-pack-selftest.sh
 
+      - name: Level venue self-test
+        run: bash deploy/level-venue-selftest.sh
+
       - name: Release image self-test
         run: bash deploy/release-image-selftest.sh
 

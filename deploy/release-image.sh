@@ -118,7 +118,8 @@ NOT_CARRIED_SCRIPTS=(
   deploy/release-start-selftest.sh deploy/restore-selftest.sh deploy/selftest.sh
   deploy/wipe-selftest.sh deploy/wipe-volumes-selftest.sh
   deploy/write-latency-probe-selftest.sh deploy/write-latency-selftest.sh
-  deploy/transfer-images.sh deploy/transfer-images-selftest.sh
+  deploy/transfer-images.sh deploy/transfer-images-selftest.sh deploy/level-venue.sh
+  deploy/level-venue-selftest.sh
   migrations/selftest.sh images/core-image.sh images/core-image-selftest.sh
   images/custody-selftest.sh images/devtools-image.sh images/dump-login-selftest.sh
   images/refresh-riftal-game-snapshot.sh images/resource-pack-selftest.sh

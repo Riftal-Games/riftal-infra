@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -261,6 +262,16 @@ def commit(runner: Runner, path: Path) -> str:
     return head.stdout.decode().strip() + ("-dirty" if status.stdout.strip() else "")
 
 
+def designbridge_commit(runner: Runner, path: Path) -> str:
+    """The commit ``DESIGNER_DESIGNBRIDGE_COMMIT`` names for a source tree with no git history, else ``commit``."""
+    named = os.environ.get("DESIGNER_DESIGNBRIDGE_COMMIT")
+    if named is None:
+        return commit(runner, path)
+    if not re.fullmatch(r"[0-9a-f]{40}", named):
+        raise LevelError(f"DESIGNER_DESIGNBRIDGE_COMMIT is {named!r}, not a full 40-character sha")
+    return named
+
+
 def publish_level(engine: Engine, zone: str, work: str, output: str, tree: str, limits: Limits = Limits()) -> None:
     """Copy the level folder from ``work`` to the root of a fresh ``output`` and fail unless its tree hash is ``tree``.
 
@@ -310,7 +321,7 @@ def build(
         _clean(name, stop(engine, name))
         tar = engine("run", "--rm", *limits.tool(), "-v", f"{name}:/data:ro", stack.IMAGE, "tar", "-C", f"/data/worlds/{zone}", "-cf", "-", ".", timeout=BOOT_TIMEOUT)
         state["tree"], size, docs = read_tree(tar.stdout)
-        return Saved(image, commit(runner, sources.designbridge), commit(runner, root), size, *(docs.get(d) for d in DOCS))
+        return Saved(image, designbridge_commit(runner, sources.designbridge), commit(runner, root), size, *(docs.get(d) for d in DOCS))
 
     try:
         _until(lambda: all(map(_clean(name, engine.text("logs", name)).__contains__, READY)), BOOT_TIMEOUT, f"{name} logged no {READY}")
