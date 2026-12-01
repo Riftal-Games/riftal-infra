@@ -39,8 +39,8 @@ inner='
 '
 
 # PYTHONPYCACHEPREFIX points bytecode lookups away from the mounted tree, whose
-# ignored __pycache__ directories may be stale. /tmp is empty in every --rm
-# container, so the prefix is always fresh.
+# ignored __pycache__ directories may be stale. The prefix starts empty in every
+# new container and nothing is written to it.
 exec "$engine" run --rm -m 1g --cpus 1 \
   -v "$project:$workdir:ro" \
   -w "$workdir" \

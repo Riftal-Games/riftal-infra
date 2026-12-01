@@ -76,7 +76,7 @@ One image serves every instance. What makes a container `mine-h` rather than `pl
 
 ## Python tests
 
-Run Python tests with `PYTHONPYCACHEPREFIX` set to a fresh scratch directory, host-side `pytest` included. Lane worktrees are reused, and an ignored `__pycache__` left by an older checkout can still look current to Python, so a test fails at a clean `main` that CI passes. `PYTHONDONTWRITEBYTECODE` stops new bytecode being written and does not stop stale bytecode being read. `designer/container-test.sh` sets the prefix itself.
+In a reused worktree, run Python tests with `PYTHONPYCACHEPREFIX` set to a fresh scratch directory, host-side `pytest` included. CI's clean checkout needs none. Lane worktrees are reused, and an ignored `__pycache__` left by an older checkout can still look current to Python, so a test fails at a clean `main` that CI passes. `PYTHONDONTWRITEBYTECODE` stops new bytecode being written and does not stop stale bytecode being read. `designer/container-test.sh` sets the prefix itself.
 
 ## Skills
 
