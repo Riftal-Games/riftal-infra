@@ -355,12 +355,12 @@ wired() {
   [ -n "$ZMOUNT" ] && [ -f "$ZPLUGINS/RiftalCapture.php" ]
 }
 
-# Proof 6: the core boots RiftalCapture and a plots level on a volume that the
+# The plots wiring: the core boots RiftalCapture and a plots level on a volume that the
 # run mounts where compose mounts the plots instance's volume in backup, and
 # head backup.sh holds it. $3 is the compose file the wiring is read from.
 p6_plots() {
   local id="$2-p6" compose="$3" sum
-  check "[plots-wiring] 6. compose names one instance hosting plots, its /data volume read-only under /worlds in backup, and RiftalCapture.php in its /plugins folder" \
+  check "[plots-wiring] compose names one instance hosting plots, its /data volume read-only under /worlds in backup, and RiftalCapture.php in its /plugins folder" \
     'wired "$compose"'
   [ -n "$ZMOUNT" ] && [ -f "$ZPLUGINS/RiftalCapture.php" ] || return 0
   rm -rf "$work/plots" && mkdir "$work/plots"
@@ -369,11 +369,11 @@ p6_plots() {
   LEVEL=plots begin "$work/plots" "$PV"
   sum="$(mark)"
   WVOL="$PV" WMOUNT="$ZMOUNT" job "$1" "$id" ""
-  check "6. the run holds the plots instance's volume: capture_mode.$ZMOUNT is held $id" \
+  check "the run holds the plots instance's volume: capture_mode.$ZMOUNT is held $id" \
     '[ "$jrc" = 0 ] && manifest_has "capture_mode.$ZMOUNT: held $id"'
-  check "6. its tar holds the plots level" \
+  check "its tar holds the plots level" \
     'grep -qx ./worlds/plots/level.dat <<<"$(in_sets "tar -tzf /b/$(set_of)/worlds/$ZMOUNT.tar.gz")"'
-  check "6. its tar holds the staged players/ file written before the run" \
+  check "its tar holds the staged players/ file written before the run" \
     '[ -n "$sum" ] && grep -qx players/m.dat <<<"$(in_sets "tar -tzf /b/$(set_of)/worlds/$ZMOUNT.tar.gz")"'
   halt
 }
