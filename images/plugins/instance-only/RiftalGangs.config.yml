@@ -19,7 +19,7 @@ database:
 
 creation_cost_minor_units: 500
 rank_floor: "C"
-rank_order: ["A", "B", "C"]
+rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
 levels:
   - {threshold: 0, member_cap: 4}
