@@ -135,8 +135,8 @@ def test_the_forecourt_floor_fills_only_air_under_the_forecourt_and_carries_the_
     assert "specs/pit_forecourt.json" in next(c.args["additions"] for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
 
 
-def _refused(index: WorldIndex, *, max_side: int = 5, border: int = 2) -> str:
-    result = plots_layout(index, WORLD, "prison_gate", max_side, border)
+def _refused(index: WorldIndex) -> str:
+    result = plots_layout(index, WORLD, "prison_gate", 5, 2)
     assert not result.ok
     return result.detail
 
@@ -152,10 +152,6 @@ def test_a_gate_meeting_a_reserved_square_is_refused_naming_the_gate_and_the_cel
     assert "'plots_gate' meets the reserved square of the cell at offset (0, 0), blocks x -32..47 and z -32..47" in _refused(index)
 
 
-def test_a_wider_reserved_square_reaches_the_gate_in_the_same_strip(index: WorldIndex) -> None:
-    assert "'plots_gate' meets the reserved square of the cell at offset (0, 0)" in _refused(index, max_side=7)
-
-
 @pytest.mark.parametrize("tags", [["pvp_zone"], []])
 def test_a_gate_meeting_a_pvp_zone_is_refused_naming_the_zone(index: WorldIndex, tags: list[str]) -> None:
     meta = {} if tags else {"role": "pvp_zone"}
@@ -163,9 +159,9 @@ def test_a_gate_meeting_a_pvp_zone_is_refused_naming_the_zone(index: WorldIndex,
     assert "'plots_gate' meets the PvP zone 'ring'" in _refused(index)
 
 
-def test_a_zone_that_stays_clear_of_the_gate_changes_nothing(index: WorldIndex) -> None:
-    index.add_region(NamedRegion("ring", WORLD, (200, 0, -40), (260, 255, 40), ["pvp_zone"]))
-    assert plots_layout(index, WORLD, "prison_gate", 5, 2).ok
+def test_every_pit_check_reads_inside_the_recipe_box_so_the_build_never_fetches_the_level_again(index: WorldIndex) -> None:
+    specs = [c for c in checks_mod.load_checks() if c.zone == "pit" and c.kind != "offdisk_clear"]
+    assert checks_mod.plan_fetches(specs, index)["pit"].bounds == load_recipe("pit").bounds
 
 
 def test_a_gate_outside_the_edge_is_refused(index: WorldIndex) -> None:

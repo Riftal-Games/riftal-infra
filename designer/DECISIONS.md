@@ -1144,18 +1144,14 @@ not the listed text and fails. So the list can only shrink toward a fixed hand-o
 
 ## 2026-12-01 The plots level builds the gate column alone, and the forecourt floor is an addition the read-back expects
 
-Issues riftal-infra#352 and #1524, spec 032. `levels/plots.json` has `normal` terrain and the committed seed, so a
-fingerprint over the whole 1,008 x 1,008 block level would hash terrain the generator populates differently on
-each build, and a pregen of 3,969 chunks would buy nothing the seed does not give again on first visit. Its
-`bounds` are the one column its `arch` step overwrites, with the pad solid down to the sea bed. `plots_grid` and
-`plots_edge` are the level size from the tuning row, committed in `world_index.json`, and `plots_layout` is the
-check that holds the gate to them.
+Issues riftal-infra#352 and #1524, spec 032. `levels/plots.json` has `normal` terrain and the committed seed, so
+a fingerprint over the whole 1,008 x 1,008 block level would hash terrain the generator populates differently
+on each build. Its `bounds` are the one column its `arch` step overwrites; the rest generates from the seed on
+first visit. `plots_grid` and `plots_edge` carry the tuning row's size in `world_index.json`.
 
-The seed puts open water, five blocks deep over gravel, at the gate's site, so the pad stands one block over the
-sea surface (`floor_y` 63). That is the seed's doing, not the level's: a spec 017 or 022 change of seed or site
-moves `specs/plots_gate.json` and nothing else.
+The seed puts open water five blocks deep at the gate's site, so the pad stands one block over the sea surface
+(`floor_y` 63) on the sea bed. A change of seed or site moves `specs/plots_gate.json` and nothing else.
 
-The pit's forecourt floor (`specs/pit_forecourt.json`) replaces air only, so no block the structure built is
-overwritten, and the read-back (check 01) takes the file as `additions` and expects its block where the source
-has air. That closes the two deviations the `gate_outside` warp needed, and the walk from the gate to
-`portal_plots` is the check `pit_gate_outside_to_portal_plots`.
+The pit's forecourt floor (`specs/pit_forecourt.json`) replaces air only. The read-back (check 01) takes it as
+`additions` and expects its block where the source has air, which closes the two deviations the `gate_outside`
+warp needed.

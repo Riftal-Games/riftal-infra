@@ -78,9 +78,7 @@ read and written by `designer/level.py`.
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
   `plot_gate` that holds the whole column grown by `margin` (at least 3). The plots recipe's
   `bounds` are that column alone, so `content_sha256` never covers terrain the generator
-  populates and the rest of the plots world is generated from the seed when first visited.
-  Its `floor_y` is the sea surface plus one, since the committed seed puts the centre of the
-  world in open water; the pad stands on the sea bed.
+  populates and the rest of the level is generated from the seed when first visited.
 - A step `{"build": "fill_sets", "spec": "specs/<name>.json"}` has no palette and runs
   after the zone's checks, since they read the placeholder it replaces. Its spec (`world`,
   `sets`, `manifest`, `layers`, `from`, `block`) names a folder of `mine_sets/layer_NN.bin`

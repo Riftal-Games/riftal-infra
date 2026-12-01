@@ -158,6 +158,7 @@ checks:
     world: pit
     from: "0,65,162"
     to: "0,65,176"
+    margin: 4
   - check: offdisk_clear
     zone: plots
     world: plots
