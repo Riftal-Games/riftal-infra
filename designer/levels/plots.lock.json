@@ -1,0 +1,28 @@
+{
+  "bounds": {
+    "max": [
+      72,
+      77,
+      6
+    ],
+    "min": [
+      56,
+      50,
+      -12
+    ]
+  },
+  "chunks": 328,
+  "content_sha256": "2c2dfdf708008a1c9ee32e619e5ffda85d279870c40e61cd5cd8287efba310b3",
+  "core_image": "sha256:679fc6aadb7cd30710a192af0d6bf4d9e71f9b1443fd89e2d0b0b5b0106dc1be",
+  "designbridge_commit": "f35e439b8ac61ed2271f255afdad178fb9d9e231",
+  "generator": "normal",
+  "inputs": {
+    "levels/plots.json": "b1a161c1d682056713c67f2e1d37f2588d3872b3a6d86227c66101f3ff4e9576",
+    "palette:mine_stone": "30c68b82e89822017f0173446c4f3fbd81ad3d470c9d57c8645cdfb292e33979",
+    "specs/plots_gate.json": "5eb33d043080372efcff7755c44d73467d98c54d2c33e5bee3355ebbe47c0774"
+  },
+  "seed": 20260907,
+  "size_bytes": 1207412,
+  "toolkit_commit": "4f0282793e98bc434d0a701e18c81847a6e33bfc",
+  "zone": "plots"
+}
