@@ -28,10 +28,11 @@ creation_cost_minor_units: 500
 # rank, per rank_order below, must be at or past this entry.
 rank_floor: "C"
 
-# The known personal rank ladder, lowest first. M1 has exactly three ranks
-# (docs/specs/007-ranks-ladder.md); M6 extends this list as the real 12-15
-# rank ladder locks in, never by teaching this plugin a new comparison rule.
-rank_order: ["A", "B", "C"]
+# The personal rank ladder, lowest first: ranks' rank_order, fourteen ranks,
+# one per pit layer (docs/specs/026-pit-world-and-ring-mines.md, D3). A
+# longer or shorter ladder is an edit here, never a new comparison rule.
+# Quoted, since YAML readers but PocketMine's take an unquoted N as a boolean.
+rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
 # docs/tuning-numbers.md "Gang level thresholds" and "Member cap per gang level".
 # Entry N is level N; threshold is the cumulative contribution in minor units.

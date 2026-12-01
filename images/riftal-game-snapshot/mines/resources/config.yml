@@ -28,7 +28,6 @@ worlds:
   mine_c: "worlds/mine_c.json"
   quarry: "worlds/quarry.json"
   farm: "worlds/farm.json"
-  contested: "worlds/contested.json"
 
 # Used only when a world's own mine_reset fragment omits reset_percent, per
 # MineDefinition::fromFragment. docs/tuning-numbers.md's "Mine reset percent,
@@ -55,6 +54,24 @@ refill_tick_budget_ms: 15
 # docs/tuning-numbers.md row: every viewer of the pit receives each write,
 # a cost to players as well as ticks. 1024 fills deck 1 in about 19 ticks.
 ring_refill_blocks_per_tick: 1024
+
+# The lease of a pit mine's mine.reset.warning state (spec 030), renewed as
+# its reset is claimed, and the time from then to its first written block.
+# A root docs/tuning-numbers.md row, mines.reset_warning_seconds.
+reset_warning_seconds: 5
+
+# The shortest time a pit mine's reset may take to write its set outward
+# from the centre (spec 030): it lowers ring_refill_blocks_per_tick for that
+# refill, and refill_tick_budget_ms still applies. A fill at enable is no
+# reset and runs at ring_refill_blocks_per_tick. 0 sets no floor. A root
+# docs/tuning-numbers.md row, mines.reset_sweep_min_seconds.
+reset_sweep_min_seconds: 3
+
+# The shortest time between two mine.inventory_full cues to one player
+# (spec 030), so a miner with a full bag hears it once, not on every break.
+# 0 cues every break whose drop cannot fit. Documented in
+# mines/docs/tuning-numbers.md.
+inventory_full_cooldown_seconds: 3
 
 # How many fresh whole-interior refills follow one stopped because terrain
 # could not be loaded, after refill_retry_delay_ticks each. One covers a
@@ -95,6 +112,16 @@ pit:
         "minecraft:iron_ore": 1.0
         "minecraft:lapis_ore": 0.4
       reset_percent: 60
+  # docs/specs/031-contested-mine-on-the-pit-floor.md: the cylinder in the
+  # hall, keyed <name>_contested, its set the pit index's contested entry. It
+  # has no layer and no rank, and is declared only once a gate answers its
+  # guard query. Leave it out and the cylinder stays unbreakable.
+  contested:
+    ores:
+      "minecraft:iron_ore": 1.0
+      "minecraft:gold_ore": 0.4
+      "minecraft:diamond_ore": 0.1
+    reset_percent: 60
 
 # docs/specs/026-pit-world-and-ring-mines.md, Doorways: walking into a region
 # under the pit index's doorways moves a player to its "to", a world_index

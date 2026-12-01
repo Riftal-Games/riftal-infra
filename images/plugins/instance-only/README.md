@@ -188,6 +188,11 @@ plus the template or config edit the self-test then asks for. Merge that PR
 before the riftal-game one, or with it; the snapshot may name a commit
 riftal-game's `main` does not carry yet.
 
+The ranks and gangs `rank_order` and the cells `rank-layers` hold the fourteen
+ranks A to N. `selftest.sh` names M or N when one is missing, and checks that
+the delivered pit index holds cells on layers 1 to 12 only, so a rank M or N bot
+is placed on a layer 12 cell, the layer CellPicker caps both at.
+
 `RIFTAL_GAME_DIR=<riftal-game checkout> bash selftest.sh` adds eight checks
 that the snapshot equals that checkout's configs. A riftal-game PR author runs
 it to learn the snapshot is behind; an unset `RIFTAL_GAME_DIR` reads no
