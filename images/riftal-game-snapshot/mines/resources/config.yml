@@ -148,3 +148,9 @@ doorways:
       to: "farm_spawn"
     farm_exit:
       to: "portal_farm_out"
+    # docs/specs/032-the-prison-gate-to-plots.md: out of the main gate to the
+    # plots overworld, and through the arch there back into the gate hall.
+    portal_plots:
+      to: "prison_gate"
+    plots_exit:
+      to: "gate_hall"
