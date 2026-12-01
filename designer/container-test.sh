@@ -38,11 +38,15 @@ inner='
   uv run --frozen pytest -q -p no:cacheprovider "$@"
 '
 
+# PYTHONPYCACHEPREFIX points bytecode lookups away from the mounted tree, whose
+# ignored __pycache__ directories may be stale. /tmp is empty in every --rm
+# container, so the prefix is always fresh.
 exec "$engine" run --rm -m 1g --cpus 1 \
   -v "$project:$workdir:ro" \
   -w "$workdir" \
   -e UV_PROJECT_ENVIRONMENT=/opt/designer-venv \
   -e UV_CACHE_DIR=/tmp/uv-cache \
   -e PYTHONDONTWRITEBYTECODE=1 \
+  -e PYTHONPYCACHEPREFIX=/tmp/pycache \
   "$image" \
   sh -c "$inner" "$uv_version" "$@"

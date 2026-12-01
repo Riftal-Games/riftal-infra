@@ -74,6 +74,10 @@ One image serves every instance. What makes a container `mine-h` rather than `pl
 - Deploy by image tag, one instance at a time. The previous tag is the rollback and it stays available until the new one has survived a peak.
 - Back up the database before any migration. A backup that has never been restored is not a backup, so test a restore on a schedule.
 
+## Python tests
+
+Run Python tests with `PYTHONPYCACHEPREFIX` set to a fresh scratch directory, host-side `pytest` included. Lane worktrees are reused, and an ignored `__pycache__` left by an older checkout can still look current to Python, so a test fails at a clean `main` that CI passes. `PYTHONDONTWRITEBYTECODE` stops new bytecode being written and does not stop stale bytecode being read. `designer/container-test.sh` sets the prefix itself.
+
 ## Skills
 
 - `/dev-stack` to stand up or tear down the local container stack
