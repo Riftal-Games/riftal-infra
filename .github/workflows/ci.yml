@@ -93,6 +93,10 @@ jobs:
       - name: Image transfer self-test
         run: bash deploy/transfer-images-selftest.sh
 
+      # A fake runtime that keeps containers as files, so no daemon is involved.
+      - name: Image rollback check self-test
+        run: bash deploy/rollback-selftest.sh
+
       # A fake docker that writes saves, so no daemon is involved.
       - name: Image config digest self-test
         run: bash deploy/image-config-digest-selftest.sh
