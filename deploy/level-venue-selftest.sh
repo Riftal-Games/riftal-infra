@@ -132,10 +132,10 @@ got="$(GAME_DIR="$TMP/real/game" PHARS_DIR="$TMP/real/phars" bash -c '. "$1"; na
 want="DesignBridge.phar RiftalAccounts.phar RiftalAnvil.phar RiftalCells.phar RiftalCustody.phar RiftalEconomy.phar RiftalEffects.phar RiftalGangs.phar RiftalLogo.phar RiftalMines.phar RiftalPlots.phar RiftalRanks.phar RiftalRiots.phar contracts.phar "
 [ "$got" = "$want" ] && pass "phars are named for their plugins, contracts.phar for the contracts folder, lib skipped" || fail "named phars: $got"
 missing=""
-for name in RiftalCustody RiftalAccounts contracts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil; do
+for name in RiftalCustody RiftalAccounts contracts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo; do
   [[ " $got " == *" $name.phar "* ]] || missing+=" $name.phar"
 done
-[ -z "$missing" ] && pass "the twelve phars release-image.sh requires are all produced" || fail "missing${missing}"
+[ -z "$missing" ] && pass "the thirteen phars release-image.sh requires are all produced" || fail "missing${missing}"
 
 rm "$TMP/plugins/DevTools.phar"
 run_venue x relock "$PIN" "$ID"

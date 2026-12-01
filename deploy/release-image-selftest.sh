@@ -20,6 +20,8 @@
 # /opt/riftal/boot with the dev stack's timings. The
 # committed resource packs, their yml and the staging script are held in
 # /opt/riftal/resource_packs read-only, and each pack's sha256 is in a label.
+# The Gangs and Plots configs in /opt/riftal/plugin_data are the dev stack's and
+# the Riots config is images/release/config's, byte for byte.
 # The levels are fixtures: two zones in volumes of the self-test's own
 # riftal_smoke_ prefix, locked against the pinned core image, never the dev
 # stack's build volumes or the committed locks. A volume that is missing, a
@@ -59,7 +61,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=104
+EXPECTED_ASSERTIONS=106
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -87,7 +89,8 @@ copy_release_files() {
   cp "$DIR/../images/backup/Dockerfile" "$1/images/backup/"
   cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" "$1/images/plugins/"
   cp -R "$DIR/../images/plugins/resource_packs" "$1/images/plugins/"
-  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$1/images/plugins/instance-only/"
+  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$1/images/plugins/instance-only/"
+  cp -R "$DIR/../images/release/config" "$1/images/release/"
 }
 # $1 a new repository root holding one commit of the release files.
 commit_checkout() {
@@ -597,6 +600,16 @@ else
     pass "/etc/riftal/world_index.json is designer/world_index.json byte for byte"
   else
     fail "the image's world index is $got_index, not $want_index"
+  fi
+  want_configs="$(printf '%s  /opt/riftal/plugin_data/%s/config.yml\n' \
+    "$(sha256sum "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml" | cut -d' ' -f1)" RiftalGangs \
+    "$(sha256sum "$DIR/../images/release/config/RiftalRiots.config.yml" | cut -d' ' -f1)" RiftalRiots \
+    "$(sha256sum "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml" | cut -d' ' -f1)" RiftalPlots)"
+  got_configs="$(in_image sha256sum /opt/riftal/plugin_data/{RiftalGangs,RiftalRiots,RiftalPlots}/config.yml || true)"
+  if [ "$got_configs" = "$want_configs" ]; then
+    pass "the Gangs and Plots configs are the dev stack's and the Riots config is images/release/config's, byte for byte"
+  else
+    fail "the baked configs are: $got_configs, not $want_configs"
   fi
   mismatch=0
   for name in "${boot_scripts[@]}"; do

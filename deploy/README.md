@@ -577,10 +577,10 @@ built on top of the pinned core image, `../images/core-image.sha`, which is
 builds or pulls it. The ops image is built from `../images/backup/Dockerfile`,
 which pulls `ubuntu:24.04` and its MySQL client packages, so that build needs the
 network or a warm cache. The release image adds
-twelve production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+thirteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
-`RiftalPlots.phar` and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
+`RiftalPlots.phar`, `RiftalAnvil.phar` and `RiftalLogo.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php` and `RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
@@ -633,13 +633,16 @@ not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
 RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php` and `RiftalCapture.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
-`RiftalMines`, `RiftalRanks`, `RiftalCells` and `RiftalEconomy`, space or comma
-separated, and a name outside those four stops the boot. The instance sets `RIFTAL_DB_HOST`
+`RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
+`RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
+separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
-dev stack uses. The password of Accounts, Effects and each added plugin comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY>`, and a missing one stops the
-boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
+dev stack uses, and from riftal-game's for Riots. The password of Accounts, Effects and each added plugin
+but Anvil and Logo comes from
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS>`, and a missing one stops the
+boot before PocketMine starts. Anvil and Logo have no login, so they get no
+variable, no config and no rendered file. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
 most 64 ASCII bytes: without it the plugins disable and the server stops.
@@ -716,8 +719,8 @@ The phars come from riftal-game's build. The recipes are in
 `../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy, Effects). The script
 refuses a missing or empty one by name, and carries no dev-only plugin.
 
-Gangs, Riots, Plots and Anvil use the RiftalCustody recipe in
-`../images/README.md` with `gangs riots plots anvil contracts` added to its
+Gangs, Riots, Plots, Anvil and Logo use the RiftalCustody recipe in
+`../images/README.md` with `gangs riots plots anvil logo contracts` added to its
 `git archive` paths, so `lib` and `contracts` sit beside them for their path
 repositories. `packages.sh phar` then builds a phar named after each folder, and
 each is copied to the name the script requires:
@@ -727,12 +730,21 @@ cp "$OUT/gangs.phar" RiftalGangs.phar
 cp "$OUT/riots.phar" RiftalRiots.phar
 cp "$OUT/plots.phar" RiftalPlots.phar
 cp "$OUT/anvil.phar" RiftalAnvil.phar
+cp "$OUT/logo.phar" RiftalLogo.phar
 ```
 
-The image carries these four, but `start-release.sh` loads none of them: it
-gives them no roster entry, login or config, so `RIFTAL_PLUGINS` offers only
-Mines, Ranks, Cells and Economy. The dev stack's `instance` loads Gangs from
-`../images/plugins/instance-only/` (riftal-infra#697), not from the image.
+`RIFTAL_PLUGINS` offers all five beside Mines, Ranks, Cells and Economy.
+Gangs, Riots and Plots each have a login (ADR 008, `gangs`, `riots`, `plots`), a
+config baked into `/opt/riftal/plugin_data` and a password variable. Anvil and
+Logo have none of the three, so `start-release.sh` writes nothing into their data
+folders. The Gangs and Plots configs are the dev stack's, in
+`../images/plugins/instance-only/`, as for Mines, Ranks and Economy. The dev stack
+loads no Riots, so its config is `../images/release/config/RiftalRiots.config.yml`,
+a byte-for-byte copy of riftal-game's `riots/resources/config.yml`. A change to that
+file in riftal-game is not picked up here until the copy is replaced by hand, and
+nothing checks the two for drift. None of the five has any index handling of its
+own: the world index and the pit index reach the plugins that read them through the
+deliveries described under the world index above.
 
 The tag is
 `<UTC date>-core<7 of the pinned pmmp-core sha>-game<7 of GAME_COMMIT>-infra<7 of the riftal-infra commit>`,
@@ -805,7 +817,7 @@ list checks and lists the index and each manifest, that everything under
 `pocketmine` can write none of it. A pit index that differs from `pit.sha256` is
 refused before a build. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, twelve of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, thirteen of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
@@ -826,7 +838,11 @@ outside `[a-z0-9_]+` and a repeated zone. `RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DI
 and `RIFTAL_SEED_CHOWN` set to any value, empty included, are refused too, since
 `seed-levels.sh` reads them only for `wipe-volumes.sh`. A volume over a zone whose manifest is
 the tag's and whose tree is not is refused by `seed-levels.sh` with nothing under
-`/data/worlds`. It also checks that `RiftalCapture` is enabled on every boot and
+`/data/worlds`. A last boot naming Gangs, Riots, Plots, Anvil and Logo must enable
+all five, render the first three's configs with the given host and schema and no
+password, leave each of them holding the image's own `world_index.json`, with
+nothing mounted under `/etc/riftal`, and leave Anvil's and Logo's data folders
+without a file. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads
 `unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
