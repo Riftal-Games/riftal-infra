@@ -155,6 +155,8 @@ name_phars() {
     [ -f "$GAME_DIR/$folder/plugin.yml" ] || continue
     name="$(sed -n 's/^name: *["'\'']\{0,1\}\([A-Za-z0-9_]*\).*$/\1/p' "$GAME_DIR/$folder/plugin.yml" | head -1)"
     [ -n "$name" ] || { printf '::error::%s/plugin.yml names no plugin\n' "$folder"; return 1; }
+    # contracts.phar is the one name release-image.sh takes from the folder.
+    [ "$folder" = contracts ] && name=contracts
     cp "$phar" "$PHARS_DIR/named/$name.phar"
   done
 }

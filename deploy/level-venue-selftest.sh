@@ -117,6 +117,26 @@ STUB_BREAK=pit run_venue x relock "$PIN" "$ID"
 expect "a failed build fails the run" 1 ""
 logged "volume rm -f riftal_smoke_level_pit" && pass "volumes are removed after a failed build" || fail "no cleanup after a failed build"
 
+# The plugin.yml names riftal-game has, one folder each; lib has no plugin.yml.
+real="accounts:RiftalAccounts anvil:RiftalAnvil cells:RiftalCells contracts:RiftalContracts custody:RiftalCustody
+designbridge:DesignBridge economy:RiftalEconomy effects:RiftalEffects gangs:RiftalGangs logo:RiftalLogo
+mines:RiftalMines plots:RiftalPlots ranks:RiftalRanks riots:RiftalRiots"
+mkdir -p "$TMP/real/game" "$TMP/real/phars"
+for pair in $real lib:; do
+  folder="${pair%%:*}"
+  mkdir -p "$TMP/real/game/$folder"
+  [ -n "${pair#*:}" ] && printf 'name: %s\n' "${pair#*:}" > "$TMP/real/game/$folder/plugin.yml"
+  printf 'phar' > "$TMP/real/phars/$folder.phar"
+done
+got="$(GAME_DIR="$TMP/real/game" PHARS_DIR="$TMP/real/phars" bash -c '. "$1"; name_phars; ls "$PHARS_DIR/named"' _ "$SCRIPT" | tr '\n' ' ')"
+want="DesignBridge.phar RiftalAccounts.phar RiftalAnvil.phar RiftalCells.phar RiftalCustody.phar RiftalEconomy.phar RiftalEffects.phar RiftalGangs.phar RiftalLogo.phar RiftalMines.phar RiftalPlots.phar RiftalRanks.phar RiftalRiots.phar contracts.phar "
+[ "$got" = "$want" ] && pass "phars are named for their plugins, contracts.phar for the contracts folder, lib skipped" || fail "named phars: $got"
+missing=""
+for name in RiftalCustody RiftalAccounts contracts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil; do
+  [[ " $got " == *" $name.phar "* ]] || missing+=" $name.phar"
+done
+[ -z "$missing" ] && pass "the twelve phars release-image.sh requires are all produced" || fail "missing${missing}"
+
 rm "$TMP/plugins/DevTools.phar"
 run_venue x relock "$PIN" "$ID"
 expect "a missing DevTools source is refused" 1 "holds no src/ConsoleScript.php"
