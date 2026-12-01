@@ -4,32 +4,82 @@
 # in /plugins or in a reused /plugins volume is ever loaded, and the image tag
 # decides which build runs.
 #
-# RiftalCustody, RiftalAccounts and contracts load on every instance. The
-# instance adds RiftalMines, RiftalRanks and RiftalEconomy by naming them in
-# RIFTAL_PLUGINS, separated by spaces or commas. Each plugin's config goes to
-# /data/plugin_data on every boot with the database host and schema from
-# RIFTAL_DB_HOST and RIFTAL_DB_SCHEMA. The password of each plugin's login
-# comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one stops
-# the boot here, because a plugin that fails to enable takes the whole server
-# down. /data is untouched until every check has passed.
+# RiftalCustody, RiftalAccounts, contracts and RiftalEffects load on every
+# instance; RiftalEffects keeps each player's effect settings in the shared
+# database (spec 030). The instance adds RiftalMines, RiftalRanks, RiftalCells,
+# RiftalEconomy, RiftalGangs, RiftalRiots, RiftalPlots, RiftalAnvil and
+# RiftalLogo by naming them in RIFTAL_PLUGINS, separated by spaces or commas.
+# Each plugin with a database login has its config go to /data/plugin_data on
+# every boot with the database host and schema from RIFTAL_DB_HOST and
+# RIFTAL_DB_SCHEMA. The password of each plugin's
+# login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
+# stops the boot here, because a plugin that fails to enable takes the whole
+# server down. RiftalAnvil and RiftalLogo have no login, so they get no
+# password, no config and no file from this script. /data is untouched until
+# every check has passed.
+#
+# deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
+# its manifest and copies the pit index and mine position sets into the data
+# folders of the plugins that read them, on every boot. RiftalMines,
+# RiftalRanks and RiftalCells fail their enable without them, and RiftalEffects
+# logs an error and tracks no layer.
 #
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
-# stops the boot. It gates itself on the instance's flags.
+# stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
+# and RiftalCapture holds only on a request in /capture, warning without one.
 #
-# The image also carries RiftalGangs, RiftalRiots, RiftalPlots and RiftalAnvil.
-# The dev stack's start scripts give them no login and no config, so none is
-# offered here.
+# boot-gate.sh in /opt/riftal/boot runs before everything else, so a refused
+# boot counts as a start too. Under a restart policy, three starts each under
+# 120 s apart park the container: the gate never returns, and the image's
+# healthcheck reads it as unhealthy. The gate writes only /tmp.
+#
+# The image delivers its own world index and levels (ADR 043). Before /data is
+# written the boot refuses a /etc/riftal that does not match the digest list the
+# image carries, a RIFTAL_LEVEL_ZONES zone the list lacks, and any value of
+# RIFTAL_LEVEL_ZONES and POCKETMINE_ARGS that level-args.sh, the rule CI applies
+# to every instance definition, finds fault with. It then delivers the index and
+# seeds the zones with the scripts in /opt/riftal/boot. No variable skips any of
+# these steps, and one that moves where seed-levels.sh reads or writes
+# (RIFTAL_LEVELS_DIR, RIFTAL_WORLDS_DIR, RIFTAL_SEED_CHOWN) stops the boot.
+#
+# The resource packs in /opt/riftal/resource_packs are staged into
+# /data/resource_packs on every boot, with the resource_packs.yml that forces
+# them, so every joining client is sent the packs the image holds and a client
+# that declines is refused.
 set -euo pipefail
 
 ROOT=/opt/riftal
-ALWAYS=(RiftalCustody RiftalAccounts contracts)
-OPTIONAL=(RiftalMines RiftalRanks RiftalEconomy)
-SCRIPTS=(RiftalDownstreamLimit.php)
+ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects)
+OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo)
+NO_LOGIN=(RiftalAnvil RiftalLogo)
+SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php)
+BOOT=$ROOT/boot
+DIGESTS=$BOOT/etc-riftal.sha256
+LEVELS=/etc/riftal/levels
 
 refuse() {
 	echo "start-release.sh: $1" >&2
 	exit 1
 }
+
+# $1 a level manifest. Prints its content_sha256, nothing when it holds none.
+content_sha256() {
+	sed -n 's/^ *"content_sha256": *"\([0-9a-f]\{64\}\)",\{0,1\} *$/\1/p' "$1" 2>/dev/null || true
+}
+
+# A child with no arguments returns unless it parks. RIFTAL_BOOT_STARTS moves
+# the start times for the gate's self-test, and here it could put them on /data
+# or somewhere they never add up, so the gate does not see it.
+env -u RIFTAL_BOOT_STARTS "$BOOT/boot-gate.sh"
+
+# seed-levels.sh reads these to serve deploy/wipe-volumes.sh. A boot that
+# honoured them would seed from a folder this image did not verify, or away from
+# /data/worlds.
+for var in RIFTAL_LEVELS_DIR RIFTAL_WORLDS_DIR RIFTAL_SEED_CHOWN; do
+	if [ -n "${!var+x}" ]; then
+		refuse "$var is set; it belongs to deploy/wipe-volumes.sh and no instance sets it"
+	fi
+done
 
 for var in RIFTAL_DB_HOST RIFTAL_DB_SCHEMA; do
 	if ! [[ "${!var:-}" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -46,7 +96,12 @@ for name in "${requested[@]}"; do
 	selected+=("$name")
 done
 
-with_login=(RiftalAccounts "${selected[@]}")
+with_login=(RiftalAccounts RiftalEffects)
+for name in "${selected[@]}"; do
+	if [[ " ${NO_LOGIN[*]} " != *" $name "* ]]; then
+		with_login+=("$name")
+	fi
+done
 for name in "${with_login[@]}"; do
 	var="RIFTAL_DB_PASSWORD_${name#Riftal}"
 	var="${var^^}"
@@ -64,6 +119,30 @@ for arg in "${pm_args[@]}"; do
 	esac
 done
 
+if [ ! -f "$BOOT/level-args.sh" ]; then
+	refuse "$BOOT/level-args.sh is missing from this image"
+fi
+# shellcheck source=../plugins/level-args.sh
+. "$BOOT/level-args.sh"
+
+if ! out="$(sha256sum -c --quiet "$DIGESTS" 2>&1)"; then
+	refuse "/etc/riftal is not what this image delivers, so $DIGESTS does not check: $out"
+fi
+
+if ! findings="$(level_findings "${RIFTAL_LEVEL_ZONES-}" "${POCKETMINE_ARGS-}")"; then
+	while IFS= read -r line; do
+		echo "start-release.sh: $line" >&2
+	done <<<"$findings"
+	exit 1
+fi
+
+read -ra zones <<<"$RIFTAL_LEVEL_ZONES"
+for zone in "${zones[@]}"; do
+	if ! awk -v want="$LEVELS/$zone/level-manifest.json" '$2 == want { found = 1 } END { exit !found }' "$DIGESTS"; then
+		refuse "RIFTAL_LEVEL_ZONES lists $zone and this image carries no level $zone"
+	fi
+done
+
 roster="$(mktemp -d)"
 for name in "${ALWAYS[@]}" "${selected[@]}"; do
 	if [ ! -s "$ROOT/plugins/$name.phar" ]; then
@@ -79,6 +158,16 @@ for name in "${SCRIPTS[@]}"; do
 done
 (cd "$roster" && sha256sum -- *.phar *.php | sed 's/^/roster /')
 
+if [ ! -s "$ROOT/resource_packs/stage-resource-pack.sh" ]; then
+	refuse "$ROOT/resource_packs/stage-resource-pack.sh is missing from this image"
+fi
+if [ ! -s "$ROOT/boot/deliver-pit-index.sh" ]; then
+	refuse "$ROOT/boot/deliver-pit-index.sh is missing from this image"
+fi
+bash "$ROOT/resource_packs/stage-resource-pack.sh" /data/resource_packs
+# The script execs its arguments once the files are in place.
+bash "$ROOT/boot/deliver-pit-index.sh" true
+
 for name in "${with_login[@]}"; do
 	mkdir -p "/data/plugin_data/$name"
 	sed \
@@ -86,6 +175,19 @@ for name in "${with_login[@]}"; do
 		-e "s/^  schema: .*/  schema: \"$RIFTAL_DB_SCHEMA\"/" \
 		"$ROOT/plugin_data/$name/config.yml" >"/data/plugin_data/$name/config.yml"
 done
+
+for zone in "${zones[@]}"; do
+	if [ -e "/data/worlds/$zone" ]; then
+		seeded="$(content_sha256 "/data/worlds/$zone/level-manifest.json")"
+		tag_sha="$(content_sha256 "$LEVELS/$zone/level-manifest.json")"
+		if [ "$seeded" != "$tag_sha" ]; then
+			echo "LEVEL DIFFERS $zone seeded=${seeded:-none} tag=$tag_sha"
+		fi
+	fi
+done
+
+"$BOOT/deliver-world-index.sh" || refuse "deliver-world-index.sh failed"
+"$BOOT/seed-levels.sh" || refuse "seed-levels.sh failed"
 
 cd /opt/pocketmine
 

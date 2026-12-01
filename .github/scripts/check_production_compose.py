@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Lint one compose file under deploy/production/, read as written.
+
+The launch topology is one release-image instance and MySQL, so this lint reads
+the YAML an operator wrote, not the model compose resolves, and refuses
+whatever would let the file drift from that. Which service may publish, on
+which address and with which flags is check_port_policy.py --production's.
+
+  PRODUCTION_SERVICE_UNEXPECTED   a service other than mysql and instance
+  PRODUCTION_SERVICE_MISSING      no mysql or no instance
+  PRODUCTION_MYSQL_NOT_DIGEST     mysql's image is anything but a literal
+                                  mysql@sha256:<64 hex>, so a moving tag such
+                                  as mysql:8 cannot reach production
+  PRODUCTION_INSTANCE_UNPINNED    the instance's image is not a literal
+                                  name:tag, or the tag is latest
+  PRODUCTION_INSTANCE_NO_DEFINITION  no env_file: entry is an
+                                  instances/<id>/instance.env of this tree
+  PRODUCTION_INSTANCE_TAG_MISMATCH   its image is not the line of
+                                  instances/<id>/image
+  PRODUCTION_INSTANCE_ENV_FILE_EXTRA an env_file: entry other than its
+                                  definition's instance.env
+  PRODUCTION_INSTANCE_OWNED_KEY   command:, entrypoint:, healthcheck: or
+                                  volumes_from: on the instance, which the
+                                  release image owns, or POCKETMINE_ARGS or
+                                  RIFTAL_LEVEL_ZONES in its environment:,
+                                  which would override the definition
+  PRODUCTION_BUILD_KEY            a build: key. An image is a tag or a digest.
+  PRODUCTION_VOLUME_NOT_EXTERNAL  a named data volume, other than riftal-capture,
+                                  not declared external: true, so a compose
+                                  command could remove it
+  PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots or
+                                  DevTools in the compose file or in the
+                                  instance's definition
+
+Usage: check_production_compose.py --root DIR FILE
+DIR is the tree that holds deploy/production/ and instances/.
+Exit 0 when clean, 1 when there are findings, 2 when the input is unreadable.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    sys.stderr.write("check_production_compose.py needs PyYAML\n")
+    raise SystemExit(2)
+
+sys.dont_write_bytecode = True
+
+from check_alpha_compose import (
+    CAPTURE_VOLUME,
+    env_files,
+    environment_keys,
+    image_tag,
+    mounts,
+    read_definition_image,
+)
+from check_port_policy import Finding
+
+SERVICES = {"mysql", "instance"}
+MYSQL_DIGEST_RE = re.compile(r"^mysql@sha256:[0-9a-f]{64}$")
+DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools", re.I)
+OWNED_KEYS = ("command", "entrypoint", "healthcheck", "volumes_from")
+OWNED_ENVIRONMENT = ("POCKETMINE_ARGS", "RIFTAL_LEVEL_ZONES")
+
+
+def read_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def lint(path, root, document, findings):
+    compose_dir = Path(path).resolve().parent
+    definitions = (Path(root) / "instances").resolve()
+    services = document.get("services") or {}
+    declared = document.get("volumes") or {}
+
+    def add(code, where, detail):
+        findings.append(Finding(code, path, where, detail))
+
+    for name in sorted(set(services) - SERVICES):
+        add(
+            "PRODUCTION_SERVICE_UNEXPECTED",
+            f"services.{name}",
+            "the launch topology is mysql and instance, and nothing else.",
+        )
+    for name in sorted(SERVICES - set(services)):
+        add("PRODUCTION_SERVICE_MISSING", "services", f"no {name} service.")
+
+    not_external = set()
+    for name, service in services.items():
+        where = f"services.{name}"
+        if "build" in service:
+            add("PRODUCTION_BUILD_KEY", where, "a build: key. An image is pulled.")
+        for mount in mounts(service):
+            source = mount["source"]
+            if mount["bind"] or source is None or source == CAPTURE_VOLUME:
+                continue
+            volume = declared.get(source)
+            if not (isinstance(volume, dict) and volume.get("external")):
+                if source not in not_external:
+                    not_external.add(source)
+                    add(
+                        "PRODUCTION_VOLUME_NOT_EXTERNAL",
+                        f"volumes.{source}",
+                        "holds data and is not declared external: true.",
+                    )
+
+    mysql = services.get("mysql")
+    if mysql is not None:
+        image = mysql.get("image")
+        if not isinstance(image, str) or not MYSQL_DIGEST_RE.match(image):
+            add(
+                "PRODUCTION_MYSQL_NOT_DIGEST",
+                "services.mysql",
+                f"image {image!r} is not a literal mysql@sha256:<64 hex>.",
+            )
+
+    instance = services.get("instance")
+    definition_file = None
+    if instance is not None:
+        where = "services.instance"
+        files = env_files(instance, compose_dir)
+        definition_files = [
+            f for f in files if f.name == "instance.env" and f.parent.parent == definitions
+        ]
+        if not definition_files:
+            add(
+                "PRODUCTION_INSTANCE_NO_DEFINITION",
+                where,
+                "no env_file: entry is an instances/<id>/instance.env of this "
+                "tree, so its tag cannot be compared with a definition.",
+            )
+        else:
+            definition_file = definition_files[0]
+            for extra in files:
+                if extra != definition_file:
+                    add(
+                        "PRODUCTION_INSTANCE_ENV_FILE_EXTRA",
+                        where,
+                        f"env_file: lists {extra}, and its definition's "
+                        "instance.env is the only source of its flags.",
+                    )
+
+        image = instance.get("image")
+        if image_tag(image) is None:
+            add(
+                "PRODUCTION_INSTANCE_UNPINNED",
+                where,
+                f"image {image!r} is not a literal name:tag, and latest is not "
+                "a tag.",
+            )
+        elif definition_file is not None:
+            recorded = read_definition_image(definitions, definition_file.parent.name)
+            if recorded != image:
+                add(
+                    "PRODUCTION_INSTANCE_TAG_MISMATCH",
+                    where,
+                    f"image {image} is not the {recorded} that "
+                    f"instances/{definition_file.parent.name}/image records.",
+                )
+
+        owned = [key for key in OWNED_KEYS if key in instance]
+        owned += [key for key in OWNED_ENVIRONMENT if key in environment_keys(instance)]
+        for key in owned:
+            add(
+                "PRODUCTION_INSTANCE_OWNED_KEY",
+                where,
+                f"sets {key}, which the release image or the instance "
+                "definition owns.",
+            )
+
+    text = read_text(path)
+    if definition_file is not None:
+        text += "\n" + read_text(definition_file)
+    if DEV_PATH_RE.search(text):
+        add(
+            "PRODUCTION_DEV_PATH",
+            "file",
+            "names a dev-only path, which a production file does not carry.",
+        )
+
+
+def main(argv):
+    args = argv[1:]
+    if len(args) != 3 or args[0] != "--root":
+        sys.stderr.write(__doc__)
+        return 2
+    root, path = args[1], args[2]
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = yaml.safe_load(handle)
+    except (OSError, yaml.YAMLError) as exc:
+        sys.stderr.write(f"{path}: cannot read the compose file: {exc}\n")
+        return 2
+    if not isinstance(document, dict):
+        sys.stderr.write(f"{path}: the compose file is not a mapping\n")
+        return 2
+
+    findings = []
+    lint(path, root, document, findings)
+    for finding in findings:
+        print(f"::error file={finding.path}::{finding}")
+    print(f"{len(findings)} production lint finding(s) in {path}")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

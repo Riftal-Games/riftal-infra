@@ -1,6 +1,6 @@
 # The release image: the pinned core image, which is ubuntu:24.04 underneath
-# (hard rule 7), plus the production plugin phars. deploy/release-image.sh
-# builds it and names the tag.
+# (hard rule 7), plus the production plugin phars, the built zones, the world
+# index and the pit files. deploy/release-image.sh builds it and names the tag.
 # The tag is its own argument and its default names a tag that does not exist,
 # so a build that is not given the pinned image fails instead of taking whatever
 # local-pocketmine-mp was built last.
@@ -19,11 +19,25 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # stop deciding which build runs. The file modes are set in the build context by
 # deploy/release-image.sh, and the directory modes are set here so the umask
 # of whoever built the image does not decide them.
+# /etc/riftal holds the world index, the pit files and every built zone, and
+# /opt/riftal/boot the scripts start-release.sh runs, level-args.sh, the
+# digest list it checks the index and each zone's manifest against and the
+# healthcheck's ping, under the same ownership.
 COPY --chown=0:0 plugins/ /opt/riftal/plugins/
 COPY --chown=0:0 plugin_data/ /opt/riftal/plugin_data/
+COPY --chown=0:0 resource_packs/ /opt/riftal/resource_packs/
 COPY --chown=0:0 start-release.sh /opt/riftal/start-release.sh
+COPY --chown=0:0 boot/ /opt/riftal/boot/
+COPY --chown=0:0 etc/ /etc/riftal/
 USER root
-RUN chmod 0755 /opt/riftal /opt/riftal/plugins /opt/riftal/plugin_data /opt/riftal/plugin_data/*
+RUN chmod 0755 /opt/riftal /opt/riftal/plugins /opt/riftal/plugin_data /opt/riftal/plugin_data/* /opt/riftal/resource_packs \
+ && find /etc/riftal /opt/riftal/boot -type d -exec chmod 0755 {} +
 USER pocketmine
+
+# The values images/compose.yaml gives the dev stack's instances, carried by
+# the image so a release service needs no healthcheck of its own. A container
+# boot-gate.sh has parked answers no ping and reads unhealthy.
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=180s \
+ CMD ["php", "/opt/riftal/boot/raknet-ping.php"]
 
 CMD ["/opt/riftal/start-release.sh"]

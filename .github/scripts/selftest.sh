@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=310
+EXPECTED_ASSERTIONS=362
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -791,7 +791,7 @@ spell_release_image_with_registry() {
 add_second_publisher() {
   add_second_instance
   add_after "$ALPHA_COMPOSE" instance-b '^    image:' \
-    '    ports:\n      - "127.0.0.1:19132:19132/udp"'
+    '    ports:\n      - "127.0.0.1:19132:19132/udp"\n      - "127.0.0.1:19132:19132/tcp"\n      - "127.0.0.1:19140-19160:19140-19160/udp"'
 }
 
 # An env_file that is no instances/<id>/instance.env.
@@ -837,16 +837,24 @@ add_secret_target() {
 }
 
 alpha_case() {
-  local codes="$1" tree out status got want expected_status
+  local codes="$1"
   shift
+  tree_case alpha "$ALPHA_GOOD" "$ALPHA_COMPOSE" "$codes" "$@"
+}
+
+# tree_case <label> <good tree> <compose path> <codes> <mutation...> is the case
+# every tree of fixtures runs: copy the tree, mutate the copy, scan its compose.
+tree_case() {
+  local label="$1" good="$2" compose="$3" codes="$4" tree out status got want expected_status
+  shift 4
   tree="$(mktemp -d)"
-  cp -R "$ALPHA_GOOD/." "$tree/"
-  if ! (cd "$tree" && "$@") || diff -rq "$ALPHA_GOOD" "$tree" > /dev/null; then
-    fail "the mutation '$*' did not change the alpha tree"
+  cp -R "$good/." "$tree/"
+  if ! (cd "$tree" && "$@") || diff -rq "$good" "$tree" > /dev/null; then
+    fail "the mutation '$*' did not change the $label tree"
     rm -rf "$tree"
     return
   fi
-  out="$(bash "$SCAN" ports "$tree/$ALPHA_COMPOSE" 2>&1)"
+  out="$(bash "$SCAN" ports "$tree/$compose" 2>&1)"
   status=$?
   got="$(printf '%s\n' "$out" \
     | sed -nE 's/^::error file=[^:]*::[^:]*: ([A-Z][A-Z0-9_]+): .*/\1/p' | sort | tr '\n' ' ')"
@@ -859,15 +867,15 @@ alpha_case() {
   fi
   expected_status=$?
   if [ "$got" = "$want" ] && [ "$expected_status" -eq 0 ]; then
-    pass "alpha tree changed by '$*' gives ${want:-no finding}"
+    pass "$label tree changed by '$*' gives ${want:-no finding}"
   else
-    fail "expected alpha tree changed by '$*' to give '${want:-no finding}', got '${got:-no finding}', exit $status"
+    fail "expected $label tree changed by '$*' to give '${want:-no finding}', got '${got:-no finding}', exit $status"
     printf '%s\n' "$out"
   fi
 }
 
 # Outside deploy/alpha/ the alpha rules do not apply, and neither do the
-# placeholders: spec 016's production compose, where only the proxy publishes, is
+# placeholders: spec 016's production compose, where only the instance publishes, is
 # not judged by them, and a file that reads a secret it does not get fails
 # `docker compose config`, on its missing secret.
 expect_alpha_scope() {
@@ -877,6 +885,9 @@ expect_alpha_scope() {
   mkdir -p "$tree/deploy/other"
   mv "$tree/$ALPHA_COMPOSE" "$tree/deploy/other/compose.yaml"
   sed -i 's/--xbox-auth=true/--xbox-auth=false/' "$tree/instances/mines/instance.env"
+  # 19132/tcp is the NetherNet signaling publish, which only the alpha and
+  # production publishers may declare. Anywhere else it is BEDROCK_TCP_PUBLISH.
+  sed -i '/:19132\/tcp"/d' "$tree/deploy/other/compose.yaml"
   out="$(bash "$SCAN" ports "$tree/deploy/other/compose.yaml" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] && grep -qF 'required variable' <<<"$out"; then
@@ -958,24 +969,38 @@ alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/ --auto-report.enabled=0//' inst
 alpha_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=true --xbox-auth=true/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=0 --auto-report.enabled=0/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=0 --enable-ipv6=0/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=raknet --transport.name=raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet --transport.name=nethernet,raknet/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/ --enable-ipv6=0//' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=1/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/ --transport.name=raknet//' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet,raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/ --transport.name=nethernet,raknet//' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet,nethernet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet,webrtc/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_DEV_BOTS sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/mines/instance.env
 alpha_case "ALPHA_PUBLISH_DEV_BOTS ALPHA_RELEASE_COMMAND" add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["--riftal-dev-bots=on"]'
 alpha_case ALPHA_PUBLISH_DEV_ENV add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
 alpha_case ALPHA_MULTIPLE_PUBLISHERS add_second_publisher
-alpha_case LOOPBACK_BIND_REQUIRED sed -i 's/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
-alpha_case BEDROCK_TCP_PUBLISH sed -i 's#19132/udp#19132#' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/udp/s/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/\${ALPHA_BIND:-127.0.0.1}://' "$ALPHA_COMPOSE"
+alpha_case "ALPHA_PUBLISH_PORT BEDROCK_TCP_PUBLISH" add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:19133:19132"'
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:7551:7551/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19132/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:7551:7551#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19132-19133:19132-19133/udp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19132\/udp/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19132\/tcp/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19140-19160/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160#19140-19159#g' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160#19140-19161#g' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160:19140-19160/udp#19140-19160:19140-19160/tcp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160:19140-19160#19150-19170:19140-19160#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/tcp#:7551:7551/tcp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:7551:7551/udp"'
+alpha_case ALPHA_PUBLISH_PORT add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:19134:19134/udp"'
 
 section "alpha lint, ADR 043 items 3 and 4 on the release-image service"
 alpha_case ALPHA_RELEASE_COMMAND add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["start"]'
@@ -994,7 +1019,7 @@ alpha_case ALPHA_RELEASE_VOLUMES_FROM add_after "$ALPHA_COMPOSE" instance '^    
 alpha_case ALPHA_RELEASE_ENV_FILE_EXTRA add_second_env_file
 alpha_case ALPHA_RELEASE_ENV_ZONES add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: mine_a'
 alpha_case ALPHA_RELEASE_ENV_ZONES list_environment_with_zones
-alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=raknet'
+alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 alpha_case ALPHA_RELEASE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_RELEASE_NO_DEFINITION point_at_stray_env
 alpha_case ALPHA_OPS_ON_RELEASE_IMAGE put_backup_on_release_image
@@ -1049,6 +1074,108 @@ expect_real_alpha_file compose.yaml 'include:\n  - extra.yaml\n' ': ALPHA_INCLUD
 expect_real_alpha_file compose.override.yaml 'services:\n  instance:\n    restart: always\n' ': ALPHA_COMPOSE_OVERRIDE: '
 expect_real_alpha_file notes.yaml '- not\n- a mapping\n' 'the compose file is not a mapping'
 expect_real_alpha_file quoted.yaml '"services":\n  mysql:\n    image: mysql\n' ': ALPHA_SERVICE_MISSING: '
+
+# good/production is the fixture tree for deploy/production/, which scan.sh ports
+# judges with check_port_policy.py --production and check_production_compose.py.
+PRODUCTION_GOOD="$FIXTURES/good/production"
+PRODUCTION_COMPOSE=deploy/production/compose.yaml
+
+production_case() {
+  local codes="$1"
+  shift
+  tree_case production "$PRODUCTION_GOOD" "$PRODUCTION_COMPOSE" "$codes" "$@"
+}
+
+# publish_on_mysql <ports entry> gives mysql a ports: list.
+publish_on_mysql() {
+  add_after "$PRODUCTION_COMPOSE" mysql '^    image:' "    ports:\n      - \"$1\""
+}
+
+add_extra_service() {
+  cat >> "$PRODUCTION_COMPOSE" <<'EXTRA'
+
+  extra:
+    image: riftal/pocketmine-mp:2026.11.12-a
+EXTRA
+}
+
+add_published_extra_service() {
+  add_extra_service
+  add_after "$PRODUCTION_COMPOSE" extra '^    image:' '    ports:\n      - "127.0.0.1:19133:19132/udp"'
+}
+
+add_second_production_env_file() {
+  printf 'EXTRA=1\n' > deploy/production/extra.env
+  add_after "$PRODUCTION_COMPOSE" instance '^      - ../../instances/pit/instance.env' '      - extra.env'
+}
+
+point_production_at_stray_env() {
+  cp instances/pit/instance.env deploy/production/stray.env
+  sed -i 's#../../instances/pit/instance.env#stray.env#' "$PRODUCTION_COMPOSE"
+}
+
+# The no-argument invocation ci.yml uses reaches deploy/production/ under the
+# root it scans, and judges what it finds there.
+expect_real_production() {
+  local out status
+  mkdir -p "$PLANTED_DIR"
+  cp -R "$PRODUCTION_GOOD/." "$PLANTED_DIR/"
+  sed -i 's/--xbox-auth=true/--xbox-auth=false/' "$PLANTED_DIR/instances/pit/instance.env"
+  out="$(cd "$REPO_ROOT" && bash "$SCAN" ports 2>&1)"
+  status=$?
+  rm -rf "$PLANTED_DIR"
+  if [ "$status" -ne 0 ] \
+    && grep -qF 'checking ./.ci-realscan-planted/deploy/production/compose.yaml' <<<"$out" \
+    && grep -qF ': ALPHA_PUBLISH_XBOX_AUTH: ' <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
+    pass "the real ports invocation judges a planted deploy/production/ compose"
+  else
+    fail "expected the real ports invocation to reject a planted deploy/production/ compose, exit $status"
+    printf '%s\n' "$out"
+  fi
+}
+
+section "production compose, the good tree and what only the instance may publish"
+expect_scan_ok compose "$PRODUCTION_GOOD/$PRODUCTION_COMPOSE"
+expect_scan_ok ports "$PRODUCTION_GOOD/$PRODUCTION_COMPOSE"
+expect_scan_ok limits "$PRODUCTION_GOOD/$PRODUCTION_COMPOSE"
+production_case PRODUCTION_PUBLISHER_NOT_INSTANCE publish_on_mysql '127.0.0.1:3306:3306'
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE LOOPBACK_BIND_REQUIRED" publish_on_mysql '3306:3306'
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE LOOPBACK_BIND_REQUIRED" publish_on_mysql '3306'
+production_case "PRODUCTION_SERVICE_UNEXPECTED PRODUCTION_PUBLISHER_NOT_INSTANCE" add_published_extra_service
+production_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/udp/s/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE BEDROCK_TCP_PUBLISH" publish_on_mysql '127.0.0.1:19132:19132'
+production_case ALPHA_PUBLISH_PORT sed -i '/:19132\/tcp/d' "$PRODUCTION_COMPOSE"
+production_case ALPHA_PUBLISH_PORT add_after "$PRODUCTION_COMPOSE" instance '^    ports:' '      - "${INSTANCE_BIND:-127.0.0.1}:3306:3306"'
+production_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$PRODUCTION_COMPOSE"
+production_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=false/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=false/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/pit/instance.env
+production_case "ALPHA_PUBLISH_DEV_BOTS PRODUCTION_DEV_PATH" sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/pit/instance.env
+production_case "ALPHA_PUBLISH_DEV_ENV PRODUCTION_DEV_PATH" add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
+production_case PRODUCTION_DEV_PATH sed -i '1i # RIFTAL_DEV_ENV'  "$PRODUCTION_COMPOSE"
+expect_real_production
+
+section "production compose lint, images, volumes and what the release image owns"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql:latest#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql@sha256:0000#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: ${MYSQL_IMAGE:-mysql:latest}#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:latest#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_NO_DEFINITION point_production_at_stray_env
+production_case PRODUCTION_INSTANCE_ENV_FILE_EXTRA add_second_production_env_file
+production_case PRODUCTION_SERVICE_UNEXPECTED add_extra_service
+production_case PRODUCTION_SERVICE_MISSING sed -i '/^  instance:/,$d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    image:' '    command: ["start"]'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    restart:' '    healthcheck:\n      disable: true'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: pit'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
+production_case PRODUCTION_BUILD_KEY add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    build: ./mysql'
+production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-world:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"
 
 section "php lint, broken file at each position in a multi-file batch"
 expect_php_lint_clean "$FIXTURES/good/php-plugins"
@@ -1190,5 +1317,5 @@ if [ "$FAILURES" -ne 0 ]; then
   printf '%s self-test assertion(s) failed. A check has stopped discriminating.\n' "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed, both sides for hadolint, discovery, compose, port policy, resource limits, alpha compose lint, php lint, container cleanup and action pins.\n' "$PASSES"
+printf 'all %s assertions passed, both sides for hadolint, discovery, compose, port policy, resource limits, alpha and production compose lint, php lint, container cleanup and action pins.\n' "$PASSES"
 printf 'scan.sh itself is exercised end to end: discovery, every check function, the loop, and the exact no-argument invocation ci.yml uses.\n'

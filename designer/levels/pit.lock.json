@@ -1,0 +1,146 @@
+{
+  "bounds": {
+    "max": [
+      184,
+      282,
+      184
+    ],
+    "min": [
+      -184,
+      -63,
+      -184
+    ]
+  },
+  "chunks": 784,
+  "content_sha256": "6ab0f3caf401815fc1436ced89a73d22eda727fc0a8499899117344e9ebfb8c4",
+  "core_image": "sha256:679fc6aadb7cd30710a192af0d6bf4d9e71f9b1443fd89e2d0b0b5b0106dc1be",
+  "counts": {
+    "pit_matches_handoff": {
+      "01_read_back": {
+        "cells": 47111706,
+        "mismatches": 0
+      },
+      "02_bed_placeholders": {
+        "per_layer": {
+          "layer 1": 19140,
+          "layer 10": 9348,
+          "layer 11": 8508,
+          "layer 12": 7740,
+          "layer 13": 6900,
+          "layer 14": 11718,
+          "layer 2": 17916,
+          "layer 3": 16668,
+          "layer 4": 15492,
+          "layer 5": 14388,
+          "layer 6": 13356,
+          "layer 7": 12324,
+          "layer 8": 11292,
+          "layer 9": 10404
+        },
+        "total": 175194
+      },
+      "03_placeholders_elsewhere": {
+        "count": 0
+      },
+      "04_contested_mine": {
+        "elsewhere": 0,
+        "in_cuboid": 5824
+      },
+      "05_cells": {
+        "cells": 1869,
+        "cells_ok": 1869,
+        "per_layer": {
+          "1": 234,
+          "10": 108,
+          "11": 96,
+          "12": 72,
+          "2": 222,
+          "3": 204,
+          "4": 204,
+          "5": 174,
+          "6": 162,
+          "7": 144,
+          "8": 126,
+          "9": 123
+        }
+      },
+      "06_census": {
+        "beds": 3738,
+        "chests": 1869,
+        "iron_door_halves": 3738
+      },
+      "07_ladders": {
+        "accepted_deviations": 17,
+        "ladders": 111,
+        "ladders_ok": 94
+      },
+      "08_standable": {
+        "accepted_deviations": 1,
+        "points": 248,
+        "points_ok": 247
+      },
+      "09_walkable": {
+        "accepted_deviations": 1,
+        "legs": 35,
+        "legs_ok": 34
+      },
+      "10_samples": {
+        "samples": 5,
+        "samples_ok": 5
+      },
+      "11_liquids": {
+        "bubble_column": 0,
+        "flowing_lava": 0,
+        "flowing_water": 0,
+        "kelp": 0,
+        "lava": 268,
+        "seagrass": 0,
+        "water": 0
+      },
+      "12_two_centres": {
+        "placeholders": 181018,
+        "placeholders_ok": 181018
+      },
+      "13_bridges": {
+        "bridges": 52,
+        "bridges_ok": 52
+      }
+    }
+  },
+  "designbridge_commit": "54776eafb05ea6a174ceade12f52140f7a68deb8",
+  "generator": "void",
+  "inputs": {
+    "levels/pit.json": "34d802d6e8a74383ee02a0a6974025f0ddaddc2699bdf7251178c91b8a46f8c3",
+    "pit/pit.sha256": "57d322e58a36198d3b9903e01e9d4f4a64e0d776042fe9a4e01ac41a6d9b2384",
+    "sources/rift_prison/pins.json": "655a5dd5bf462173bfee2259e001480d0b3c25fef7ba0368be51faa6ffe11569",
+    "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
+    "specs/pit_stone.json": "4837da57428e5dafc435f8a358d14726e84b9fe94584afaba0c02f1ae8df205f",
+    "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28"
+  },
+  "seed": 0,
+  "size_bytes": 13437313,
+  "structure": {
+    "cells": 4255,
+    "cells_sha256": "456e7d1079074dd8c7f9bf6628e73bc9d5f42b295cbdd5745084fcc980506739",
+    "dropped_block_entities": {
+      "Barrel": 52,
+      "Campfire": 4,
+      "Cauldron": 14,
+      "Chest": 1869,
+      "Hopper": 54
+    },
+    "structure_sha256": "e21a724c3fa38a0f663d7439d4d98cb37de462fec995c2809a99d6167abda295",
+    "substituted": {
+      "minecraft:dripstone_block": 65679,
+      "minecraft:moss_block": 6254,
+      "minecraft:scaffolding": 291
+    },
+    "substitutes": {
+      "minecraft:dripstone_block": "minecraft:brown_terracotta",
+      "minecraft:moss_block": "minecraft:green_terracotta",
+      "minecraft:scaffolding": "minecraft:bamboo_planks"
+    }
+  },
+  "toolkit_commit": "563d02c5030d1d8e3634cbff2f1de7a7f9205010",
+  "zone": "pit"
+}

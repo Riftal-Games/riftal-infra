@@ -20,21 +20,22 @@ The proxy goes last because it is the gate that admits clients. Opening the gate
 ## Before anything
 
 - [ ] Know exactly what is shipping: **image tag**, core tag, plugin versions, migration numbers. Write it down. The image tag is the deployable artifact and everything else is a description of it. A release image tag is `<UTC date>-core<7 of the pmmp-core pin>-game<7 of the riftal-game commit>-infra<7 of the riftal-infra commit>`, built by `deploy/release-image.sh` from a clean riftal-infra checkout (the commit is read from the checkout holding the script), and the image's `org.riftal.infra-commit` label names the riftal-infra commit.
+- [ ] Check the release against the audit in `deploy/ROLLOUT.md`, before the backup and before the window is announced. The audit lists 0010, 0014, 0015, 0029 (with 0030), 0032 and 0035 as coupled, plus PR #923's `grants.sql` change. A migration or grants change is coupled when an instance on an older plugin build, running against the migrated schema, fails or writes rows the schema treats differently (`ROLLOUT.md`'s general rule). A migration or grants change the audit has not covered is treated as `ROLLOUT.md` says for unaudited ones. A coupled release does not roll out one instance at a time: follow `ROLLOUT.md`'s general rule and the migration's own entry in place of Stage 2's serial rollout, and write the coupled pair, the migration number or grants change and the plugin change, into what is shipping and into the rollback path before the window opens.
 - [ ] The image is built and pushed to the registry before the window opens. Never build during a rollout, and never build on a host that runs instances.
 - [ ] Confirm `pmmp-core` passed its boot test and `riftal-game` passed `/test-server`. Deployment does not discover bugs, it ships verified builds.
 - [ ] Every instance will run the same core tag and the same shared library version when this finishes. Mixed library versions against one schema is a data bug.
-- [ ] Database backup taken. Confirm the file exists and its size is plausible.
-- [ ] Announce in Discord: what is changing, when the window starts, how long it should take. For a protocol update, announce before work begins, not at rollout.
-- [ ] Rollback path written down for every stage below, including which backup restores what. For instances and the proxy this is the previous image tag, and it must still be in the registry. Confirm that, do not assume it.
+- [ ] Database backup taken. Confirm the file exists and its size is plausible. For a coupled release, every instance stops cleanly first and the backup is one `backup.sh` run after that stop, its set name recorded, as `ROLLOUT.md` says.
+- [ ] Announce in Discord: what is changing, when the window starts, how long it should take. For a protocol update, announce before work begins, not at rollout. For a coupled release the window is a full stop, so the announcement says so.
+- [ ] Rollback path written down for every stage below, including which backup restores what. For instances and the proxy of an additive release this is the previous image tag, and it must still be in the registry. Confirm that, do not assume it. For a coupled release the previous image tag is not a rollback target once the migration or grants change has applied: the rollback is an image tag that carries the matching build of every coupled change the run applies.
 
 ## Stage 1: Database migrations
 
 - [ ] Take the backup if not already taken.
-- [ ] Review pending migrations against the audit in `deploy/ROLLOUT.md`. A migration or grants change it lists as coupled (0015, 0029 with 0030, 0032, and any later coupled entry) cannot roll out one instance at a time: an instance still on the old tag fails every call to the changed procedure with ERROR 1318. For such a release, follow `ROLLOUT.md`'s full-stop procedure in place of Stage 2's serial rollout. Every other migration must be additive. A migration that drops or renames a column while old instances are still running will take them down mid-rollout.
+- [ ] Review pending migrations against the check in "Before anything". A coupled release follows `ROLLOUT.md` in place of Stage 2's serial rollout. Every other migration must be additive. A migration that drops or renames a column while old instances are still running will take them down mid-rollout.
 - [ ] Apply migrations. The runner takes a MySQL named lock so simultaneous boots cannot race.
 - [ ] Verify `schema_migrations` lists everything expected and nothing unexpected.
 
-**Rollback:** additive migrations need no rollback, leave them. A coupled migration has no previous-tag rollback, since an older build calls the old procedure shape: use the rollback `ROLLOUT.md` names for it. For a destructive migration, restore from the backup, which means the whole window restarts. This is exactly why migrations are additive.
+**Rollback:** additive migrations need no rollback, leave them. A coupled migration or grants change has no previous-tag rollback, since an older build fails or writes differently against the migrated schema or grants: use the rollback `ROLLOUT.md` names for it. For a destructive migration, restore from the backup, which means the whole window restarts. This is exactly why migrations are additive.
 
 ## Stage 2: Instances, one at a time
 
@@ -42,7 +43,10 @@ For each instance:
 
 - [ ] Drain it. Stop routing new players to it at the proxy and let the current ones leave or transfer.
 - [ ] Stop it cleanly, with a real stop signal and enough grace time to save. A hard kill risks unsaved world chunks, and a container runtime will kill a slow-stopping container by default, so check the timeout rather than trusting it.
-- [ ] Replace the container with one from the new image tag. Same volumes, same mounted config from `instances/`, same `instance_id`. Only the tag changes.
+- [ ] Replace the container with one from the new image tag. Same volumes, same mounted
+  config from `instances/`, same `instance_id`. Only the tag changes. Set
+  `instances/<instance_id>/image` to the new tag in the same step, so the record never
+  names a tag the instance is not on.
 - [ ] Start it. Confirm it reaches "Done", every plugin enables, and no schema errors appear.
 - [ ] Smoke it: join directly, confirm a database read and write round-trips.
 - [ ] Return it to rotation.
@@ -50,7 +54,13 @@ For each instance:
 
 Never do all instances at once. Serial rollout means the first failure costs one instance, not the server.
 
-**Rollback:** stop the container, run one from the previous image tag against the same volumes and config, start it. The database is shared and already migrated, which is safe only when every migration in the release was additive. A release with a coupled migration has no previous-tag rollback: use the one `ROLLOUT.md` names. For an additive release this rollback is cheap and exact, so use it early rather than debugging a bad release in production.
+**Rollback:** stop the container, run one from the previous image tag against the same
+volumes and config, start it, and set `instances/<instance_id>/image` back to the
+previous tag. The database is shared and already migrated, which is safe only when every
+migration and grants change in the release was additive. A release with a coupled
+migration or grants change has no previous-tag rollback: use the one `ROLLOUT.md` names.
+For an additive release this rollback is cheap and exact, so use it early rather than
+debugging a bad release in production.
 
 ## Stage 3: Proxy
 
@@ -65,7 +75,17 @@ Never do all instances at once. Serial rollout means the first failure costs one
 
 - [ ] Announce completion in Discord, naming the version and, for a protocol update, the Bedrock version now supported.
 - [ ] Watch logs and player reports through the next peak.
-- [ ] Tag the deployed state in this repo so the running configuration is reproducible. Record which image tag each instance is running.
+- [ ] Tag the deployed state in this repo so the running configuration is reproducible.
+  The rollout record is `instances/<id>/image` for every instance defined under
+  `instances/`, running or stopped: a stopped instance starts on the tag its file names,
+  so an older tag there is still in use. Commit every file at the tag its instance runs
+  or will start on.
+- [ ] Before any step that needs no instance able to run older code again, such as ADR
+  006's split 4 balance snapshot, check all three on every machine that runs instances:
+  every running container is on the required tag or later, no stopped container was
+  created from an older tag, and every `instances/<id>/image` names the required tag or
+  later. `deploy/grants-revoke-check.sh` counts all three as a tag in use
+  (`deploy/README.md`, Grants REVOKE check).
 - [ ] Keep the previous image tag in the registry until the release has survived a full peak. It is the rollback.
 - [ ] Add a dated entry to `../docs/decision-log.md`: what shipped, actual window length, and anything that went wrong.
 

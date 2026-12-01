@@ -1,13 +1,14 @@
 #!/bin/bash
 # The `instance` service's command in images/compose.yaml, and instance-b's
-# through ../instance-b/start.sh, which stages a copy with RiftalEconomy.phar
-# and RiftalPlots.phar alone beside it. PocketMine loads plugins from one flat
-# directory and /plugins is the ./plugins bind instance-b shares, so the
-# roster is assembled in the container's own disposable filesystem: every
-# plugin at the top of /plugins, plus RiftalMines.phar, RiftalRanks.phar,
-# RiftalEconomy.phar and RiftalPlots.phar once built. It mounts nothing and
-# runs as uid 1000, so /data/plugin_data on a fresh volume stays writable by
-# PocketMine.
+# through ../instance-b/start.sh, which stages a copy with RiftalEconomy.phar,
+# RiftalPlots.phar and RiftalEffects.phar alone beside it. PocketMine loads
+# plugins from one flat directory and /plugins is the ./plugins bind instance-b
+# shares, so the roster is assembled in the container's own disposable
+# filesystem: every plugin at the top of /plugins, plus RiftalMines.phar,
+# RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
+# RiftalCells.phar, RiftalEffects.phar and RiftalLogo.phar once built. It
+# mounts nothing and runs as uid 1000, so /data/plugin_data on a fresh volume
+# stays writable by PocketMine.
 #
 # Everything else mirrors the image's start-pocketmine (pmmp-core
 # docker/start.sh), which cannot be reused here because it hard-codes
@@ -121,6 +122,76 @@ if [ -f "$here/RiftalPlots.phar" ]; then
 	cp "$here/RiftalPlots.config.yml" /data/plugin_data/RiftalPlots/config.yml
 	cp "$here/RiftalPlots.phar" "$roster/"
 fi
+
+if [ -f "$here/RiftalGangs.phar" ]; then
+	# RiftalGangs declares depend: [RiftalContracts], met by contracts.phar as
+	# for RiftalMines above, and fails its enable without a password for the
+	# same reason as RiftalRanks. It also refuses to enable without the
+	# world_index.json deliver-world-index.sh puts in its data folder.
+	if [ -z "${RIFTAL_DB_PASSWORD_GANGS:-}" ]; then
+		echo "start-instance.sh: RiftalGangs.phar is built and RIFTAL_DB_PASSWORD_GANGS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalGangs
+	cp "$here/RiftalGangs.config.yml" /data/plugin_data/RiftalGangs/config.yml
+	cp "$here/RiftalGangs.phar" "$roster/"
+fi
+
+if [ -f "$here/RiftalCells.phar" ]; then
+	# RiftalCells declares depend: [RiftalContracts, RiftalAccounts], both at
+	# the top of /plugins and so already in the roster. Its shipped config
+	# names a schema this stack does not have and it connects on enable, so
+	# without the config copied here and a password it fails its enable, as
+	# for RiftalRanks. The pit index it reads is in its data folder from
+	# deliver-pit-index.sh.
+	if [ -z "${RIFTAL_DB_PASSWORD_CELLS:-}" ]; then
+		echo "start-instance.sh: RiftalCells.phar is built and RIFTAL_DB_PASSWORD_CELLS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalCells
+	cp "$here/RiftalCells.config.yml" /data/plugin_data/RiftalCells/config.yml
+	cp "$here/RiftalCells.phar" "$roster/"
+fi
+
+if [ -f "$here/RiftalEffects.phar" ]; then
+	# RiftalEffects declares depend: [RiftalContracts, RiftalAccounts], both at
+	# the top of /plugins. A refused login does not fail its enable: it logs one
+	# error and every player gets the default preferences, so without this
+	# refusal a missing password boots a server that stores no choice.
+	if [ -z "${RIFTAL_DB_PASSWORD_EFFECTS:-}" ]; then
+		echo "start-instance.sh: RiftalEffects.phar is built and RIFTAL_DB_PASSWORD_EFFECTS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalEffects
+	cp "$here/RiftalEffects.config.yml" /data/plugin_data/RiftalEffects/config.yml
+	cp "$here/RiftalEffects.phar" "$roster/"
+fi
+
+if [ -f "$here/RiftalLogo.phar" ]; then
+	# RiftalLogo opens no database connection and carries no login, so nothing
+	# is rendered onto the volume.
+	cp "$here/RiftalLogo.phar" "$roster/"
+fi
+
+# RIFTAL_RESOURCE_PACK=on stages the packs in /plugins/resource_packs into
+# /data/resource_packs, with the resource_packs.yml that forces them, so a
+# joining client is sent the packs and refused when it declines. It is off
+# unless asked for, so no rig or dev stack boots with a forced pack by accident.
+# /data is a volume that outlives the container, so off removes what an earlier
+# boot with on staged, or the volume would keep forcing the packs.
+case "${RIFTAL_RESOURCE_PACK:-off}" in
+on) bash /plugins/resource_packs/stage-resource-pack.sh /data/resource_packs ;;
+off)
+	rm -f /data/resource_packs/resource_packs.yml
+	for pack in /plugins/resource_packs/*.mcpack; do
+		rm -f "/data/resource_packs/${pack##*/}"
+	done
+	;;
+*)
+	echo "start-instance.sh: RIFTAL_RESOURCE_PACK is \"$RIFTAL_RESOURCE_PACK\"; the choices are on and off" >&2
+	exit 1
+	;;
+esac
 
 cd /opt/pocketmine
 read -ra pm_args <<<"${POCKETMINE_ARGS:-}"

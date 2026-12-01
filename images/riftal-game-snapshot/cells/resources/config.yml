@@ -1,0 +1,45 @@
+# Prison cells in the pit, docs/specs/027-cells-stash-and-join.md.
+# riftal-infra overrides the database section per instance. `mysql` is the
+# network alias every riftal-infra stack gives the database.
+database:
+  host: "mysql"
+  schema: "riftal"
+  username: "cells"
+  password: ""
+  port: 3306
+  worker-limit: 1
+
+# pit-name is spec 026's pit key prefix, the pit cell_last rows name.
+pit-world: "pit"
+pit-name: "pit"
+# The pit_index.json riftal-infra delivers into this data folder with the
+# position sets it names. Without it, or with a cell count that differs from
+# its counts.cells, the plugin stays disabled.
+pit-index: "pit_index.json"
+
+# A copy of ranks' rank-to-layer map under spec 026, which must equal it on
+# every pit instance. A player with no rank row takes the first entry. Quoted,
+# since YAML readers but PocketMine's take an unquoted N or Y as a boolean.
+rank-layers:
+  "A": 1
+  "B": 2
+  "C": 3
+  "D": 4
+  "E": 5
+  "F": 6
+  "G": 7
+  "H": 8
+  "I": 9
+  "J": 10
+  "K": 11
+  "L": 12
+  "M": 13
+  "N": 14
+
+# docs/tuning-numbers.md's stash slots, cell door open time and cell
+# assignment wait. A cell chest's window shows 27 slots, so stash-slots is
+# at most that, and the plugin stays disabled while any account holds an item
+# in a slot at or above stash-slots.
+stash-slots: 27
+door-open-seconds: 5
+assign-timeout-seconds: 15

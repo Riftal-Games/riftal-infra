@@ -364,6 +364,17 @@ def test_a_changed_lock_does_not_mark_the_toolkit_dirty(tmp_path: Path) -> None:
     assert level_engine.commit(level_engine.run_process, tmp_path).endswith("-dirty")
 
 
+def test_a_named_designbridge_commit_stands_in_for_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_git(*_: object, **__: object) -> None:
+        raise AssertionError("git was run")
+
+    monkeypatch.setenv("DESIGNER_DESIGNBRIDGE_COMMIT", "a" * 40)
+    assert level_engine.designbridge_commit(no_git, tmp_path) == "a" * 40
+    monkeypatch.setenv("DESIGNER_DESIGNBRIDGE_COMMIT", "main")
+    with pytest.raises(LevelError, match="40-character"):
+        level_engine.designbridge_commit(no_git, tmp_path)
+
+
 def test_a_dirty_tree_marks_its_commit(fake: FakeBridge, root: Path) -> None:
     engine = FakeEngine()
     engine.dirty.add("designbridge")

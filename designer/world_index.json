@@ -72,6 +72,42 @@
       "yaw": 180
     },
     {
+      "name": "portal_farm_out",
+      "pitch": 0,
+      "pos": [
+        23,
+        65,
+        169
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 180
+    },
+    {
+      "name": "portal_lumber_out",
+      "pitch": 0,
+      "pos": [
+        53,
+        228,
+        117
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 180
+    },
+    {
+      "name": "portal_quarry_out",
+      "pitch": 0,
+      "pos": [
+        -23,
+        65,
+        169
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 180
+    },
+    {
       "name": "quarry_spawn",
       "pitch": 0,
       "pos": [
@@ -84,6 +120,20 @@
       ],
       "world": "quarry",
       "yaw": 180
+    },
+    {
+      "name": "rankup_gate",
+      "pitch": 0,
+      "pos": [
+        4,
+        67,
+        96
+      ],
+      "tags": [
+        "rankup"
+      ],
+      "world": "pit",
+      "yaw": 0
     },
     {
       "name": "rankup_npc_a",
@@ -101,6 +151,34 @@
       "yaw": 0
     },
     {
+      "name": "rankup_rim",
+      "pitch": 0,
+      "pos": [
+        4,
+        227,
+        127
+      ],
+      "tags": [
+        "rankup"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_gate",
+      "pitch": 0,
+      "pos": [
+        -4,
+        67,
+        96
+      ],
+      "tags": [
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "sell_npc_a",
       "pitch": 0,
       "pos": [
@@ -113,6 +191,20 @@
         "sell"
       ],
       "world": "mine_a",
+      "yaw": 0
+    },
+    {
+      "name": "sell_rim",
+      "pitch": 0,
+      "pos": [
+        -4,
+        227,
+        127
+      ],
+      "tags": [
+        "sell"
+      ],
+      "world": "pit",
       "yaw": 0
     },
     {
@@ -208,7 +300,7 @@
       "world": "mine_c"
     }
   ],
-  "updated": "2026-11-04T06:30:00+00:00",
+  "updated": "2026-11-27T00:00:00+00:00",
   "version": 1,
   "worlds": [
     {
@@ -255,6 +347,12 @@
       "rank": "C",
       "role": "ore_mine",
       "seed": 23
+    },
+    {
+      "generator": "void",
+      "name": "pit",
+      "role": "pit",
+      "seed": 0
     },
     {
       "generator": "normal",
