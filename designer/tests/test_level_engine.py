@@ -1,14 +1,17 @@
+import atexit
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 import pytest
 
-from designer import level_engine, stack
+from designer import level_engine, phar, stack
 from designer.bridge import Bridge
 from designer.level import LevelError
 from designer.level_engine import Sources, read_tree
@@ -16,7 +19,10 @@ from tests import test_level
 from tests.fake_bridge import FakeBridge
 from tests.test_level import _index
 
-SOURCES = Sources(Path("/src/designbridge"), Path("/src/plugins"), 19190)
+# The folder the run's own phar is built into; the fake engine writes DesignBridge.phar there and the run removes it.
+PLUGINS = Path(tempfile.mkdtemp(prefix="riftal-test-plugins-"))
+atexit.register(shutil.rmtree, PLUGINS, ignore_errors=True)
+SOURCES = Sources(Path("/src/designbridge"), PLUGINS, Path("/src/tools"), 19190)
 root = test_level.root
 WORK = "riftal_smoke_levelbuild_zt"
 OUTPUT = "riftal_smoke_level_zt"
@@ -70,6 +76,8 @@ class FakeEngine:
         self.logs: dict[str, str] = {}
         self.tokens: list[str] = []
         self.dirty: set[str] = set()
+        self.phar_error: bytes | None = None
+        self.phar_written = True
         self.omit: set[str] = set()
         self.lag: dict[str, int] = {}
         self.level = {"db/CURRENT": b"MANIFEST-1\n", "level.dat": b"\x0a"}
@@ -82,6 +90,10 @@ class FakeEngine:
         self.saved_image = image_tar()
         self.save_error: bytes | None = None
         self.stop_log, self.boot_log, self.exit_lag, self.written = stop_log, boot_log, exit_lag, b""
+
+    @staticmethod
+    def is_phar_build(args: list[str]) -> bool:
+        return "--name" in args and args[args.index("--name") + 1].startswith(level_engine.PHAR_PREFIX)
 
     @staticmethod
     def id_of(name: str) -> str:
@@ -131,6 +143,12 @@ class FakeEngine:
         elif args[:2] == ["run", "-d"]:
             name = args[args.index("--name") + 1]
             self.mounts[name], self.logs[name] = [name], self.boot_log + self.booted
+        elif args[:2] == ["run", "--rm"] and self.is_phar_build(args):
+            if self.phar_error is not None:
+                code, err = 1, self.phar_error
+            elif self.phar_written:
+                out_mount = next(a for a in args if a.endswith(":/out"))
+                (Path(out_mount.removesuffix(":/out")) / "DesignBridge.phar").write_bytes(b"phar")
         elif args[:2] == ["run", "--rm"]:
             if "tee" in args:
                 self.written = stdin or b""
@@ -183,12 +201,13 @@ def test_build_boots_stops_and_writes_the_lock_and_manifest(fake: FakeBridge, ro
     assert run[run.index("-p") + 1] == "127.0.0.1:19190:19140/tcp" and run.count("-p") == 1
     flags = next(a for a in run if a.startswith("POCKETMINE_ARGS=")).split()
     assert {"POCKETMINE_ARGS=--level-name=zt", "--level-type=normal", "--level-seed=7", "--xbox-auth=false", "--auto-report.enabled=0"} <= set(flags)
-    assert "riftal_smoke_levelbuild_zt:/data" in run and "/src/designbridge:/plugins/DesignBridge:ro" in run
+    assert "riftal_smoke_levelbuild_zt:/data" in run and f"{PLUGINS.as_posix()}:/plugins" in run
     copy_out = next(a for a in engine.calls if a[1:3] == ["run", "--rm"] and "tar" in a)
     assert copy_out[copy_out.index("-v") + 1] == "riftal_smoke_levelbuild_zt:/data:ro"
     assert f"DESIGNBRIDGE_TOKEN={engine.tokens[0]}" in run
     verbs, remove = engine.verbs(), " ".join(SPELLINGS[runtime]["rm"])
-    assert verbs.index("attach riftal_smoke_levelbuild_zt") < verbs.index(f"{remove} riftal_smoke_levelbuild_zt") < verbs.index("run --rm")
+    removed = verbs.index(f"{remove} riftal_smoke_levelbuild_zt")
+    assert verbs.index("attach riftal_smoke_levelbuild_zt") < removed < verbs.index("run --rm", removed)
     assert (lock["core_image"], lock["designbridge_commit"], lock["toolkit_commit"]) == (f"sha256:{CONFIG}", "designbridge-sha", f"{root.name}-sha")
     tree, size, _ = read_tree(tar_of(engine.level))
     assert lock["size_bytes"] == size == 12
@@ -231,14 +250,14 @@ def test_a_file_that_is_not_the_level_at_the_output_root_fails_the_build(fake: F
 
 
 @pytest.mark.parametrize(("runtime", "verbs"), [
-    ("wslc", ["volume inspect", "volume inspect", "list -a", "volume remove", "volume create", "run -d"]),
-    ("docker", ["volume inspect", "volume inspect", "ps -a", "volume rm", "volume create", "run -d"]),
+    ("wslc", ["volume inspect", "volume inspect", "list -a", "volume remove", "volume create", "run --rm", "run -d"]),
+    ("docker", ["volume inspect", "volume inspect", "ps -a", "volume rm", "volume create", "run --rm", "run -d"]),
 ])
 def test_an_existing_volume_is_recreated_but_one_in_use_is_refused_by_name(fake: FakeBridge, root: Path, runtime: str, verbs: list[str]) -> None:
     engine = FakeEngine()
     engine.volumes.add(WORK)
     _build(engine, fake, root, runtime)
-    assert engine.verbs()[:6] == verbs
+    assert engine.verbs()[:7] == verbs
 
     engine.mounts["instance"] = [WORK]
     before = len(engine.calls)
@@ -252,7 +271,7 @@ def test_a_volume_the_engine_names_as_absent_is_created(fake: FakeBridge, root: 
     engine = FakeEngine()
     engine.absent_says = says
     _build(engine, fake, root)
-    assert engine.verbs()[:4] == ["volume inspect", "volume inspect", "volume create", "run -d"]
+    assert engine.verbs()[:5] == ["volume inspect", "volume inspect", "volume create", "run --rm", "run -d"]
 
 
 @pytest.mark.parametrize("says", [b"", b"Cannot connect to the Docker daemon", b"permission denied", b"error: container service unavailable"])
@@ -395,17 +414,23 @@ def test_a_named_designbridge_commit_stands_in_for_git(tmp_path: Path, monkeypat
         raise AssertionError("git was run")
 
     monkeypatch.setenv("DESIGNER_DESIGNBRIDGE_COMMIT", "a" * 40)
-    assert level_engine.designbridge_commit(no_git, tmp_path) == "a" * 40
+    assert level_engine.designbridge_commit(no_git, tmp_path, tmp_path) == "a" * 40
     monkeypatch.setenv("DESIGNER_DESIGNBRIDGE_COMMIT", "main")
     with pytest.raises(LevelError, match="40-character"):
-        level_engine.designbridge_commit(no_git, tmp_path)
+        level_engine.designbridge_commit(no_git, tmp_path, tmp_path)
 
 
-def test_a_dirty_tree_marks_its_commit(fake: FakeBridge, root: Path) -> None:
+@pytest.mark.parametrize("dirty", [{"designbridge"}, {"lib"}, {"designbridge", "lib"}])
+def test_a_dirty_designbridge_or_lib_tree_marks_its_commit(fake: FakeBridge, root: Path, dirty: set[str]) -> None:
     engine = FakeEngine()
-    engine.dirty.add("designbridge")
+    engine.dirty |= dirty
     lock = json.loads(_build(engine, fake, root).read_text(encoding="utf-8"))
     assert (lock["designbridge_commit"], lock["toolkit_commit"]) == ("designbridge-sha-dirty", f"{root.name}-sha")
+
+
+def test_clean_designbridge_and_lib_trees_leave_the_commit_unmarked(fake: FakeBridge, root: Path) -> None:
+    lock = json.loads(_build(FakeEngine(), fake, root).read_text(encoding="utf-8"))
+    assert lock["designbridge_commit"] == "designbridge-sha"
 
 
 def test_an_inspect_without_the_image_key_is_named_and_still_stops(fake: FakeBridge, root: Path) -> None:
@@ -495,11 +520,21 @@ def test_the_tree_hash_is_sha256sum_output_without_the_manifest() -> None:
     assert (size, docs) == (15, {"design_npcs.json": {"npcs": []}})
 
 
-def test_the_cli_refuses_a_missing_devtools_phar(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_cli_refuses_a_designbridge_with_no_sibling_lib(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from designer.cli import main
 
-    assert main(["level", "build", "zt", "--designbridge", str(tmp_path), "--plugins", str(tmp_path)]) == 1
-    assert "DevTools.phar" in capsys.readouterr().err
+    (tmp_path / "designbridge").mkdir()
+    assert main(["level", "build", "zt", "--designbridge", str(tmp_path / "designbridge")]) == 1
+    assert "no lib at" in capsys.readouterr().err
+
+
+def test_the_cli_refuses_the_stacks_own_plugins_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from designer.cli import main
+
+    (tmp_path / "designbridge").mkdir()
+    (tmp_path / "lib").mkdir()
+    assert main(["level", "build", "zt", "--designbridge", str(tmp_path / "designbridge"), "--plugins", str(stack.STACK_DIR / "plugins")]) == 1
+    assert "never replaces the phar the stack loads" in capsys.readouterr().err
 
 
 def limit_of(argv: list[str], flag: str) -> str:
@@ -507,9 +542,13 @@ def limit_of(argv: list[str], flag: str) -> str:
     return argv[argv.index(flag) + 1]
 
 
+def phar_run(engine: FakeEngine) -> list[str]:
+    return next(a for a in engine.calls if a[0] != "git" and a[1] == "run" and FakeEngine.is_phar_build(a))
+
+
 def containers(engine: FakeEngine) -> tuple[list[str], list[list[str]]]:
     runs = [a for a in engine.calls if a[0] != "git" and a[1] == "run"]
-    return next(a for a in runs if "-d" in a), [a for a in runs if "--rm" in a]
+    return next(a for a in runs if "-d" in a), [a for a in runs if "--rm" in a and not FakeEngine.is_phar_build(a)]
 
 
 @pytest.mark.parametrize("runtime", ["wslc", "docker"])
@@ -520,6 +559,7 @@ def test_the_server_and_every_tool_container_run_under_the_default_limits(fake: 
     assert (limit_of(server, "--memory"), limit_of(server, "--cpus")) == ("2G", "2")
     assert len(tools) == 4
     assert {(limit_of(t, "--memory"), limit_of(t, "--cpus")) for t in tools} == {("1G", "1")}
+    assert (limit_of(phar_run(engine), "--memory"), limit_of(phar_run(engine), "--cpus")) == ("2G", "2")
 
 
 @pytest.mark.parametrize("runtime", ["wslc", "docker"])
@@ -530,6 +570,7 @@ def test_the_limits_are_overridable_per_container_kind(fake: FakeBridge, root: P
                        mines_config=root / "mines.yml", connect=lambda port, token: Bridge("127.0.0.1", fake.port, fake.token, timeout=2.0, max_retries=1))
     server, tools = containers(engine)
     assert (limit_of(server, "--memory"), limit_of(server, "--cpus")) == ("3G", "1.5")
+    assert (limit_of(phar_run(engine), "--memory"), limit_of(phar_run(engine), "--cpus")) == ("3G", "1.5")
     assert {(limit_of(t, "--memory"), limit_of(t, "--cpus")) for t in tools} == {("512M", "0.5")}
 
 
@@ -555,7 +596,7 @@ def test_a_zero_limit_reaches_no_container_argv(fake: FakeBridge, root: Path, ru
                        mines_config=root / "mines.yml", connect=lambda port, token: Bridge("127.0.0.1", fake.port, fake.token, timeout=2.0, max_retries=1))
     server, tools = containers(engine)
     assert len(tools) == 4
-    assert not any(flag in argv for argv in [server, *tools] for flag in ("--memory", "--cpus"))
+    assert not any(flag in argv for argv in [server, phar_run(engine), *tools] for flag in ("--memory", "--cpus"))
 
 
 def test_the_cli_defaults_and_overrides_reach_the_limits() -> None:
@@ -581,8 +622,10 @@ def _cli_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *extra: str) -> 
 
     monkeypatch.setattr(level_engine, "build", fake_build)
     monkeypatch.setattr(stack, "runtime_name", lambda: "docker")
-    (tmp_path / "DevTools.phar").write_bytes(b"x")
-    return main(["level", "build", "zt", "--designbridge", str(tmp_path), "--plugins", str(tmp_path), *extra]), seen
+    monkeypatch.setattr(phar, "fetch_tools", lambda: tmp_path)
+    (tmp_path / "designbridge").mkdir()
+    (tmp_path / "lib").mkdir()
+    return main(["level", "build", "zt", "--designbridge", str(tmp_path / "designbridge"), *extra]), seen
 
 
 def test_the_cli_hands_its_limit_options_to_the_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -601,3 +644,63 @@ def test_the_cli_refuses_a_malformed_limit_without_building(monkeypatch: pytest.
     code, seen = _cli_build(monkeypatch, tmp_path, option, "lots")
     assert code == 1 and seen == []
     assert option in capsys.readouterr().err
+
+
+def test_no_designbridge_source_path_is_mounted_under_plugins(fake: FakeBridge, root: Path) -> None:
+    engine = FakeEngine()
+    _build(engine, fake, root)
+    run = next(a for a in engine.calls if a[1:3] == ["run", "-d"])
+    mounts = [run[i + 1] for i, flag in enumerate(run) if flag == "-v"]
+    targets = [re.search(r":(/[a-z]+)(:ro)?$", m) for m in mounts]
+    assert all(targets) and sorted(t.group(1) for t in targets if t) == ["/data", "/plugins"], mounts
+    assert not any("designbridge" in a.lower() for a in run if not a.startswith("DESIGNBRIDGE_TOKEN=")), run
+    assert run.count(f"{PLUGINS.as_posix()}:/plugins") == 1
+
+
+def test_the_phar_is_built_from_the_source_trees_before_the_server_boots(fake: FakeBridge, root: Path) -> None:
+    engine = FakeEngine()
+    _build(engine, fake, root)
+    build = phar_run(engine)
+    assert build[1:4] == ["run", "--rm", "--name"] and build[4] == "riftal_smoke_levelphar_zt"
+    assert "-p" not in build and "-d" not in build
+    assert "/src/designbridge:/src:ro" not in build and "/src:/src:ro" in build and f"{SOURCES.tools.as_posix()}:/tools:ro" in build
+    assert f"{PLUGINS.as_posix()}:/out" in build
+    assert engine.calls.index(build) < next(i for i, a in enumerate(engine.calls) if a[1:3] == ["run", "-d"])
+
+
+def test_the_phar_is_removed_after_the_run(fake: FakeBridge, root: Path) -> None:
+    _build(FakeEngine(), fake, root)
+    assert not (PLUGINS / "DesignBridge.phar").exists()
+
+
+def test_the_phar_is_removed_when_the_server_never_boots(fake: FakeBridge, root: Path) -> None:
+    with pytest.raises(LevelError):
+        _build(FakeEngine(boot_log="[Server thread/CRITICAL]: boom\n"), fake, root)
+    assert not (PLUGINS / "DesignBridge.phar").exists()
+
+
+def test_a_failed_phar_build_refuses_before_a_server_starts(fake: FakeBridge, root: Path) -> None:
+    engine = FakeEngine()
+    engine.phar_error = b"composer: no network"
+    with pytest.raises(LevelError, match="composer: no network"):
+        _build(engine, fake, root)
+    assert not any(a[1:3] == ["run", "-d"] for a in engine.calls if a[0] != "git")
+
+
+def test_a_build_that_exits_clean_without_a_phar_refuses(fake: FakeBridge, root: Path) -> None:
+    engine = FakeEngine()
+    engine.phar_written = False
+    with pytest.raises(LevelError, match="does not exist"):
+        _build(engine, fake, root)
+
+
+def test_a_phar_already_in_the_plugins_folder_refuses_and_is_left_alone(fake: FakeBridge, root: Path) -> None:
+    (PLUGINS / "DesignBridge.phar").write_bytes(b"theirs")
+    try:
+        engine = FakeEngine()
+        with pytest.raises(LevelError, match="exists already"):
+            _build(engine, fake, root)
+        assert (PLUGINS / "DesignBridge.phar").read_bytes() == b"theirs"
+        assert not any(a[1] == "run" for a in engine.calls if a[0] != "git")
+    finally:
+        (PLUGINS / "DesignBridge.phar").unlink()

@@ -1,4 +1,4 @@
-"""The throwaway server a zone level is built on (ADR 009 item 2), under ``wslc`` or ``docker``.
+"""The throwaway server a zone level is built on (ADR 009 item 2, ADR 042 item 6), under ``wslc`` or ``docker``.
 
 Only the bridge port is published, on loopback: nothing joins a build, and the server runs in offline mode.
 """
@@ -15,13 +15,14 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from designer import checks as checks_mod
-from designer import stack
+from designer import phar, stack
 from designer.bridge import Bridge
 from designer.config import PROJECT_ROOT
 from designer.level import (
@@ -33,6 +34,7 @@ from designer.world_index import WorldIndex
 # The output volume's root is the level folder, manifest included; the work volume holds the server's whole /data.
 PREFIX = "riftal_smoke_level_"
 WORK_PREFIX = "riftal_smoke_levelbuild_"
+PHAR_PREFIX = "riftal_smoke_levelphar_"
 MANIFEST = "level-manifest.json"
 # 19140 is the designer stack's bridge, 19142 the dev stack's relay and 19143 the designer stack's, so a build runs beside all of them.
 DEFAULT_BRIDGE_PORT = 19144
@@ -106,10 +108,22 @@ class Limits:
 
 @dataclass(frozen=True)
 class Sources:
+    """``designbridge`` and its sibling ``lib`` are the working trees the run builds its phar from.
+
+    ``plugins`` is a folder only this run mounts at ``/plugins``. The run builds ``DesignBridge.phar``
+    into it and removes that file afterwards, so it must not hold one already. ``tools`` holds
+    pharynx and composer at their pins (``phar.fetch_tools``).
+    """
+
     designbridge: Path
     plugins: Path
+    tools: Path
     bridge_port: int = DEFAULT_BRIDGE_PORT
     structures: Path | None = None
+
+    @property
+    def lib(self) -> Path:
+        return self.designbridge.parent / "lib"
 
 
 @dataclass(frozen=True)
@@ -195,7 +209,6 @@ def run_args(zone: str, generator: str, seed: int, token: str, sources: Sources,
     return [
         "run", "-d", "-i", *limits.server(), "--name", name, "-p", f"127.0.0.1:{sources.bridge_port}:19140/tcp",
         "-v", f"{name}:/data", "-v", f"{sources.plugins.as_posix()}:/plugins",
-        "-v", f"{sources.designbridge.as_posix()}:/plugins/DesignBridge:ro",
         *([] if sources.structures is None else ["-v", f"{sources.structures.as_posix()}:/structures:ro"]),
         "-e", f"DESIGNBRIDGE_TOKEN={token}", "-e", f"POCKETMINE_ARGS={flags}", stack.IMAGE,
     ]
@@ -316,14 +329,33 @@ def commit(runner: Runner, path: Path) -> str:
     return head.stdout.decode().strip() + ("-dirty" if status.stdout.strip() else "")
 
 
-def designbridge_commit(runner: Runner, path: Path) -> str:
-    """The commit ``DESIGNER_DESIGNBRIDGE_COMMIT`` names for a source tree with no git history, else ``commit``."""
+def designbridge_commit(runner: Runner, path: Path, lib: Path) -> str:
+    """The commit ``DESIGNER_DESIGNBRIDGE_COMMIT`` names for a source tree with no git history, else ``commit``.
+
+    The phar shades ``lib`` in, so a difference under ``lib`` marks the commit ``-dirty`` as one under ``path`` does.
+    """
     named = os.environ.get("DESIGNER_DESIGNBRIDGE_COMMIT")
     if named is None:
-        return commit(runner, path)
+        found = commit(runner, path)
+        return found if found.endswith("-dirty") or not commit(runner, lib).endswith("-dirty") else f"{found}-dirty"
     if not re.fullmatch(r"[0-9a-f]{40}", named):
         raise LevelError(f"DESIGNER_DESIGNBRIDGE_COMMIT is {named!r}, not a full 40-character sha")
     return named
+
+
+@contextmanager
+def built_phar(engine: Engine, zone: str, sources: Sources, limits: Limits) -> Iterator[Path]:
+    """``DesignBridge.phar`` built from ``sources`` into ``sources.plugins``, removed when the run is over."""
+    path = sources.plugins / phar.PHAR
+    if path.exists():
+        raise LevelError(f"{path} exists already; a build loads only the phar it builds itself")
+    try:
+        engine(*phar.run_args(engine.runtime, stack.IMAGE, PHAR_PREFIX + zone, sources.designbridge.parent, sources.tools, sources.plugins, limits.server()), timeout=phar.TIMEOUT)
+        if not path.is_file():
+            raise LevelError(f"the phar build exited cleanly but {path} does not exist")
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def publish_level(engine: Engine, zone: str, work: str, output: str, tree: str, limits: Limits = Limits()) -> None:
@@ -348,7 +380,8 @@ def build(
     """Build ``zone`` on a fresh work volume, publish it to the output volume and return the lock.
 
     Recipe, name, index and mine gate are refused before any engine call, and a mounted output
-    volume before the server boots.
+    volume before anything is built. The server loads the phar this run builds from ``sources``
+    and nothing else under ``/plugins``.
     """
     recipe = load_recipe(zone, root)
     index = WorldIndex.load() if index is None else index
@@ -366,27 +399,28 @@ def build(
     engine, name, token = Engine(runtime, runner), WORK_PREFIX + zone, secrets.token_urlsafe(24)
     check_unmounted(engine, PREFIX + zone)
     fresh_volume(engine, name)
-    engine(*run_args(zone, recipe.generator, recipe.seed, token, sources, limits))
-    state: dict[str, Any] = {"stopped": False}
+    with built_phar(engine, zone, sources, limits):
+        engine(*run_args(zone, recipe.generator, recipe.seed, token, sources, limits))
+        state: dict[str, Any] = {"stopped": False}
 
-    def after_stop() -> Saved:
-        reported = str(engine.field(name, "Image"))
-        state["stopped"] = True
-        _clean(name, stop(engine, name))
-        image = config_digest(engine, reported)
-        tar = engine("run", "--rm", *limits.tool(), "-v", f"{name}:/data:ro", stack.IMAGE, "tar", "-C", f"/data/worlds/{zone}", "-cf", "-", ".", timeout=BOOT_TIMEOUT)
-        state["tree"], size, docs = read_tree(tar.stdout)
-        return Saved(image, designbridge_commit(runner, sources.designbridge), commit(runner, root), size, *(docs.get(d) for d in DOCS))
+        def after_stop() -> Saved:
+            reported = str(engine.field(name, "Image"))
+            state["stopped"] = True
+            _clean(name, stop(engine, name))
+            image = config_digest(engine, reported)
+            tar = engine("run", "--rm", *limits.tool(), "-v", f"{name}:/data:ro", stack.IMAGE, "tar", "-C", f"/data/worlds/{zone}", "-cf", "-", ".", timeout=BOOT_TIMEOUT)
+            state["tree"], size, docs = read_tree(tar.stdout)
+            return Saved(image, designbridge_commit(runner, sources.designbridge, sources.lib), commit(runner, root), size, *(docs.get(d) for d in DOCS))
 
-    try:
-        _until(lambda: all(map(_clean(name, engine.text("logs", name)).__contains__, READY)), BOOT_TIMEOUT, f"{name} logged no {READY}")
-        with (connect or (lambda port, key: Bridge("127.0.0.1", port, key)))(sources.bridge_port, token) as bridge:
-            lock_path = build_level(
-                bridge, zone, after_stop, root=root, index=index, checks_path=checks_path, mines_config=mines_config, converted=converted,
-            )
-    finally:
-        if not state["stopped"]:
-            stop(engine, name)
+        try:
+            _until(lambda: all(map(_clean(name, engine.text("logs", name)).__contains__, READY)), BOOT_TIMEOUT, f"{name} logged no {READY}")
+            with (connect or (lambda port, key: Bridge("127.0.0.1", port, key)))(sources.bridge_port, token) as bridge:
+                lock_path = build_level(
+                    bridge, zone, after_stop, root=root, index=index, checks_path=checks_path, mines_config=mines_config, converted=converted,
+                )
+        finally:
+            if not state["stopped"]:
+                stop(engine, name)
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     manifest = json.dumps({"content_sha256": lock["content_sha256"], "tree_sha256": state["tree"]}, indent=2, sort_keys=True) + "\n"
     # tee rather than a shell redirect, so no argument is ever parsed by a shell.
