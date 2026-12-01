@@ -35,8 +35,13 @@ ALPHA_PUBLISH_PORT is a publish of anything but 19132:19132/udp.
 ALPHA_MULTIPLE_PUBLISHERS is a file with more than one publishing service. The
 loopback default holds there too.
 
+With --production, for a compose file under deploy/production/, the one
+publishing service is named `instance`, and every alpha publisher rule above
+judges it, since it authenticates its own clients. A publish on any other
+service, MySQL included, is PRODUCTION_PUBLISHER_NOT_INSTANCE.
+
 Usage: docker compose -f FILE config --format json |
-         check_port_policy.py [--alpha] FILE
+         check_port_policy.py [--alpha | --production] FILE
 Exit 0 when clean, 1 when there are findings, 2 when the input is unreadable.
 """
 
@@ -58,6 +63,7 @@ ALPHA_PUBLISHED = "19132"
 ALPHA_TARGET = 19132
 ALPHA_DEV_BOTS_FLAG = "--riftal-dev-bots"
 ALPHA_DEV_ENV = "RIFTAL_DEV_ENV"
+PRODUCTION_PUBLISHER = "instance"
 
 
 class Finding:
@@ -188,9 +194,21 @@ def check_alpha_publisher(findings, path, where, service):
         )
 
 
-def check_compose(path, model, findings, alpha=False):
+def check_compose(path, model, findings, alpha=False, production=False):
     services = model.get("services") or {}
     publishers = [name for name, s in services.items() if s.get("ports")]
+    if production:
+        for name in publishers:
+            if name != PRODUCTION_PUBLISHER:
+                findings.append(
+                    Finding(
+                        "PRODUCTION_PUBLISHER_NOT_INSTANCE",
+                        path,
+                        f"services.{name}",
+                        f"publishes a port. Only {PRODUCTION_PUBLISHER} does; "
+                        "every other service stays on the compose network.",
+                    )
+                )
     if alpha and len(publishers) > 1:
         findings.append(
             Finding(
@@ -219,15 +237,17 @@ def check_compose(path, model, findings, alpha=False):
         for index, port in enumerate(service.get("ports") or []):
             check_publish(findings, path, f"{where}.ports[{index}]", port)
 
-        if alpha and service.get("ports"):
+        judged_as_alpha = alpha or (production and name == PRODUCTION_PUBLISHER)
+        if judged_as_alpha and service.get("ports"):
             check_alpha_publisher(findings, path, where, service)
 
 
 def main(argv):
     args = argv[1:]
     alpha = "--alpha" in args
-    args = [a for a in args if a != "--alpha"]
-    if len(args) != 1:
+    production = "--production" in args
+    args = [a for a in args if a not in ("--alpha", "--production")]
+    if len(args) != 1 or (alpha and production):
         sys.stderr.write(__doc__)
         return 2
     path = args[0]
@@ -241,7 +261,7 @@ def main(argv):
         return 2
 
     findings = []
-    check_compose(path, model, findings, alpha)
+    check_compose(path, model, findings, alpha, production)
     for finding in findings:
         print(f"::error file={finding.path}::{finding}")
     print(f"{len(findings)} finding(s) in {path}")

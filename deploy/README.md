@@ -974,6 +974,43 @@ each daemon as a directory, so it needs no daemon and runs before any container
 step in CI. It checks each refusal above, and that dropping a pair label from
 the script fails it.
 
+## Production compose
+
+`production/compose.yaml` is the launch topology: `mysql` and one release-image
+`instance`, no proxy. Only the instance publishes, `19132/udp` on
+`${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
+as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
+go-live. The NetherNet ports the current client joins through wait on
+riftal-infra#1528, since the port policy accepts `19132/udp` alone.
+
+- `mysql` runs as `mysql@sha256:<digest>`, the same value `MYSQL_IMAGE` takes in
+  `transfer-images.sh load`, never a moving tag.
+- `instance` runs the tag recorded in `instances/alpha/image`, which the lint
+  compares with the compose, and takes its flags and zones only from
+  `instances/alpha/instance.env`, with `--xbox-auth=true`.
+- `riftal-mysql` and `riftal-world` are external: create each once with
+  `docker volume create`, and `docker compose down -v` cannot remove them.
+- Secrets come from an env file kept outside the repository and named with
+  `--env-file`: `MYSQL_ROOT_PASSWORD` and one `RIFTAL_DB_PASSWORD_<NAME>` for
+  each login the instance's roster names, plus `RIFTAL_DB_PASSWORD_ACCOUNTS` and
+  `RIFTAL_DB_PASSWORD_EFFECTS`. An unset one stops `docker compose` with its
+  name. The schema and the logins come from the migration runner, not from this
+  file.
+
+```bash
+docker compose --env-file <secrets file> -f deploy/production/compose.yaml up -d
+```
+
+CI scans the file with `scan.sh compose`, `ports` and `limits`. `ports` applies
+`check_port_policy.py --production`, which refuses a publish on any service but
+`instance` and holds the instance to the alpha publisher rules (xbox-auth on,
+crash upload off, no dev path, `19132/udp` on a loopback default), and
+`check_production_compose.py`, which refuses a service other than the two, a
+`mysql` image that is not a digest, an instance image that is `latest` or differs
+from its definition's, `command:` or flags set on the instance, a data volume
+that is not external, and any dev-only name. `selftest.sh` runs each rule against
+the fixture tree `.github/ci-fixtures/good/production/` with one mutation.
+
 ## Environment
 
 | Variable | Required | Default | Meaning |

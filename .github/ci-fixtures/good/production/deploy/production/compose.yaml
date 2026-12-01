@@ -1,0 +1,41 @@
+# Expected: no finding from check_port_policy.py --production or
+# check_production_compose.py.
+#
+# The shape of deploy/production/compose.yaml: mysql by digest, one instance on
+# the release image taking its flags only from its definition's instance.env,
+# every data volume external, and one publish, 19132/udp on a bind that defaults
+# to 127.0.0.1. Each secret is a ${NAME:?} the scan gives a placeholder.
+#
+# volumes: comes first and services: last, so selftest.sh can append a service
+# block to the end of a copy of this file.
+volumes:
+  riftal-mysql:
+    external: true
+  riftal-world:
+    external: true
+  riftal-capture: {}
+
+services:
+  mysql:
+    image: mysql@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}
+    volumes:
+      - riftal-mysql:/var/lib/mysql
+    mem_limit: 2G
+    cpus: 2
+
+  instance:
+    image: riftal/pocketmine-mp:2026.11.12-a
+    env_file:
+      - ../../instances/pit/instance.env
+    environment:
+      RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it}
+    ports:
+      - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp"
+    volumes:
+      - riftal-world:/data
+      - riftal-capture:/capture:ro
+    restart: on-failure
+    mem_limit: 4G
+    cpus: 4
