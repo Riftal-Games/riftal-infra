@@ -102,9 +102,10 @@ read and written by `designer/level.py`.
   one block high at y -64 and as wide as `plots_grid` and `plots_edge`, chunks -31 to 31. The
   natural terrain above is the generator's, never committed and never hashed, so the lock
   names a square a build can reproduce. The recipe adds no structure and no chest, and
-  `scan_items` must find nothing. Its zone check is `plot_grid_valid` (`grid`, `edge`): the plots plugin reads each region by its tag in the level, so the check
-  fails unless `plots_grid` (`plot_grid`) and `plots_edge` (`world_edge`) are the only regions
-  of their tag in the level, each whole chunks, square and an odd number of chunks a side,
+  `scan_items` must find nothing. Its zone check is `plot_grid_valid` (`grid`, `edge`):
+  the plots plugin reads each region by its tag in the level, so the check fails unless
+  `plots_grid` (`plot_grid`) and `plots_edge` (`world_edge`) are the only regions of
+  their tag in the level, each whole chunks, square and an odd number of chunks a side,
   the grid inside the edge on x and z with the edge's middle chunk. Y is ignored.
 
 ## Lock, `<zone>.lock.json`
