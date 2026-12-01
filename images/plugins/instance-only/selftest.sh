@@ -40,7 +40,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=166
+EXPECTED_ASSERTIONS=174
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -926,6 +926,52 @@ check "a cells rank-layers that maps N to layer 11 places it off layer 12" \
 check "a pit index with no layer 12 cells places rank N on layer 11" \
   'jq "del(.cells[] | select(.layer == 12))" "$PIT_INDEX" > "$mutated" &&
     [ "$(placed_layer "$CELLS_CONFIG" "$mutated" N)" = 11 ]'
+
+printf '\n== a full layer 12 overflows rank N to layer 11, then 10, and a full pit kicks (riftal-infra#1525)\n'
+# CellPicker::pick walks the rank layer and every layer above it, then the
+# layers below, taking the first free cell by id in each. This models that walk
+# for joins that hold no remembered cell and are never released: the layer of
+# the cell join number $3 takes, or "none" when that join is kicked, for joins
+# at rank layer $2 over the pit index $1.
+join_layer() {
+  jq -r --argjson layer "$2" --argjson joins "$3" '
+    (.cells | sort_by(.id)) as $cells
+    | ($cells | map({(.id): .layer}) | add) as $layer_of
+    | ($cells | group_by(.layer) | map({key: (.[0].layer | tostring), value: map(.id)}) | from_entries) as $by
+    | ([$cells[].layer] | max) as $deepest
+    | ([range($layer; 0; -1)] + [range($layer + 1; $deepest + 1)]) as $walk
+    | reduce range($joins) as $i ({held: {}, last: null};
+        . as $s
+        | (first($walk[] | first(($by[tostring] // [])[] | select($s.held[.] | not))) // null) as $id
+        | if $id == null then .last = null else .held[$id] = true | .last = $layer_of[$id] end)
+    | .last // "none"' "$1" | tr -d '\r'
+}
+layer_cells() { jq "[.cells[] | select(.layer == $2)] | length" "$1" | tr -d '\r'; }
+n_layer="$(placed_layer "$CELLS_CONFIG" "$PIT_INDEX" N)"
+cells_12="$(layer_cells "$PIT_INDEX" 12)"
+cells_11="$(layer_cells "$PIT_INDEX" 11)"
+cells_1="$(layer_cells "$PIT_INDEX" 1)"
+cells_all="$(jq '.cells | length' "$PIT_INDEX" | tr -d '\r')"
+check "the last cell on layer 12 goes to a rank N join" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" "$cells_12")" = 12 ]'
+check "with layer 12 full, the next rank N join takes layer 11" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_12 + 1)))" = 11 ]'
+check "with layer 11 also full, the next rank N join takes layer 10" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_12 + cells_11)))" = 11 ] &&
+    [ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_12 + cells_11 + 1)))" = 10 ]'
+check "the last free cell in the pit goes to a rank N join, on layer 1" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" "$cells_all")" = 1 ]'
+check "with layers 1 to 12 all full, the next rank N join gets no cell and is kicked" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_all + 1)))" = none ]'
+check "with layer 1 full, the next rank A join overflows to layer 2" \
+  '[ "$(join_layer "$PIT_INDEX" 1 "$cells_1")" = 1 ] &&
+    [ "$(join_layer "$PIT_INDEX" 1 $((cells_1 + 1)))" = 2 ]'
+check "a pit index with no layer 11 cells sends the overflow past it to layer 10" \
+  'jq "del(.cells[] | select(.layer == 11))" "$PIT_INDEX" > "$mutated" &&
+    [ "$(join_layer "$mutated" "$n_layer" $((cells_12 + 1)))" = 10 ]'
+check "a pit index with one more cell gives the join after a full pit a cell" \
+  'jq ".cells += [.cells[0] | .id = \"L01-R9-999\"]" "$PIT_INDEX" > "$mutated" &&
+    [ "$(join_layer "$mutated" "$n_layer" $((cells_all + 1)))" = 1 ]'
 
 printf '\n== cells and custody name the level instance boots (riftal-infra#1508)\n'
 # Nothing here configures custody, which runs on the config it ships. cells and

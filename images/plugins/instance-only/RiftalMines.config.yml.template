@@ -56,9 +56,10 @@ reset_sweep_min_seconds: 3
 
 inventory_full_cooldown_seconds: 3
 
-# One layer mine per entry, pit_l01 to pit_l03, over the position set the
-# delivered pit_index.json names for that layer. The plugin disables itself
-# where that file or a set is missing from its data folder.
+# The pit mines: one entry under rings for each of layers 1 to 3, and the
+# contested mine. Each is mined over the position set the delivered
+# pit_index.json names for it. The plugin disables itself where that file or a
+# set is missing from its data folder.
 pit:
   name: "pit"
   world: "pit"
