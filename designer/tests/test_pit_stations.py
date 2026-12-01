@@ -5,11 +5,17 @@ from __future__ import annotations
 import json
 from itertools import product
 
+import numpy as np
+
 from designer import checks as checks_mod
+from designer.blocks import AIR
 from designer.config import PROJECT_ROOT
 from designer.level import load_recipe
+from designer.pit_census import SOURCE_DIR, STRUCTURE, read_json
+from designer.pit_handoff import expected_blocks, source_cells
 from designer.pit_index import OUT_DIR, decode_set, set_name
 from designer.region import Bounds
+from designer.structure import StructureSpec
 from designer.world_index import WorldIndex
 
 Pos = tuple[int, int, int]
@@ -113,3 +119,29 @@ def test_the_level_recipe_builds_every_station_spec_and_the_read_back_expects_ea
     additions = next(c.args["additions"] for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert sorted(a for a in additions if "pit_station_" in a) == wanted
 
+
+
+def the_source_around(blocks: dict[Pos, str]) -> tuple[Bounds, np.ndarray, dict[str, int]]:
+    """The pinned source as the build cuts it, over the station's box grown by one cell on every side."""
+    spec = StructureSpec.from_dict(read_json(PROJECT_ROOT / "specs" / "pit_structure.json"))
+    axes = list(zip(*blocks, strict=True))
+    box = Bounds(tuple(min(a) - 1 for a in axes), tuple(max(a) + 1 for a in axes))
+    ids = {AIR: 0}
+    return box, expected_blocks(source_cells(SOURCE_DIR / STRUCTURE, spec), box, ids), ids
+
+
+def test_the_pinned_source_holds_air_at_every_station_cell_and_every_gap_cell_and_a_solid_block_under_each_station_block() -> None:
+    blocks = committed()
+    table = the_table(blocks)
+    gaps = [(table[0] + dx, table[1] + dy, table[2] + dz) for dy in (0, 1) for dx, dz in ((0, -1), (1, -1), (1, 0), (1, 1))]
+    box, source, ids = the_source_around(blocks)
+    names = {i: n for n, i in ids.items()}
+
+    def at(pos: Pos) -> str:
+        return names[int(source[box.local(pos)])]
+
+    assert sorted(set(gaps) & set(blocks)) == []
+    assert {pos: at(pos) for pos in (*blocks, *gaps) if at(pos) != AIR} == {}
+    floor = {(x, y - 1, z): at((x, y - 1, z)) for x, y, z in blocks if y == min(y for _, y, _ in blocks)}
+    assert {pos: name for pos, name in floor.items() if name == AIR} == {}
+    assert len(floor) == len({(x, z) for x, _, z in blocks})
