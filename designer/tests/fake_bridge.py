@@ -372,9 +372,9 @@ class FakeBridge:
         entity = self.entities.get(args["entity_id"])
         if entity is None:
             raise FakeOpError("ENTITY_NOT_FOUND", f"no entity {args['entity_id']!r}")
+        if "world" in args and args["world"] != entity["world"]:
+            raise FakeOpError("BAD_ARGS", f"entity {args['entity_id']!r} is in {entity['world']!r}, not {args['world']!r}")
         entity["pos"] = list(args["pos"])
-        if "world" in args:
-            entity["world"] = args["world"]
         if "yaw" in args:
             entity["yaw"] = args["yaw"]
         return {}

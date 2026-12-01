@@ -383,14 +383,22 @@ def spawn_npc(name: str, at: str, kind: str = "human", yaw: float | None = None,
     return {"world": world, "pos": list(pos), **result}
 
 @mutating
-def move_entity(id: str, at: str) -> dict[str, Any]:
-    """Move entity or NPC ``id`` to ``at`` (a name, ``x,z`` or ``x,y,z``).
+def move_entity(id: str, at: str, world: str | None = None) -> dict[str, Any]:
+    """Move entity or NPC ``id`` to ``at`` (a name, ``x,z`` or ``x,y,z``) inside the world it is in.
 
-    RETURNS: id, world, pos.
+    ``world`` is the entity's current world; any other is refused with BAD_ARGS. Bare coordinates
+    with no ``world`` leave the choice to the bridge, and a column with no ``y`` is then measured
+    in the default world.
+
+    RETURNS: id, pos, and world when one was given or ``at`` names a location.
     """
-    world, pos = _full_pos(at, None)
-    bridge().call("move_entity", entity_id=id, world=world, pos=list(pos))
-    return {"id": id, "world": world, "pos": list(pos)}
+    resolved, pos = _full_pos(at, world)
+    named = world is not None or "," not in at
+    args: dict[str, Any] = {"entity_id": id, "pos": list(pos)}
+    if named:
+        args["world"] = resolved
+    bridge().call("move_entity", **args)
+    return {"id": id, "pos": list(pos), **({"world": resolved} if named else {})}
 
 @mutating
 def remove_entity(id: str) -> dict[str, Any]:
