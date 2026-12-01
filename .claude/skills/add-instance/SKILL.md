@@ -88,4 +88,4 @@ The new container can simply be stopped and removed. It holds no state that matt
 
 After cut-over, rollback means moving the world back the same way. The window for a cheap rollback closes when players start writing to the new copy, so verify before you cut over, not after.
 
-To restore a backup set onto the new instance's volume, stop the instance first. A restore under a running instance is overwritten by its next save, so `restore.sh` refuses any volume whose `server.lock` is held (ADR 015 item 7).
+A restore takes everything from one backup set, the shared database and every instance's volume, so stop every instance first, the new one included. `restore.sh` refuses any volume whose `server.lock` is held (ADR 015 item 7).
