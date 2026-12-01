@@ -155,7 +155,14 @@ checks:
     world: pit
     spec: specs/pit_structure.json
     deviations: specs/pit_handoff_deviations.json
-    additions: [specs/pit_forecourt.json]
+    additions:
+      - specs/pit_forecourt.json
+      - specs/pit_station_table.json
+      - specs/pit_station_shelves_back.json
+      - specs/pit_station_shelves_north.json
+      - specs/pit_station_shelves_south.json
+      - specs/pit_station_furnace.json
+      - specs/pit_station_anvil.json
   - check: path_exists
     id: pit_gate_outside_to_portal_plots
     zone: pit

@@ -80,6 +80,9 @@ def test_the_pit_sell_and_rankup_points_are_the_pit_index_points(index: WorldInd
         "portal_lumber_out": ("pit", points["portal_lumber_out"], []),
         "portal_quarry_out": ("pit", points["portal_quarry_out"], []),
         "portal_farm_out": ("pit", points["portal_farm_out"], []),
+        "station_enchanting": ("pit", points["station_enchanting"], ["station"]),
+        "station_furnace": ("pit", points["station_furnace"], ["station"]),
+        "station_anvil": ("pit", points["station_anvil"], ["station"]),
     }
     assert [index.resolve(n).yaw for n in ("portal_lumber_out", "portal_quarry_out", "portal_farm_out")] == [180, 180, 180]
 
@@ -141,7 +144,7 @@ def test_save_is_byte_stable_and_name_ordered(index: WorldIndex, tmp_path: Path)
     assert first == other.save(tmp_path / "b.json", updated=STAMP).read_bytes()
     assert first == WorldIndex.load(tmp_path / "a.json").save(tmp_path / "c.json", updated=STAMP).read_bytes()
     assert b"\r" not in first and first.endswith(b"}\n")
-    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_npc_a", "sell_rim", "spawn"]
+    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
 
     index.save(tmp_path / "now.json")
     assert datetime.fromisoformat(index.updated).tzinfo is not None

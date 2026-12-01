@@ -319,6 +319,11 @@ world `pit`, `sell_rim` and `rankup_rim` on the south rim and `sell_gate` and
 they read `sell_npc_a` and `rankup_npc_a`. Each sits at the position
 `designer/specs/pit_index.json` gives, on a block of the structure.
 
+The gate hall's work station is three more `pit` locations tagged `station`:
+`station_enchanting`, `station_furnace` and `station_anvil`, each the position
+of the block itself, as `pit_index.json` `points` carry them. The table has its 15
+bookshelves at vanilla spacing, and no station block lies in a mine's set box.
+
 ## `RiftalEffects` and the `effects` login
 
 `RiftalEffects.phar` (spec 030) loads on `instance` and on `instance-b` once

@@ -232,6 +232,48 @@
       ],
       "world": "design",
       "yaw": 0
+    },
+    {
+      "name": "station_anvil",
+      "pitch": 0,
+      "pos": [
+        18,
+        68,
+        95
+      ],
+      "tags": [
+        "station"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "station_enchanting",
+      "pitch": 0,
+      "pos": [
+        18,
+        68,
+        100
+      ],
+      "tags": [
+        "station"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "station_furnace",
+      "pitch": 0,
+      "pos": [
+        20,
+        68,
+        95
+      ],
+      "tags": [
+        "station"
+      ],
+      "world": "pit",
+      "yaw": 0
     }
   ],
   "regions": [
