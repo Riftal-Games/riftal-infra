@@ -12,7 +12,7 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "6ab0f3caf401815fc1436ced89a73d22eda727fc0a8499899117344e9ebfb8c4",
+  "content_sha256": "8a982fe6b341a1479c46894c941ffba70d0b7633b3d6ab426b8aa32ee904c510",
   "core_image": "sha256:679fc6aadb7cd30710a192af0d6bf4d9e71f9b1443fd89e2d0b0b5b0106dc1be",
   "counts": {
     "pit_matches_handoff": {
@@ -75,14 +75,12 @@
         "ladders_ok": 94
       },
       "08_standable": {
-        "accepted_deviations": 1,
         "points": 248,
-        "points_ok": 247
+        "points_ok": 248
       },
       "09_walkable": {
-        "accepted_deviations": 1,
         "legs": 35,
-        "legs_ok": 34
+        "legs_ok": 35
       },
       "10_samples": {
         "samples": 5,
@@ -107,18 +105,19 @@
       }
     }
   },
-  "designbridge_commit": "54776eafb05ea6a174ceade12f52140f7a68deb8",
+  "designbridge_commit": "f35e439b8ac61ed2271f255afdad178fb9d9e231",
   "generator": "void",
   "inputs": {
-    "levels/pit.json": "34d802d6e8a74383ee02a0a6974025f0ddaddc2699bdf7251178c91b8a46f8c3",
-    "pit/pit.sha256": "57d322e58a36198d3b9903e01e9d4f4a64e0d776042fe9a4e01ac41a6d9b2384",
+    "levels/pit.json": "edab1393ab901a68db25f2a468526c13e7af931649bf5d6571f1b3ada5a6d6f7",
+    "pit/pit.sha256": "4c203901bb28fd619b1c5b8f5aa385836be0ac5a823b3ea9613f08e61e3056b2",
     "sources/rift_prison/pins.json": "655a5dd5bf462173bfee2259e001480d0b3c25fef7ba0368be51faa6ffe11569",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
+    "specs/pit_forecourt.json": "4170b8494db19d449e34d083f590d7fbd4377a918a5422d0a3af40dc32b8f18f",
     "specs/pit_stone.json": "4837da57428e5dafc435f8a358d14726e84b9fe94584afaba0c02f1ae8df205f",
     "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28"
   },
   "seed": 0,
-  "size_bytes": 13437313,
+  "size_bytes": 10154573,
   "structure": {
     "cells": 4255,
     "cells_sha256": "456e7d1079074dd8c7f9bf6628e73bc9d5f42b295cbdd5745084fcc980506739",
@@ -141,6 +140,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "563d02c5030d1d8e3634cbff2f1de7a7f9205010",
+  "toolkit_commit": "4f0282793e98bc434d0a701e18c81847a6e33bfc",
   "zone": "pit"
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from designer.builders.arch import ArchSpec, build_arch
 from designer.builders.base import Palette
 from designer.builders.hall import HallSpec, build_hall
 from designer.builders.mine import build_mine
@@ -50,6 +51,7 @@ def _build_perimeter(spec: dict[str, Any], palette: Palette, fetch: HeightmapFet
 # it needs real terrain, so one registry and one call site serve every
 # builder. Each builder issue adds its own entry.
 BUILDERS: dict[str, Callable[[dict[str, Any], Palette, HeightmapFetch], EditList]] = {
+    "arch": lambda spec, palette, fetch: build_arch(ArchSpec.from_dict(spec), palette),
     "mine": lambda spec, palette, fetch: build_mine(MineSpec.from_dict(spec), palette),
     "road": _build_road,
     "stairs": lambda spec, palette, fetch: build_stairs(StairsSpec.from_dict(spec), palette),

@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from designer.blocks import parse_name
+from designer.blocks import AIR, parse_name
 from designer.edits import EditList, Fill, Replace
 from designer.pit_index import PitIndexError, decode_set, set_name
 from designer.region import Bounds, Region
@@ -24,11 +24,23 @@ class FillError(ValueError):
 
 
 def box_edits(spec: dict[str, Any]) -> EditList:
-    """One ``Fill`` of ``spec["block"]`` over ``spec["bounds"]``."""
+    """One ``Fill`` of ``spec["block"]`` over ``spec["bounds"]``, or a ``Replace`` of ``spec["replace"]`` when it names one."""
     try:
-        return EditList(str(spec["world"]), [Fill(Bounds.from_json(spec["bounds"]), str(spec["block"]))])
+        box, block = Bounds.from_json(spec["bounds"]), str(spec["block"])
+        op = Fill(box, block) if "replace" not in spec else Replace(box, (str(spec["replace"]),), block)
+        return EditList(str(spec["world"]), [op])
     except (KeyError, TypeError, ValueError) as exc:
         raise FillError(f"a fill_box spec needs world, bounds and block: {exc!r}") from exc
+
+
+def additions(specs: list[dict[str, Any]]) -> tuple[tuple[Bounds, str], ...]:
+    """The box and block of each ``fill_box`` spec that writes over air alone, which a read-back of a source expects."""
+    out = []
+    for spec in specs:
+        if spec.get("replace") != AIR:
+            raise FillError(f"a fill_box spec the read-back expects replaces {AIR}, not {spec.get('replace')!r}")
+        out.append((Bounds.from_json(spec["bounds"]), str(spec["block"])))
+    return tuple(out)
 
 
 def manifest(directory: Path, name: str) -> dict[str, str]:

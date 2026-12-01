@@ -155,6 +155,32 @@ checks:
     world: pit
     spec: specs/pit_structure.json
     deviations: specs/pit_handoff_deviations.json
+    additions: [specs/pit_forecourt.json]
+  - check: path_exists
+    id: pit_gate_outside_to_portal_plots
+    zone: pit
+    world: pit
+    from: "0,65,162"
+    to: "0,65,176"
+    margin: 4
+  - check: offdisk_clear
+    zone: plots
+    world: plots
+  - check: warp_safe
+    zone: plots
+    at: prison_gate
+  - check: path_exists
+    id: prison_gate_to_plots_exit
+    zone: plots
+    world: plots
+    from: prison_gate
+    to: "64,64,1"
+  - check: plot_gate_valid
+    zone: plots
+    world: plots
+    location: prison_gate
+    max_plot_side_chunks: 5
+    border_chunks: 2
   - check: no_holes
     region: plots_0_0
     floor_y: 65

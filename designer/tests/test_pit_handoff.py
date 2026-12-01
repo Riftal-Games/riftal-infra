@@ -6,17 +6,19 @@ import gzip
 import hashlib
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from designer import checks as checks_mod
-from designer import pit_census, pit_handoff
+from designer import fills, pit_census, pit_handoff
 from designer.bridge import Bridge
 from designer.checks import CheckSpec, RunContext, check_world, load_checks, plan_fetches, run_one
 from designer.level import LevelError, Saved, build_level, load_recipe, prepare_structures
 from designer.pit_handoff import SAMPLES as REAL_SAMPLES
 from designer.pit_handoff import pit_matches_handoff
+from designer.region import Bounds
 from designer.world_index import Location, WorldEntry, WorldIndex
 from tests.fake_bridge import FakeBridge, FakeWorld
 from tests.pit_fixture import BOX, CELLS, CENSUS, LADDERS, MUD, MUD_AT, ORIGIN, ROUTES, SAMPLES, Pit, bed_colours, build, layout, structure_file, world
@@ -217,6 +219,32 @@ def test_every_committed_deviation_names_a_check_and_a_reason() -> None:
     data = json.loads((checks_mod.PROJECT_ROOT / "specs" / "pit_handoff_deviations.json").read_text())
     assert set(data) <= {"07_ladders", "08_standable", "09_walkable"}
     assert all(reason.strip() for texts in data.values() for reason in texts.values())
+
+
+def test_a_box_the_recipe_fills_over_air_is_what_the_read_back_expects(pit: Pit) -> None:
+    pit.region.set(3, 200, 3, STONE)
+    assert "01_read_back" in _failed(pit)
+    ref = replace(pit.ref, additions=((Bounds((3, 200, 3), (3, 200, 3)), STONE),))
+    assert pit_matches_handoff(pit.region, ref, pit.docs).ok
+
+
+def test_an_addition_never_stands_in_for_a_source_block(pit: Pit) -> None:
+    chest = world(tuple(CELL_A["chest"]))
+    pit.region.set(*chest, STONE)
+    ref = replace(pit.ref, additions=((Bounds(chest, chest), STONE),))
+    found = pit_matches_handoff(pit.region, ref, pit.docs)
+    assert not found.ok and f"{chest} holds minecraft:stone, the source has" in found.detail
+
+
+def test_a_fill_box_spec_that_replaces_air_is_the_only_kind_a_read_back_accepts() -> None:
+    spec = {"world": "pit", "bounds": {"min": [0, 64, 0], "max": [1, 64, 1]}, "block": STONE}
+    assert fills.additions([{**spec, "replace": AIR}]) == ((Bounds((0, 64, 0), (1, 64, 1)), STONE),)
+    for bad in (spec, {**spec, "replace": STONE}):
+        with pytest.raises(fills.FillError, match="replaces minecraft:air"):
+            fills.additions([bad])
+    [op] = fills.box_edits({**spec, "replace": AIR}).ops
+    assert (type(op).__name__, op.from_block) == ("Replace", (AIR,))
+    assert type(fills.box_edits(spec).ops[0]).__name__ == "Fill"
 
 
 def test_a_check_naming_no_structure_spec_fails_rather_than_passes(pit: Pit, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

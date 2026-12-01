@@ -15,6 +15,7 @@ from designer.level import LevelError, Saved, build_level, load_recipe
 from designer.region import Bounds, fetch_region
 from designer.verify import plot_grid_valid
 from designer.world_index import NamedRegion, WorldIndex
+from tests import fake_bridge
 from tests.fake_bridge import FakeBridge, FakeWorld
 
 BEDROCK = "minecraft:bedrock"
@@ -118,11 +119,13 @@ def test_the_zone_check_fails_on_a_misaligned_grid_in_the_index() -> None:
     assert _run(index) == (False, "grid x -495..512 is not chunk-aligned")
 
 
-def test_the_recipe_is_the_index_s_plots_entry_over_the_grid_with_a_bedrock_floor() -> None:
+def test_the_recipe_is_the_index_s_plots_entry_over_the_grid_with_a_bedrock_floor_and_the_gate() -> None:
     recipe, index = load_recipe("plots"), WorldIndex.load()
     entry = index.world("plots")
     assert (recipe.generator, recipe.seed) == (entry.generator, entry.seed) == ("normal", 20260907)
-    assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [("fill_box", "specs/plots_bedrock.json", None)]
+    assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [
+        ("fill_box", "specs/plots_bedrock.json", None), ("arch", "specs/plots_gate.json", "mine_stone")
+    ]
     grid = index.resolve("plots_grid").bounds
     assert (recipe.bounds.min[0], recipe.bounds.min[2], recipe.bounds.max[0], recipe.bounds.max[2]) == (
         grid.min[0], grid.min[2], grid.max[0], grid.max[2]
@@ -135,23 +138,29 @@ def test_the_committed_lock_names_the_recipe_and_its_inputs() -> None:
     lock = json.loads((PROJECT_ROOT / "levels/plots.lock.json").read_text(encoding="utf-8"))
     recipe = load_recipe("plots")
     assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == ("plots", "normal", 20260907, recipe.bounds.to_json())
-    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json"}
+    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json", "specs/plots_gate.json", "palette:mine_stone"}
     assert len(lock["content_sha256"]) == 64
 
 
-SMALL = {"min": [-32, -64, -32], "max": [47, -64, 47]}
+SMALL = {"min": [-80, -64, -80], "max": [95, -64, 95]}
 
 
 def _small_root(root: Path) -> Path:
-    """The committed recipe and fill spec with the square cut to five chunks a side, since 63 would build slowly on the fake."""
+    """The committed recipe and specs with the square cut to eleven chunks a side, since 63 would build slowly on the fake."""
     for folder in ("levels", "specs"):
         (root / folder).mkdir()
-    for name in ("levels/plots.json", "specs/plots_bedrock.json"):
+    for name in ("levels/plots.json", "specs/plots_bedrock.json", "specs/plots_gate.json"):
         data = json.loads((PROJECT_ROOT / name).read_text(encoding="utf-8"))
-        data["bounds"] = SMALL
+        if "bounds" in data:
+            data["bounds"] = SMALL
         (root / name).write_text(json.dumps(data), encoding="utf-8")
     (root / "mines.yml").write_text("worlds: {}", encoding="utf-8")
     return root
+
+
+@pytest.fixture(autouse=True)
+def _gate_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fake_bridge, "ALLOWED_BLOCKS", fake_bridge.ALLOWED_BLOCKS | {"minecraft:cobblestone", "minecraft:stone_bricks", "minecraft:polished_andesite"})
 
 
 def _build(bridge: Bridge, root: Path, index: WorldIndex) -> Path:
@@ -161,28 +170,28 @@ def _build(bridge: Bridge, root: Path, index: WorldIndex) -> Path:
     )
 
 
-def _small_index(grid_min: tuple[int, int, int] = (-32, -64, -32)) -> WorldIndex:
+def _small_index(grid_min: tuple[int, int, int] = (-80, -64, -80)) -> WorldIndex:
     index = WorldIndex.load()
-    index.resolve("plots_edge").min, index.resolve("plots_edge").max = (-32, -64, -32), (47, 319, 47)
-    index.resolve("plots_grid").min, index.resolve("plots_grid").max = grid_min, (47, 319, 47)
+    index.resolve("plots_edge").min, index.resolve("plots_edge").max = (-80, -64, -80), (95, 319, 95)
+    index.resolve("plots_grid").min, index.resolve("plots_grid").max = grid_min, (95, 319, 95)
     return index
 
 
 def test_a_build_of_the_recipe_floors_the_whole_square_and_locks_it(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
     root = _small_root(tmp_path)
-    fake.worlds["plots"] = FakeWorld()
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
     data = json.loads(_build(bridge, root, _small_index()).read_text(encoding="utf-8"))
     bounds = load_recipe("plots", root).bounds
     assert data["zone"] == "plots" and data["bounds"] == bounds.to_json()
     floor = fetch_region(bridge, "plots", bounds)
     assert {floor.palette[i] for i in np.unique(floor.blocks)} == {BEDROCK}
-    assert floor.blocks.shape == (1, 80, 80)
+    assert floor.blocks.shape == (1, 176, 176)
     assert "scan_items" in [r["op"] for r in fake.requests]
 
 
 def test_a_build_refuses_a_grid_the_plugin_could_not_read_and_writes_no_lock(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
     root = _small_root(tmp_path)
-    fake.worlds["plots"] = FakeWorld()
-    with pytest.raises(LevelError, match="grid x -31..47 is not chunk-aligned"):
-        _build(bridge, root, _small_index((-31, -64, -32)))
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    with pytest.raises(LevelError, match="grid x -79..95 is not chunk-aligned"):
+        _build(bridge, root, _small_index((-79, -64, -80)))
     assert not (root / "levels" / "plots.lock.json").exists()

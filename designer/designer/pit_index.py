@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from designer.builders.arch import ArchSpec
 from designer.mcstructure import open_structure, read_structure
 from designer.pit_census import SOURCE_DIR, STRUCTURE, read_json
 from designer.structure import StructureSpec
@@ -249,7 +250,7 @@ def transit_regions(routes: dict[str, Any], layout: dict[str, Any], origin: Vec)
 
 
 def index_document(
-    source: Path, layout: dict[str, Any], world_index: dict[str, Any], origin: Vec, files: dict[str, bytes]
+    source: Path, layout: dict[str, Any], world_index: dict[str, Any], origin: Vec, files: dict[str, bytes], gate: ArchSpec
 ) -> dict[str, Any]:
     routes, handoff = (read_json(source / n) for n in ("routes.json", "cells.json"))
     cells = [{**{k: c[k] for k in ("id", "layer", "row", "number", "faces")}, **{k: _w(c[k], origin) for k in POSITIONS}} for c in handoff["cells"]]
@@ -272,6 +273,7 @@ def index_document(
         doorways[f"{yard}_exit"] = {
             "world": yard, "min": [spawn[0] - margin, spawn[1], spawn[2] - margin], "max": [spawn[0] + margin, spawn[1] + 2, spawn[2] + margin],
         }
+    doorways["plots_exit"] = {"world": gate.world, **gate.exit_box().to_json()}
     transit = transit_regions(routes, layout, origin)
     counts = {"layers": 14, "decks": len(routes["decks"]), "cells": len(cells), "ladders": len(ladders), "stairs": len(stairs), "bridges": len(bridges), "transit": len(transit)}
     return {
@@ -304,7 +306,8 @@ def build_files(source: Path = SOURCE_DIR, root: Path = ROOT) -> dict[str, bytes
     spec = StructureSpec.from_dict(read_json(root / "specs" / "pit_structure.json"))
     routes = read_json(source / "routes.json")
     files = split_mines(placeholder_positions(source / STRUCTURE, spec), routes, spec.origin)
-    document = index_document(source, read_json(root / "specs" / "pit_index.json"), read_json(root / "world_index.json"), spec.origin, files)
+    gate = ArchSpec.from_dict(read_json(root / "specs" / "plots_gate.json"))
+    document = index_document(source, read_json(root / "specs" / "pit_index.json"), read_json(root / "world_index.json"), spec.origin, files, gate)
     files[INDEX] = (json.dumps(document, separators=(",", ":")) + "\n").encode("utf-8")
     files[MANIFEST] = "".join(f"{hashlib.sha256(files[n]).hexdigest()}  {n}\n" for n in sorted(files)).encode("utf-8")
     return files

@@ -72,6 +72,7 @@ services:
       - riftal_smoke_level_quarry:/etc/riftal/levels/quarry:ro
       - riftal_smoke_level_farm:/etc/riftal/levels/farm:ro
       - riftal_smoke_level_pit:/etc/riftal/levels/pit:ro
+      - riftal_smoke_level_plots:/etc/riftal/levels/plots:ro
     # RiftalMines resets the worlds this instance hosts and no others,
     # RiftalRanks (riftal-infra#558) and RiftalGangs (riftal-infra#697) are
     # wanted on this instance alone, and RiftalCells serves the pit it hosts,
@@ -126,7 +127,7 @@ services:
       # The zones seed-levels.sh puts on /data/worlds before PocketMine starts,
       # each from /etc/riftal/levels/<zone>. instance-b sets none and mounts no
       # level.
-      RIFTAL_LEVEL_ZONES: lumber mine_a mine_b mine_c quarry farm pit
+      RIFTAL_LEVEL_ZONES: lumber mine_a mine_b mine_c quarry farm pit plots
       # on sends every joining client the resource packs and refuses one that
       # declines them (start-instance.sh). A bot that completes the pack
       # sequence without downloading is let through (resource_packs.yml), so the
@@ -412,4 +413,7 @@ volumes:
     external: true
   riftal_smoke_level_pit:
     name: riftal_smoke_level_pit
+    external: true
+  riftal_smoke_level_plots:
+    name: riftal_smoke_level_plots
     external: true
