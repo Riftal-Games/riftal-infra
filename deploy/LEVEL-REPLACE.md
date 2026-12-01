@@ -371,8 +371,8 @@ once, and so is every swap on it.** Nothing in the loop does it or reads its vol
 - The database is never `riftal_dev` and `RIFTAL_DEV_ENV` is never set (`ROLLOUT.md`).
   Each command takes that environment's network, volume names and credentials.
 - The source is the image layer `/etc/riftal/levels/<zone>` of the tag being deployed,
-  built by `build-level` against the same core image. No image on `main` carries levels
-  (riftal-infra#338), so this part was not rehearsed. Before step 3, read
+  built by `build-level` against the same core image. The release image carries it
+  (riftal-infra#338); this part was not rehearsed. Before step 3, read
   `content_sha256` from the manifest in that layer, run from the new tag; a tag whose
   layer disagrees with the lock's is not deployed.
 - Rolling an image tag back never rolls a level back (ADR 009 item 7); Rollback does.

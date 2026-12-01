@@ -8,13 +8,14 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import secrets
 import subprocess
 import tarfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from designer.bridge import Bridge
 from designer.config import PROJECT_ROOT
 from designer.level import (
     LevelError, Saved, build_level, check_index, check_mine_gate, check_reset_states, load_recipe, mines_config_path,
+    prepare_structures,
 )
 from designer.world_index import WorldIndex
 
@@ -105,6 +107,7 @@ class Sources:
     designbridge: Path
     plugins: Path
     bridge_port: int = DEFAULT_BRIDGE_PORT
+    structures: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +194,7 @@ def run_args(zone: str, generator: str, seed: int, token: str, sources: Sources,
         "run", "-d", "-i", *limits.server(), "--name", name, "-p", f"127.0.0.1:{sources.bridge_port}:19140/tcp",
         "-v", f"{name}:/data", "-v", f"{sources.plugins.as_posix()}:/plugins",
         "-v", f"{sources.designbridge.as_posix()}:/plugins/DesignBridge:ro",
+        *([] if sources.structures is None else ["-v", f"{sources.structures.as_posix()}:/structures:ro"]),
         "-e", f"DESIGNBRIDGE_TOKEN={token}", "-e", f"POCKETMINE_ARGS={flags}", stack.IMAGE,
     ]
 
@@ -258,6 +262,16 @@ def commit(runner: Runner, path: Path) -> str:
     return head.stdout.decode().strip() + ("-dirty" if status.stdout.strip() else "")
 
 
+def designbridge_commit(runner: Runner, path: Path) -> str:
+    """The commit ``DESIGNER_DESIGNBRIDGE_COMMIT`` names for a source tree with no git history, else ``commit``."""
+    named = os.environ.get("DESIGNER_DESIGNBRIDGE_COMMIT")
+    if named is None:
+        return commit(runner, path)
+    if not re.fullmatch(r"[0-9a-f]{40}", named):
+        raise LevelError(f"DESIGNER_DESIGNBRIDGE_COMMIT is {named!r}, not a full 40-character sha")
+    return named
+
+
 def publish_level(engine: Engine, zone: str, work: str, output: str, tree: str, limits: Limits = Limits()) -> None:
     """Copy the level folder from ``work`` to the root of a fresh ``output`` and fail unless its tree hash is ``tree``.
 
@@ -288,6 +302,13 @@ def build(
     specs = checks_mod.load_checks(checks_path)
     check_mine_gate(recipe, specs, mines_config_path() if mines_config is None else mines_config, root)
     check_reset_states(recipe, root)
+    converted = None
+    if any(step.build == "structure" for step in recipe.steps):
+        if sources.structures is None:
+            raise LevelError(f"{zone!r} has a structure step; pass the directory to convert into as Sources.structures")
+        converted = prepare_structures(recipe, root, sources.structures)
+    else:
+        sources = replace(sources, structures=None)
     engine, name, token = Engine(runtime, runner), WORK_PREFIX + zone, secrets.token_urlsafe(24)
     check_unmounted(engine, PREFIX + zone)
     fresh_volume(engine, name)
@@ -300,12 +321,14 @@ def build(
         _clean(name, stop(engine, name))
         tar = engine("run", "--rm", *limits.tool(), "-v", f"{name}:/data:ro", stack.IMAGE, "tar", "-C", f"/data/worlds/{zone}", "-cf", "-", ".", timeout=BOOT_TIMEOUT)
         state["tree"], size, docs = read_tree(tar.stdout)
-        return Saved(image, commit(runner, sources.designbridge), commit(runner, root), size, *(docs.get(d) for d in DOCS))
+        return Saved(image, designbridge_commit(runner, sources.designbridge), commit(runner, root), size, *(docs.get(d) for d in DOCS))
 
     try:
         _until(lambda: all(map(_clean(name, engine.text("logs", name)).__contains__, READY)), BOOT_TIMEOUT, f"{name} logged no {READY}")
         with (connect or (lambda port, key: Bridge("127.0.0.1", port, key)))(sources.bridge_port, token) as bridge:
-            lock_path = build_level(bridge, zone, after_stop, root=root, index=index, checks_path=checks_path, mines_config=mines_config)
+            lock_path = build_level(
+                bridge, zone, after_stop, root=root, index=index, checks_path=checks_path, mines_config=mines_config, converted=converted,
+            )
     finally:
         if not state["stopped"]:
             stop(engine, name)

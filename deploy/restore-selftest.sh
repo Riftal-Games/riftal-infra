@@ -16,6 +16,10 @@
 # file match the backup-time value, not the mutated one. A restore that
 # quietly no-ops, or that merges onto drifted state instead of replacing it,
 # passes a "the command exited 0" check and fails this one.
+#
+# OPS_IMAGE names an ops image (release-image.sh's), which then stands in for
+# the image built here. backup.sh and restore.sh run from that image's own
+# tree, and only a mutant of restore.sh is bind-mounted over its place there.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,12 +44,20 @@ cleanup() {
   docker rm -f -v "$MYSQL_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
   docker volume rm "$BACKUPS_VOL" "$WORLD_A_VOL" "$WORLD_B_VOL" >/dev/null 2>&1 || true
-  docker image rm "$RESTORE_IMG" >/dev/null 2>&1 || true
+  [ -n "${OPS_IMAGE:-}" ] || docker image rm "$RESTORE_IMG" >/dev/null 2>&1 || true
   rm -rf "$LOGS"
 }
 trap cleanup EXIT
 
-docker build -q -t "$RESTORE_IMG" "$SCRIPT_DIR/../images/backup" >/dev/null
+BACKUP_BIN=/deploy/backup.sh
+RESTORE_BIN=/deploy/restore.sh
+if [ -n "${OPS_IMAGE:-}" ]; then
+  RESTORE_IMG="$OPS_IMAGE"
+  BACKUP_BIN=/opt/riftal/ops/deploy/backup.sh
+  RESTORE_BIN=/opt/riftal/ops/deploy/restore.sh
+else
+  docker build -q -t "$RESTORE_IMG" "$SCRIPT_DIR/../images/backup" >/dev/null
+fi
 docker network create "$NETWORK" >/dev/null
 # Created before any `run -v` names them, so CI's label shim stamps them for
 # the job's sweep, which is all that removes them when a cancel skips the trap.
@@ -103,19 +115,21 @@ docker run --rm -m 1g --cpus 1 -v "$WORLD_B_VOL:/world" mysql:8 bash -c \
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=55
+EXPECTED_ASSERTIONS=59
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 section() { printf '\n== %s\n' "$1"; }
 
 run_backup() {
+  local mount=(-v "$SCRIPT_DIR/backup.sh:$BACKUP_BIN:ro")
+  [ -z "${OPS_IMAGE:-}" ] || mount=()
   docker run --rm -m 1g --cpus 1 --network "$NETWORK" \
-    -v "$SCRIPT_DIR/backup.sh:/deploy/backup.sh:ro" \
+    "${mount[@]}" \
     -v "$BACKUPS_VOL:/backups" \
     -v "$WORLD_A_VOL:/worlds/world-a:ro" -v "$WORLD_B_VOL:/worlds/world-b:ro" \
     -e MYSQL_HOST=mysql -e MYSQL_PASSWORD="$BACKUP_PW" \
     -e MYSQL_DATABASE=riftal_selftest -e BACKUP_RETENTION=10 \
-    "$RESTORE_IMG" bash /deploy/backup.sh
+    "$RESTORE_IMG" bash "$BACKUP_BIN"
 }
 
 provision_backup_login() {
@@ -132,18 +146,25 @@ provision_backup_login() {
 # leaves the container running. Removing it by name is what frees the runner.
 run_restore() {
   local backup_set="$1" user="${2:-root}" rc=0 mount_b=(-v "$WORLD_B_VOL:/worlds/world-b")
+  local script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore.sh}"
+  local mount=(-v "$script:$RESTORE_BIN:ro")
   if [ -n "${RESTORE_OMIT_B:-}" ]; then
     mount_b=()
+  elif [ -n "${RESTORE_RO_B:-}" ]; then
+    mount_b=(-v "$WORLD_B_VOL:/worlds/world-b:ro")
+  fi
+  if [ -n "${OPS_IMAGE:-}" ] && [ "$script" = "$SCRIPT_DIR/restore.sh" ]; then
+    mount=()
   fi
   timeout -k 5 60 docker run --rm -m 1g --cpus 1 --name "$RESTORE_CONTAINER" --network "$NETWORK" \
-    -v "${RESTORE_SCRIPT:-$SCRIPT_DIR/restore.sh}:/deploy/restore.sh:ro" \
+    "${mount[@]}" \
     -e ALLOW_UNFENCED_SET="${ALLOW_UNFENCED_SET:-}" -e ALLOW_UNCAPTURED_SET="${ALLOW_UNCAPTURED_SET:-}" \
     ${RESTORE_TAR_SHIM:+-v "$RESTORE_TAR_SHIM:/usr/local/bin/tar:ro"} \
     -v "$BACKUPS_VOL:/backups:ro" \
     -v "$WORLD_A_VOL:/worlds/world-a" "${mount_b[@]}" \
     -e MYSQL_HOST=mysql -e MYSQL_USER="$user" -e MYSQL_PASSWORD=selftest \
     -e MYSQL_DATABASE=riftal_selftest -e BACKUP_SET="$backup_set" \
-    "$RESTORE_IMG" bash -c "${RESTORE_PRELUDE:-}bash /deploy/restore.sh" || rc=$?
+    "$RESTORE_IMG" bash -c "${RESTORE_PRELUDE:-}bash $RESTORE_BIN" || rc=$?
   docker rm -f -v "$RESTORE_CONTAINER" >/dev/null 2>&1 || true
   return "$rc"
 }
@@ -424,9 +445,12 @@ RESTORE_OMIT_B=1
 refused_unchanged unmounted-volume "volume(s) world-b not mounted under /worlds" root
 
 unmounted_check="$LOGS/restore-skips-mount-check.sh"
-sed 's/^  mountpoint -q .* || unmounted=/  true || unmounted=/' "$SCRIPT_DIR/restore.sh" >"$unmounted_check"
-if [ "$(diff "$SCRIPT_DIR/restore.sh" "$unmounted_check" | grep -c '^<' || true)" != "1" ]; then
-  echo "the skips-mount-check mutant did not change exactly one line of restore.sh" >&2
+# The writable check also refuses a directory that does not exist, so it is
+# skipped too for the mount check to be the only thing tested here.
+sed -e 's/^  mountpoint -q .* || unmounted=/  true || unmounted=/' \
+  -e 's/|| unwritable="\$unwritable \$name"$/|| true/' "$SCRIPT_DIR/restore.sh" >"$unmounted_check"
+if [ "$(diff "$SCRIPT_DIR/restore.sh" "$unmounted_check" | grep -c '^<' || true)" != "2" ]; then
+  echo "the skips-mount-check mutant did not change exactly two lines of restore.sh" >&2
   exit 1
 fi
 if RESTORE_SCRIPT="$unmounted_check" run_restore "/backups/$dir1" >"$LOGS"/out-skips-mount-check.log 2>&1 \
@@ -439,6 +463,32 @@ fi
   && pass "mutant: the database was rolled back to 500 although world-b was not restored" \
   || fail "expected the skips-mount-check mutant to roll the database back to 500"
 RESTORE_OMIT_B=
+
+exec_sql 'UPDATE riftal_selftest.accounts SET balance = 777 WHERE id = 1'
+world_a 'echo 777 > /world/blocks_broken_mine_a.txt'
+
+section "a set whose volume is mounted read-only is refused, and changes nothing"
+# world-b is mounted, so the mount check passes, but nothing can be deleted or
+# extracted into it.
+RESTORE_RO_B=1
+refused_unchanged readonly-volume "volume(s) world-b not writable under /worlds" root
+
+readonly_check="$LOGS/restore-skips-writable-check.sh"
+sed 's/|| unwritable="\$unwritable \$name"$/|| true/' "$SCRIPT_DIR/restore.sh" >"$readonly_check"
+if [ "$(diff "$SCRIPT_DIR/restore.sh" "$readonly_check" | grep -c '^<' || true)" != "1" ]; then
+  echo "the skips-writable-check mutant did not change exactly one line of restore.sh" >&2
+  exit 1
+fi
+if RESTORE_SCRIPT="$readonly_check" run_restore "/backups/$dir1" >"$LOGS"/out-skips-writable-check.log 2>&1 \
+  || grep -q ': complete,' "$LOGS"/out-skips-writable-check.log; then
+  fail "expected the skips-writable-check mutant to fail at the read-only volume"; cat "$LOGS"/out-skips-writable-check.log
+else
+  pass "mutant: with the writable check skipped the run fails at the read-only volume"
+fi
+[ "$(query riftal_selftest 'SELECT balance FROM accounts WHERE id = 1')" = "500" ] \
+  && pass "mutant: the database was already rolled back to 500 when the read-only volume failed the run" \
+  || fail "expected the skips-writable-check mutant to roll the database back to 500"
+RESTORE_RO_B=
 
 exec_sql 'UPDATE riftal_selftest.accounts SET balance = 777 WHERE id = 1'
 world_a 'echo 777 > /world/blocks_broken_mine_a.txt'
@@ -557,4 +607,4 @@ if [ "$FAILURES" -ne 0 ]; then
   printf '%s self-test assertion(s) failed\n' "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed: backup by the backup login, drift, restore to the backup-time state across the database, its stored procedures, triggers and views and every world volume, loud failure on a missing backup set, loud failure on a corrupt world tar with no world directory cleared, and refusal, with nothing changed, while another session is connected or when the account lacks PROCESS, the restored capture fence row lowered so a commit-first collect commits at once, and refusal, with nothing changed, of a set whose manifest has no capture_fence line unless ALLOW_UNFENCED_SET=1, and refusal, with nothing changed, of a set with no valid capture_mode line for every volume unless ALLOW_UNCAPTURED_SET=1, and of a volume whose server.lock is held, and of a set with a volume not mounted in the restore container, with a free server.lock kept through the extract, every server.lock held at each extract, including one the restore itself creates, and every server.lock given the owner of its volume directory after the extract or the restore failing loudly.\n' "$PASSES"
+printf 'all %s assertions passed: backup by the backup login, drift, restore to the backup-time state across the database, its stored procedures, triggers and views and every world volume, loud failure on a missing backup set, loud failure on a corrupt world tar with no world directory cleared, and refusal, with nothing changed, while another session is connected or when the account lacks PROCESS, the restored capture fence row lowered so a commit-first collect commits at once, and refusal, with nothing changed, of a set whose manifest has no capture_fence line unless ALLOW_UNFENCED_SET=1, and refusal, with nothing changed, of a set with no valid capture_mode line for every volume unless ALLOW_UNCAPTURED_SET=1, and of a volume whose server.lock is held, and of a set with a volume not mounted in the restore container, and of a volume mounted read-only, with a free server.lock kept through the extract, every server.lock held at each extract, including one the restore itself creates, and every server.lock given the owner of its volume directory after the extract or the restore failing loudly.\n' "$PASSES"

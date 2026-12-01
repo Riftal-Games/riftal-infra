@@ -19,16 +19,32 @@ database:
 
 world_index: "world_index.json"
 
-rank_order: ["A", "B", "C"]
+rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
+
+pit_index: "pit_index.json"
+pit_world: "pit"
+pit_name: "pit"
+
+too_deep:
+  grace_seconds: 10
+  check_ticks: 10
 
 anti_afk_min_break_interval_ms: 100
 
-login_hold_seconds: 10
-login_refusal_location: "mine_a_spawn"
-
 rankup:
-  B: {cost_minor_units: 100, blocks_mined: 50}
-  C: {cost_minor_units: 100, blocks_mined: 50}
+  "B": {cost_minor_units: 100, blocks_mined: 50}
+  "C": {cost_minor_units: 100, blocks_mined: 50}
+  "D": {cost_minor_units: 100, blocks_mined: 50}
+  "E": {cost_minor_units: 100, blocks_mined: 50}
+  "F": {cost_minor_units: 100, blocks_mined: 50}
+  "G": {cost_minor_units: 100, blocks_mined: 50}
+  "H": {cost_minor_units: 100, blocks_mined: 50}
+  "I": {cost_minor_units: 100, blocks_mined: 50}
+  "J": {cost_minor_units: 100, blocks_mined: 50}
+  "K": {cost_minor_units: 100, blocks_mined: 50}
+  "L": {cost_minor_units: 100, blocks_mined: 50}
+  "M": {cost_minor_units: 100, blocks_mined: 50}
+  "N": {cost_minor_units: 100, blocks_mined: 50}
 
 rankup_claim:
   lease_seconds: 180

@@ -1,12 +1,13 @@
 #!/bin/sh
-# Runs first in every instance's command, then execs the rest of it. The
-# instances restart on-failure with no cap (riftal-infra#355), and exit codes
-# cannot tell a bad deploy from a crash: under tini both exit 137. Uptime can.
-# Every boot failure exits within seconds, and core throttles a runtime crash
-# until the server has been up 120 s. So three starts each under 120 s apart
-# are a boot loop, and this parks the container Up instead of starting
-# PocketMine again. Parked, it never exits, so on-failure never restarts it,
-# and the healthcheck reads it as unhealthy.
+# Runs first in every dev instance's command, then execs the rest of it.
+# images/release/start-release.sh runs it first with no arguments, and then it
+# returns. The instances restart on-failure with no cap (riftal-infra#355), and
+# exit codes cannot tell a bad deploy from a crash: under tini both exit 137.
+# Uptime can. Every boot failure exits within seconds, and core throttles a
+# runtime crash until the server has been up 120 s. So three starts each under
+# 120 s apart are a boot loop, and this parks the container Up instead of
+# starting PocketMine again. Parked, it never exits, so on-failure never
+# restarts it, and the healthcheck reads it as unhealthy.
 #
 # The start times live in the container's writable layer, never on /data or
 # /plugins, so a new container starts with none. A manual restart comes long

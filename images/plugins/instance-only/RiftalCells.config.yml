@@ -1,0 +1,42 @@
+# start-instance.sh copies this to /data/plugin_data/RiftalCells/config.yml on
+# every boot, so this file stays authoritative; PluginBase::saveDefaultConfig()
+# never overwrites a file that already exists there.
+#
+# Everything below except the schema is the plugin's own shipped default
+# (images/riftal-game-snapshot/cells/resources/config.yml). selftest.sh
+# compares every line to that file but comments, blanks and the schema, which
+# it checks against the one compose creates, riftal_dev. The password stays
+# empty: RiftalGames\Lib\Database\DatabaseSettings reads the cells login's
+# password from RIFTAL_DB_PASSWORD_CELLS in the instance's environment, and
+# throws if this file holds one too (ADR 008 item 5).
+database:
+  host: "mysql"
+  schema: "riftal_dev"
+  username: "cells"
+  password: ""
+  port: 3306
+  worker-limit: 1
+
+pit-world: "pit"
+pit-name: "pit"
+pit-index: "pit_index.json"
+
+rank-layers:
+  "A": 1
+  "B": 2
+  "C": 3
+  "D": 4
+  "E": 5
+  "F": 6
+  "G": 7
+  "H": 8
+  "I": 9
+  "J": 10
+  "K": 11
+  "L": 12
+  "M": 13
+  "N": 14
+
+stash-slots: 27
+door-open-seconds: 5
+assign-timeout-seconds: 15
