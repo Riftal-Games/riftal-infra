@@ -1,0 +1,5 @@
+{
+  "world": "plots",
+  "bounds": {"min": [-496, -64, -496], "max": [511, -64, 511]},
+  "block": "minecraft:bedrock"
+}

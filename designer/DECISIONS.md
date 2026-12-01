@@ -1141,3 +1141,13 @@ text is counted under `accepted_deviations` in the lock and does not fail the bu
 longer finds fails it, and a defect of the same ladder that reads differently, say one more missing block, is
 not the listed text and fails. So the list can only shrink toward a fixed hand-off. The builder fixes these
 (plan section 14.1) and the pins and the list are refreshed together.
+
+## 2026-12-01 The plots level is a bedrock floor under the generator, and `plot_grid_valid` gates its two regions (#352)
+
+Spec 017 puts the plots level's bounds at the grid's 63 x 63 chunks, but terrain the generator populates differs
+between two builds of one seed, so a hash over its surface would never reproduce. The recipe's bounds are the
+bottom layer, y -64, which one `fill_box` of bedrock writes in full, so `content_sha256` covers a floor the build
+owns and says nothing of the terrain above it. `plots_grid` and `plots_edge` are committed index entries and no
+step builds them. `plot_grid_valid` reads both from the built index and fails on a second region of either tag in
+the level, a box that is not whole chunks, not square or even-sided, a grid outside its edge on x or z, and a
+middle chunk that differs. Y is not compared, because the plots plugin ignores it.

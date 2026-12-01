@@ -298,6 +298,42 @@
         "safe_zone"
       ],
       "world": "mine_c"
+    },
+    {
+      "max": [
+        511,
+        319,
+        511
+      ],
+      "meta": {},
+      "min": [
+        -496,
+        -64,
+        -496
+      ],
+      "name": "plots_edge",
+      "tags": [
+        "world_edge"
+      ],
+      "world": "plots"
+    },
+    {
+      "max": [
+        511,
+        319,
+        511
+      ],
+      "meta": {},
+      "min": [
+        -496,
+        -64,
+        -496
+      ],
+      "name": "plots_grid",
+      "tags": [
+        "plot_grid"
+      ],
+      "world": "plots"
     }
   ],
   "updated": "2026-11-27T00:00:00+00:00",

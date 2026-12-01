@@ -145,6 +145,10 @@ checks:
   - check: offdisk_clear
     zone: pit
     world: pit
+  - check: plot_grid_valid
+    zone: plots
+    grid: plots_grid
+    edge: plots_edge
   - check: pit_matches_handoff
     id: pit_matches_handoff
     zone: pit

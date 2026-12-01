@@ -1,0 +1,188 @@
+"""The plots level: its recipe, its two index regions and the check that keeps them readable by the plots plugin (spec 017, Plots level)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from designer.bridge import Bridge
+from designer.checks import RunContext, check_world, load_checks, run_one
+from designer.config import PROJECT_ROOT
+from designer.level import LevelError, Saved, build_level, load_recipe
+from designer.region import Bounds, fetch_region
+from designer.verify import plot_grid_valid
+from designer.world_index import NamedRegion, WorldIndex
+from tests.fake_bridge import FakeBridge, FakeWorld
+
+BEDROCK = "minecraft:bedrock"
+PLACEHOLDER = Bounds((-496, -64, -496), (511, 319, 511))
+
+
+def _box(x0: int, z0: int, x1: int, z1: int) -> Bounds:
+    return Bounds((x0, -64, z0), (x1, 319, z1))
+
+
+def test_the_committed_regions_are_the_placeholder_square_with_chunk_0_0_in_the_middle() -> None:
+    index = WorldIndex.load()
+    grid, edge = index.regions_tagged("plot_grid"), index.regions_tagged("world_edge")
+    assert [(r.name, r.world) for r in grid] == [("plots_grid", "plots")]
+    assert [(r.name, r.world) for r in edge] == [("plots_edge", "plots")]
+    assert grid[0].bounds == edge[0].bounds == PLACEHOLDER
+    assert grid[0].tags == ["plot_grid"] and edge[0].tags == ["world_edge"]
+    found = plot_grid_valid(grid[0].bounds, edge[0].bounds)
+    assert found.ok and found.detail == "63 chunks a side inside 63, centre chunk (0, 0)"
+
+
+@pytest.mark.parametrize(
+    ("grid", "edge", "detail"),
+    [
+        pytest.param(_box(-495, -496, 512, 511), PLACEHOLDER, "grid x -495..512 is not chunk-aligned", id="grid-min-off-the-chunk-line"),
+        pytest.param(_box(-496, -496, 510, 511), PLACEHOLDER, "grid x -496..510 is not chunk-aligned", id="grid-max-off-the-chunk-line"),
+        pytest.param(_box(-496, -496, 511, 510), PLACEHOLDER, "grid z -496..510 is not chunk-aligned", id="grid-z-off-the-chunk-line"),
+        pytest.param(PLACEHOLDER, _box(-496, -496, 512, 511), "edge x -496..512 is not chunk-aligned", id="edge-off-the-chunk-line"),
+        pytest.param(_box(-496, -496, 511, 255), PLACEHOLDER, "grid is 63 x 47 chunks, not square", id="grid-not-square"),
+        pytest.param(_box(-496, -496, 527, 527), PLACEHOLDER, "grid is 64 chunks a side, which has no middle chunk", id="grid-even-sided"),
+        pytest.param(PLACEHOLDER, _box(-496, -496, 527, 527), "edge is 64 chunks a side, which has no middle chunk", id="edge-even-sided"),
+        pytest.param(_box(-496, -496, 527, 511), PLACEHOLDER, "grid is 64 x 63 chunks, not square", id="grid-one-chunk-wider"),
+        pytest.param(_box(-512, -496, 511, 511), PLACEHOLDER, "grid is 64 x 63 chunks, not square", id="grid-wider-on-the-min-side"),
+        pytest.param(
+            _box(-528, -528, 511, 511), PLACEHOLDER, "grid -528,-528..511,511 is not inside edge -496,-496..511,511", id="grid-larger-than-the-edge",
+        ),
+        pytest.param(
+            _box(-480, -480, 527, 527), PLACEHOLDER, "grid -480,-480..527,527 is not inside edge -496,-496..511,511", id="grid-past-the-edge",
+        ),
+        pytest.param(
+            _box(-480, -480, 15, 15), PLACEHOLDER, "grid centre chunk (-15, -15) is not the edge's (0, 0)", id="grid-off-centre",
+        ),
+    ],
+)
+def test_a_grid_or_edge_the_plugin_could_not_read_is_refused(grid: Bounds, edge: Bounds, detail: str) -> None:
+    found = plot_grid_valid(grid, edge)
+    assert not found.ok and found.detail == detail
+
+
+def test_a_smaller_grid_centred_in_a_larger_edge_passes() -> None:
+    edge = _box(-624, -624, 639, 639)
+    found = plot_grid_valid(PLACEHOLDER, edge)
+    assert found.ok and found.detail == "63 chunks a side inside 79, centre chunk (0, 0)"
+
+
+def test_y_is_ignored() -> None:
+    assert plot_grid_valid(Bounds((-496, 0, -496), (511, 0, 511)), PLACEHOLDER).ok
+
+
+def _run(index: WorldIndex) -> tuple[bool, str]:
+    spec = next(s for s in load_checks() if s.kind == "plot_grid_valid")
+    found = run_one(RunContext({}), index, spec)
+    return found.ok, found.detail
+
+
+def test_the_zone_check_reads_the_plots_level_and_passes_on_the_committed_index() -> None:
+    spec = next(s for s in load_checks() if s.kind == "plot_grid_valid")
+    index = WorldIndex.load()
+    assert (spec.zone, check_world(index, spec)) == ("plots", "plots")
+    assert _run(index) == (True, "63 chunks a side inside 63, centre chunk (0, 0)")
+
+
+def test_the_zone_check_fails_on_a_second_region_with_either_tag() -> None:
+    for tag, name in (("plot_grid", "plots_grid_two"), ("world_edge", "plots_edge_two")):
+        index = WorldIndex.load()
+        index.add_region(NamedRegion(name, "plots", PLACEHOLDER.min, PLACEHOLDER.max, [tag]))
+        ok, detail = _run(index)
+        assert not ok
+        assert f"must hold exactly one region tagged {tag!r}" in detail and name in detail
+
+
+def test_the_zone_check_fails_when_a_region_lacks_its_tag() -> None:
+    index = WorldIndex.load()
+    index.resolve("plots_edge").tags = ["safe_zone"]
+    ok, detail = _run(index)
+    assert not ok and "exactly one region tagged 'world_edge'" in detail
+
+
+def test_the_zone_check_fails_when_the_two_regions_are_in_different_levels() -> None:
+    index = WorldIndex.load()
+    index.resolve("plots_edge").world = "contested"
+    ok, detail = _run(index)
+    assert not ok and detail == "grid 'plots_grid' is in 'plots' but edge 'plots_edge' is in 'contested'"
+
+
+def test_the_zone_check_fails_on_a_misaligned_grid_in_the_index() -> None:
+    index = WorldIndex.load()
+    index.regions[index.regions.index(index.resolve("plots_grid"))] = NamedRegion(
+        "plots_grid", "plots", (-495, -64, -496), (512, 319, 511), ["plot_grid"]
+    )
+    assert _run(index) == (False, "grid x -495..512 is not chunk-aligned")
+
+
+def test_the_recipe_is_the_index_s_plots_entry_over_the_grid_with_a_bedrock_floor() -> None:
+    recipe, index = load_recipe("plots"), WorldIndex.load()
+    entry = index.world("plots")
+    assert (recipe.generator, recipe.seed) == (entry.generator, entry.seed) == ("normal", 20260907)
+    assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [("fill_box", "specs/plots_bedrock.json", None)]
+    grid = index.resolve("plots_grid").bounds
+    assert (recipe.bounds.min[0], recipe.bounds.min[2], recipe.bounds.max[0], recipe.bounds.max[2]) == (
+        grid.min[0], grid.min[2], grid.max[0], grid.max[2]
+    )
+    spec = json.loads((PROJECT_ROOT / "specs/plots_bedrock.json").read_text(encoding="utf-8"))
+    assert (spec["world"], spec["block"], Bounds.from_json(spec["bounds"])) == ("plots", BEDROCK, recipe.bounds)
+
+
+def test_the_committed_lock_names_the_recipe_and_its_inputs() -> None:
+    lock = json.loads((PROJECT_ROOT / "levels/plots.lock.json").read_text(encoding="utf-8"))
+    recipe = load_recipe("plots")
+    assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == ("plots", "normal", 20260907, recipe.bounds.to_json())
+    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json"}
+    assert len(lock["content_sha256"]) == 64
+
+
+SMALL = {"min": [-32, -64, -32], "max": [47, -64, 47]}
+
+
+def _small_root(root: Path) -> Path:
+    """The committed recipe and fill spec with the square cut to five chunks a side, since 63 would build slowly on the fake."""
+    for folder in ("levels", "specs"):
+        (root / folder).mkdir()
+    for name in ("levels/plots.json", "specs/plots_bedrock.json"):
+        data = json.loads((PROJECT_ROOT / name).read_text(encoding="utf-8"))
+        data["bounds"] = SMALL
+        (root / name).write_text(json.dumps(data), encoding="utf-8")
+    (root / "mines.yml").write_text("worlds: {}", encoding="utf-8")
+    return root
+
+
+def _build(bridge: Bridge, root: Path, index: WorldIndex) -> Path:
+    return build_level(
+        bridge, "plots", lambda: Saved("sha256:image", "bridge-commit", "toolkit-commit", 4096), root=root,
+        index=index, checks_path=PROJECT_ROOT / "checks.yaml", mines_config=root / "mines.yml",
+    )
+
+
+def _small_index(grid_min: tuple[int, int, int] = (-32, -64, -32)) -> WorldIndex:
+    index = WorldIndex.load()
+    index.resolve("plots_edge").min, index.resolve("plots_edge").max = (-32, -64, -32), (47, 319, 47)
+    index.resolve("plots_grid").min, index.resolve("plots_grid").max = grid_min, (47, 319, 47)
+    return index
+
+
+def test_a_build_of_the_recipe_floors_the_whole_square_and_locks_it(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
+    root = _small_root(tmp_path)
+    fake.worlds["plots"] = FakeWorld()
+    data = json.loads(_build(bridge, root, _small_index()).read_text(encoding="utf-8"))
+    bounds = load_recipe("plots", root).bounds
+    assert data["zone"] == "plots" and data["bounds"] == bounds.to_json()
+    floor = fetch_region(bridge, "plots", bounds)
+    assert {floor.palette[i] for i in np.unique(floor.blocks)} == {BEDROCK}
+    assert floor.blocks.shape == (1, 80, 80)
+    assert "scan_items" in [r["op"] for r in fake.requests]
+
+
+def test_a_build_refuses_a_grid_the_plugin_could_not_read_and_writes_no_lock(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
+    root = _small_root(tmp_path)
+    fake.worlds["plots"] = FakeWorld()
+    with pytest.raises(LevelError, match="grid x -31..47 is not chunk-aligned"):
+        _build(bridge, root, _small_index((-31, -64, -32)))
+    assert not (root / "levels" / "plots.lock.json").exists()
