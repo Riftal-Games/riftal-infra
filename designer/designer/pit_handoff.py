@@ -68,6 +68,8 @@ class Handoff:
     ladders: list[dict[str, Any]]
     routes: dict[str, Any]
     census: dict[str, Any]
+    # Boxes the recipe fills where the source holds air, which the read-back expects to hold the block.
+    additions: tuple[tuple[Bounds, str], ...] = ()
 
     @classmethod
     def load(cls, spec: StructureSpec, root: Path) -> Handoff:
@@ -171,6 +173,10 @@ def _read_back(view: View, ref: Handoff, docs: Cells) -> Found:
     ids: dict[str, int] = {}
     seen = np.array([ids.setdefault(format_name(*parse_name(n)), len(ids)) for n in view.region.palette], dtype=np.int16)
     expected = expected_blocks(docs, view.region.bounds, ids)
+    for box, block in ref.additions:
+        if (inside := view.region.bounds.intersect(box)) is not None:
+            part = expected[view.region.bounds.slices(inside)]
+            part[part == 0] = ids.setdefault(format_name(*parse_name(block)), len(ids))
     wrong = seen[view.region.blocks] != expected
     names = {i: n for n, i in ids.items()}
     problems = [

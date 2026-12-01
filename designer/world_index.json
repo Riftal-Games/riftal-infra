@@ -108,6 +108,18 @@
       "yaw": 180
     },
     {
+      "name": "prison_gate",
+      "pitch": 0,
+      "pos": [
+        64,
+        64,
+        -6
+      ],
+      "tags": [],
+      "world": "plots",
+      "yaw": 180
+    },
+    {
       "name": "quarry_spawn",
       "pitch": 0,
       "pos": [
@@ -298,9 +310,63 @@
         "safe_zone"
       ],
       "world": "mine_c"
+    },
+    {
+      "max": [
+        511,
+        255,
+        511
+      ],
+      "meta": {},
+      "min": [
+        -496,
+        0,
+        -496
+      ],
+      "name": "plots_edge",
+      "tags": [
+        "world_edge"
+      ],
+      "world": "plots"
+    },
+    {
+      "max": [
+        75,
+        80,
+        9
+      ],
+      "meta": {},
+      "min": [
+        53,
+        47,
+        -15
+      ],
+      "name": "plots_gate",
+      "tags": [
+        "plot_gate"
+      ],
+      "world": "plots"
+    },
+    {
+      "max": [
+        511,
+        255,
+        511
+      ],
+      "meta": {},
+      "min": [
+        -496,
+        0,
+        -496
+      ],
+      "name": "plots_grid",
+      "tags": [
+        "plot_grid"
+      ],
+      "world": "plots"
     }
   ],
-  "updated": "2026-11-27T00:00:00+00:00",
+  "updated": "2026-12-01T00:00:00+00:00",
   "version": 1,
   "worlds": [
     {

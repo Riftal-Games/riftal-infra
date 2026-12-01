@@ -773,6 +773,12 @@ BUILD_SPECS: dict[str, tuple[dict[str, Any], set[str], str]] = {
         {"t_plots_0_0", "t_plots_0_1"}, "t_plots",
     ),
     "signage": ({"world": "design", "signs": [{"name": "t_sign", "pos": [0, 64, 0], "text": "hi"}]}, {"t_sign"}, "signage"),
+    "arch": (
+        {"name": "t_gate", "world": "design", "location": "t_gate_stand", "floor_y": 64, "floor": {"min": [0, 0], "max": [14, 14]},
+         "arch": {"opening_x": [5, 9], "z": [6, 7], "opening_height": 4, "pier": 2, "lintel": 1}, "stand": [7, 2], "yaw": 180,
+         "margin": 3, "clearance": 10, "fill_depth": 4},
+        {"t_gate", "t_gate_stand"}, "t_gate",
+    ),
     # No ``y``, so the perimeter reads the ground through the bridge's heightmap.
     "perimeter": ({"name": "t_fence", "world": "design", "min": [0, 0], "max": [4, 4], "height": 2, "post_every": 2}, {"t_fence"}, "t_fence"),
     "room": (

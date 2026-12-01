@@ -1,0 +1,13 @@
+{
+  "name": "plots_gate",
+  "world": "plots",
+  "location": "prison_gate",
+  "floor_y": 63,
+  "floor": {"min": [56, -12], "max": [72, 6]},
+  "arch": {"opening_x": [62, 66], "z": [0, 2], "opening_height": 6, "pier": 2, "lintel": 2},
+  "stand": [64, -6],
+  "yaw": 180,
+  "margin": 3,
+  "clearance": 14,
+  "fill_depth": 14
+}

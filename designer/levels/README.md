@@ -70,7 +70,17 @@ read and written by `designer/level.py`.
   so its minimum corner, `-184 -63 -184`, is where the recipe's bounds start.
 - A step `{"build": "fill_box", "spec": "specs/<name>.json"}` has no palette. Its spec
   (`world`, `bounds`, `block`) is one fill, written in order. The pit's `pit_bedrock.json`
-  fills y -64, one below the recipe's bounds, so `content_sha256` does not cover it.
+  fills y -64, one below the recipe's bounds, so `content_sha256` does not cover it. A spec
+  with `replace` (a block name) writes `block` only over that block, so `pit_forecourt.json`
+  floors the forecourt without touching what the source built there.
+- A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
+  rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
+  opening walked along z, a location `stand` in front of it facing away, and a region tagged
+  `plot_gate` that holds the whole column grown by `margin` (at least 3). The plots recipe's
+  `bounds` are that column alone, so `content_sha256` never covers terrain the generator
+  populates and the rest of the plots world is generated from the seed when first visited.
+  Its `floor_y` is the sea surface plus one, since the committed seed puts the centre of the
+  world in open water; the pad stands on the sea bed.
 - A step `{"build": "fill_sets", "spec": "specs/<name>.json"}` has no palette and runs
   after the zone's checks, since they read the placeholder it replaces. Its spec (`world`,
   `sets`, `manifest`, `layers`, `from`, `block`) names a folder of `mine_sets/layer_NN.bin`
@@ -79,7 +89,14 @@ read and written by `designer/level.py`.
   not holding `from`, and any `from` in the box that the set lacks. The manifest is hashed
   into `inputs`, and `content_sha256` covers the level after the fill. The pit lists
   layers 4 to 14, so layers 1 to 3 keep their placeholder for `mines` to fill.
-- A `pit_matches_handoff` check (`world`, `spec` the structure spec, optional `deviations`)
+- A `plots_layout` check (`world`, `location`, `max_plot_side_chunks`, `border_chunks`) reads
+  the index alone. It refuses a `plot_grid` or `world_edge` region that is not one per world,
+  chunk-aligned, square and odd-sided, a grid outside its edge or centred on another chunk, and
+  a `plot_gate` region that is not one, meets the reserved square of any cell the grid holds,
+  meets a region tagged `pvp_zone` (or with `meta.role` `pvp_zone`), leaves the edge or lacks
+  `location`, naming each.
+- A `pit_matches_handoff` check (`world`, `spec` the structure spec, optional `deviations`
+  and `additions`, the `fill_box` specs with `replace` of air whose block the read-back expects)
   reads the whole of `bounds` once, the same region `content_sha256` hashes, and runs the
   thirteen checks of the pit plan's section 4.4 against the hand-off's `cells.json`,
   `routes.json` and `census.json` and the source cut again by `convert`: the read-back
