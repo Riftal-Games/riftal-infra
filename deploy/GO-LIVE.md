@@ -103,3 +103,39 @@ performs one there, and none is needed to pass this step.
 Rehearse it on staging under spec 016 criterion 6: boot the release image with
 the gate closed, quote the line from that boot's log, and cite that log as the
 rehearsal. Only a boot on the chosen host is the go-live result, as in step 1.
+
+## 3. Alpha players are told the launch deploy is the last wipe
+
+Nasir's wipe policy, riftal-pm's decision log, 2026-08-29. Alpha state does not
+carry across to launch: the launch deploy is the last allowed wipe, the one in
+`WIPE.md`, and alpha players are told so ahead of it. riftal-game#62 ships the
+notice (`mines/src/RiftalGames/Mines/WipePolicyNotice.php`), sent to every
+joining player:
+
+```text
+Closed alpha: Wipes between MVPs are allowed and announced in advance. The last allowed wipe is the one entering launch. A wipe clears inventories, builds and balances.
+```
+
+This repository has no carry-over procedure and needs none: the pit replan left
+one shared pit world, so no zone's state survives into launch either.
+
+Before the launch deploy:
+
+1. Confirm the release image's `RiftalMines.phar` still carries the notice. It
+   is a join message, not a boot log line, so read the image, never the source
+   tree. A throwaway container with `--network none` prints `NOTICE PRESENT`
+   when the phrase is in the phar. Anything else means the image does not carry
+   it, and the deploy does not start:
+
+   ```sh
+   docker run --rm --network none --entrypoint php <the release image tag> -r \
+     'echo str_contains(file_get_contents("phar:///opt/riftal/plugins/RiftalMines.phar/src/RiftalGames/Mines/WipePolicyNotice.php"), "The last allowed wipe is the one entering launch.") ? "NOTICE PRESENT\n" : "NOTICE MISSING\n";'
+   ```
+
+2. Confirm Nasir's announcement of the wipe date has gone out to the alpha
+   players. The notice promises wipes are announced in advance, and the
+   announcement keeps that promise. It is Nasir's act and no agent sends it.
+
+Running the wipe on the host is Nasir's, as `WIPE.md` says. Rehearse it on
+staging under spec 016 criterion 6; only the run on the chosen host is the
+go-live result, as in step 1.
