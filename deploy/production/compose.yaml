@@ -44,6 +44,8 @@ services:
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
     ports:
       - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp"
+      - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/tcp"
+      - "${INSTANCE_BIND:-127.0.0.1}:19140-19160:19140-19160/udp"
     volumes:
       - riftal-world:/data
       - riftal-capture:/capture:ro

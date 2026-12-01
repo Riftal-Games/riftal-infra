@@ -977,11 +977,13 @@ the script fails it.
 ## Production compose
 
 `production/compose.yaml` is the launch topology: `mysql` and one release-image
-`instance`, no proxy. Only the instance publishes, `19132/udp` on
+`instance`, no proxy. Only the instance publishes, `19132/udp` (RakNet),
+`19132/tcp` (NetherNet signaling) and `19140-19160/udp` (WebRTC media), each on
 `${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
 as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
-go-live. The NetherNet ports the current client joins through wait on
-riftal-infra#1528, since the port policy accepts `19132/udp` alone.
+go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet`;
+the rest of the NetherNet policy, WebRTC media settings included, is
+riftal-infra#1364's.
 
 - `mysql` runs as `mysql@sha256:<digest>`, the same value `MYSQL_IMAGE` takes in
   `transfer-images.sh load`, never a moving tag.
@@ -1004,7 +1006,7 @@ docker compose --env-file <secrets file> -f deploy/production/compose.yaml up -d
 CI scans the file with `scan.sh compose`, `ports` and `limits`. `ports` applies
 `check_port_policy.py --production`, which refuses a publish on any service but
 `instance` and holds the instance to the alpha publisher rules (xbox-auth on,
-crash upload off, no dev path, `19132/udp` on a loopback default), and
+crash upload off, no dev path, the three publishes on a loopback default), and
 `check_production_compose.py`, which refuses a service other than the two, a
 `mysql` image that is not a digest, an instance image that is `latest` or differs
 from its definition's, `command:` or flags set on the instance, a data volume
