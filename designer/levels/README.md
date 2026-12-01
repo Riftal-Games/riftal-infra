@@ -76,9 +76,9 @@ read and written by `designer/level.py`.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
-  `plot_gate` that holds the whole column grown by `margin` (at least 3). The plots recipe's
-  `bounds` are that column alone, so `content_sha256` never covers terrain the generator
-  populates and the rest of the level is generated from the seed when first visited.
+  `plot_gate` that holds the whole column grown by `margin` (at least 3). The column lies
+  above the plots recipe's `bounds`, so `content_sha256` does not cover it; the spec and the
+  palette are hashed into `inputs`, and the gate's checks read it.
 - A step `{"build": "fill_sets", "spec": "specs/<name>.json"}` has no palette and runs
   after the zone's checks, since they read the placeholder it replaces. Its spec (`world`,
   `sets`, `manifest`, `layers`, `from`, `block`) names a folder of `mine_sets/layer_NN.bin`
@@ -87,12 +87,11 @@ read and written by `designer/level.py`.
   not holding `from`, and any `from` in the box that the set lacks. The manifest is hashed
   into `inputs`, and `content_sha256` covers the level after the fill. The pit lists
   layers 4 to 14, so layers 1 to 3 keep their placeholder for `mines` to fill.
-- A `plots_layout` check (`world`, `location`, `max_plot_side_chunks`, `border_chunks`) reads
-  the index alone. It refuses a `plot_grid` or `world_edge` region that is not one per world,
-  chunk-aligned, square and odd-sided, a grid outside its edge or centred on another chunk, and
-  a `plot_gate` region that is not one, meets the reserved square of any cell the grid holds,
-  meets a region tagged `pvp_zone` (or with `meta.role` `pvp_zone`), leaves the edge or lacks
-  `location`, naming each.
+- A `plot_gate_valid` check (`world`, `location`, `max_plot_side_chunks`, `border_chunks`) reads
+  the index alone and takes `plot_grid_valid`'s grid and edge as valid. It refuses a `plot_gate`
+  region that is not the only one of its tag in the world, meets the reserved square of any cell
+  the grid holds, meets a region tagged `pvp_zone` (or with `meta.role` `pvp_zone`), leaves the
+  edge or lacks `location`, naming each.
 - A `pit_matches_handoff` check (`world`, `spec` the structure spec, optional `deviations`
   and `additions`, the `fill_box` specs with `replace` of air whose block the read-back expects)
   reads the whole of `bounds` once, the same region `content_sha256` hashes, and runs the
@@ -112,6 +111,17 @@ read and written by `designer/level.py`.
   whose text is listed is counted under `accepted_deviations` and does not fail the
   build, and a listed text that is no longer found fails it. `specs/pit_handoff_deviations.json`
   lists what the pinned hand-off itself gets wrong.
+
+- The `plots` recipe has two steps. A `fill_box` of bedrock covers its whole bounds, which are
+  one block high at y -64 and as wide as `plots_grid` and `plots_edge`, chunks -31 to 31. The
+  natural terrain above is the generator's, never committed and never hashed, so the lock
+  names a square a build can reproduce. The `arch` step then builds the gate at the prison's
+  door, above those bounds. The recipe adds no chest, and `scan_items` must find nothing. Its
+  zone checks are `plot_gate_valid` and `plot_grid_valid` (`grid`, `edge`):
+  the plots plugin reads each region by its tag in the level, so the check fails unless
+  `plots_grid` (`plot_grid`) and `plots_edge` (`world_edge`) are the only regions of
+  their tag in the level, each whole chunks, square and an odd number of chunks a side,
+  the grid inside the edge on x and z with the edge's middle chunk. Y is ignored.
 
 ## Lock, `<zone>.lock.json`
 

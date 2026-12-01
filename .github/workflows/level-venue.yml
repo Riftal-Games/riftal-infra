@@ -90,8 +90,7 @@ jobs:
           game="$(cd "$GAME_ACTION/../../.." && pwd)"
           core="$GITHUB_WORKSPACE/.pmmp-core"
           # An untracked folder would mark every lock's toolkit_commit dirty.
-          printf '/.pmmp-core/
-' >> .git/info/exclude
+          printf '/.pmmp-core/\n' >> .git/info/exclude
           test -f "$game/lib/resources/sql/grants.sql" || { printf '::error::%s is not the riftal-game root\n' "$game"; exit 1; }
           test -f "$core/tests/plugins/DevTools/src/ConsoleScript.php" || { printf '::error::%s holds no DevTools plugin\n' "$core"; exit 1; }
           rm -rf "$RUNNER_TEMP/level-venue"

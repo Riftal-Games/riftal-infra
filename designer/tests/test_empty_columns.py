@@ -12,7 +12,7 @@ from designer.builders.base import Palette
 from designer.builders.perimeter import PerimeterSpec, build_perimeter
 from designer.builders.road import road_profile
 from designer.palettes import load_palettes
-from designer.region import Bounds, Bounds2D, Region, fetch_heightmap, heightmap_from_region
+from designer.region import EMPTY_Y, WORLD_MIN_Y, Bounds, Bounds2D, Region, fetch_heightmap, heightmap_from_region
 from designer.render import _palette_colors, _topdown_image, ascii_heightmap, isometric_png, summary
 from designer.terrain import analyze_terrain, find_flat_site, slope_map, terraform
 from tests.fake_bridge import FakeBridge
@@ -47,6 +47,46 @@ def test_fetch_heightmap_tells_a_surface_at_minus_one_from_an_empty_column(fake:
     hm = fetch_heightmap(bridge, WORLD, Bounds2D((300, 0), (303, 0)), need_top=True)
     assert [hm.height(300 + x, 0) for x in range(4)] == SURFACES
     assert [hm.top_name(300 + x, 0) for x in range(4)] == [STONE, STONE, STONE, AIR]
+
+
+def _serve_wire_heights(fake: FakeBridge, heights: list[int], top: list[int]) -> None:
+    fake.worlds[WORLD].heightmap = lambda box: (np.array(heights, dtype=np.int16), np.array(top, dtype=np.int16))
+
+
+def test_fetch_heightmap_reads_the_empty_wire_height_as_empty_on_the_top_path(fake: FakeBridge, bridge: Bridge) -> None:
+    stone = fake.worlds[WORLD].index_of(STONE)
+    # The server's top for the empty columns is stone, which the empty height overrides.
+    _serve_wire_heights(fake, [EMPTY_Y, -1, EMPTY_Y, 70], [stone] * 4)
+    hm = fetch_heightmap(bridge, WORLD, Bounds2D((0, 0), (3, 0)), need_top=True)
+    assert [hm.height(x, 0) for x in range(4)] == [None, -1, None, 70]
+    assert [hm.top_name(x, 0) for x in range(4)] == [AIR, STONE, AIR, STONE]
+    assert [r["op"] for r in fake.requests] == ["get_heightmap"]
+
+
+def test_fetch_heightmap_reads_the_empty_wire_height_as_empty_on_the_fallback_path(fake: FakeBridge, bridge: Bridge) -> None:
+    fake.omit_top = True
+    world = fake.worlds[WORLD]
+    world.edits[(301, -1, 0)] = world.edits[(303, 70, 0)] = world.index_of(STONE)
+    hm = fetch_heightmap(bridge, WORLD, Bounds2D((300, 0), (303, 0)), need_top=True)
+    assert [hm.height(300 + x, 0) for x in range(4)] == [None, -1, None, 70]
+    assert [hm.top_name(300 + x, 0) for x in range(4)] == [AIR, STONE, AIR, STONE]
+    regions = [r["args"]["bounds"] for r in fake.requests if r["op"] == "get_region"]
+    assert [(b["min"][1], b["max"][1]) for b in regions] == [(-1, 70)]
+
+
+def test_fetch_heightmap_of_only_empty_columns_asks_for_no_region(fake: FakeBridge, bridge: Bridge) -> None:
+    fake.omit_top = True
+    _serve_wire_heights(fake, [EMPTY_Y] * 4, [2] * 4)
+    hm = fetch_heightmap(bridge, WORLD, Bounds2D((0, 0), (3, 0)), need_top=True)
+    assert (hm.heights == EMPTY_Y).all() and not hm.filled().any()
+    assert [r["op"] for r in fake.requests] == ["get_heightmap"]
+
+
+def test_fetch_heightmap_reads_a_lone_surface_at_minus_one_as_real(fake: FakeBridge, bridge: Bridge) -> None:
+    fake.worlds[WORLD].edits[(300, -1, 0)] = fake.worlds[WORLD].index_of(STONE)
+    hm = fetch_heightmap(bridge, WORLD, Bounds2D((300, 0), (301, 0)), need_top=True)
+    assert [hm.height(300, 0), hm.height(301, 0)] == [-1, None]
+    assert hm.filled().tolist() == [[True, False]]
 
 
 def test_summary_and_ascii_count_surfaces_below_zero() -> None:

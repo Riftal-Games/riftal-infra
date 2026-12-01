@@ -1,8 +1,9 @@
 {
   "generator": "normal",
   "seed": 20260907,
-  "bounds": {"min": [56, 50, -12], "max": [72, 77, 6]},
+  "bounds": {"min": [-496, -64, -496], "max": [511, -64, 511]},
   "steps": [
+    {"build": "fill_box", "spec": "specs/plots_bedrock.json"},
     {"build": "arch", "spec": "specs/plots_gate.json", "palette": "mine_stone"}
   ]
 }

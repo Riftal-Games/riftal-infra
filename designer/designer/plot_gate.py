@@ -1,9 +1,9 @@
-"""The plots level's layout rules over its index entries (spec 017 criteria 3 and 15, spec 032 criterion 1).
+"""The plots level's gate against its grid, its edge and its PvP zones (spec 032 criterion 1).
 
-The cell grid and the world edge are two regions of the ``plots`` world, each found by its tag, with the maths of
-riftal-game's ``PlotGrid``: cells sit ``max_plot_side_chunks + border_chunks`` chunks apart round the grid's centre chunk,
-and a cell exists only when its whole reserved square lies inside the grid. The gate is closed to every change, so its
-region may share no block with a reserved square, a PvP zone or the outside of the edge.
+``plot_grid_valid`` owns the shape of the grid and the edge. This check takes them as valid and asks where the gate may
+stand: riftal-game's ``PlotGrid`` puts cells ``max_plot_side_chunks + border_chunks`` chunks apart round the grid's centre
+chunk, a cell exists only when its whole reserved square lies inside the grid, and the gate is closed to every change, so
+its region may share no block with a reserved square, a PvP zone or the outside of the edge.
 """
 
 from __future__ import annotations
@@ -29,44 +29,18 @@ def _meet(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
     return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
 
 
-def _shape(region: NamedRegion) -> tuple[list[str], int]:
-    """What is wrong with a grid or edge region, and its chunks per side."""
-    x0, z0, x1, z1 = _footprint(region.bounds)
-    problems = []
-    if any(v % CHUNK for v in (x0, z0)) or any((v + 1) % CHUNK for v in (x1, z1)):
-        problems.append(f"{region.name!r} does not start and end on chunk edges in x and z")
-    if x1 - x0 != z1 - z0:
-        problems.append(f"{region.name!r} is not square")
-    side = (x1 + 1 - x0) // CHUNK
-    if side % 2 == 0:
-        problems.append(f"{region.name!r} has an even {side} chunks a side, so it has no centre chunk")
-    return problems, side
-
-
-def plots_layout(index: WorldIndex, world: str, location: str, max_plot_side_chunks: int, border_chunks: int) -> Check:
-    """Every way the ``plots`` level's regions break the rules above, or ``ok`` when none does."""
+def plot_gate_valid(index: WorldIndex, world: str, location: str, max_plot_side_chunks: int, border_chunks: int) -> Check:
+    """Every way the ``plots`` level's gate breaks the rules above, or ``ok`` when none does."""
     found = {tag: _tagged(index, world, tag) for tag in (GRID_TAG, EDGE_TAG, GATE_TAG)}
     if bad := [f"{len(found[tag])} regions tagged {tag!r} in {world!r}, not one" for tag in found if len(found[tag]) != 1]:
         return Check(False, "; ".join(bad))
     (grid,), (edge,), (gate,) = found[GRID_TAG], found[EDGE_TAG], found[GATE_TAG]
-    problems: list[str] = []
-    sides = {}
-    for region in (grid, edge):
-        wrong, sides[region.name] = _shape(region)
-        problems += wrong
-    if problems:
-        return Check(False, "; ".join(problems))
     g, e, w = _footprint(grid.bounds), _footprint(edge.bounds), _footprint(gate.bounds)
-    if not (e[0] <= g[0] and e[1] <= g[1] and g[2] <= e[2] and g[3] <= e[3]):
-        problems.append(f"{grid.name!r} is not inside {edge.name!r}")
-    half, edge_half = (sides[grid.name] - 1) // 2, (sides[edge.name] - 1) // 2
-    centre, edge_centre = (g[0] // CHUNK + half, g[1] // CHUNK + half), (e[0] // CHUNK + edge_half, e[1] // CHUNK + edge_half)
-    if centre != edge_centre:
-        problems.append(f"{grid.name!r} is centred on chunk {centre}, {edge.name!r} on chunk {edge_centre}")
+    problems: list[str] = []
+    half = (g[2] + 1 - g[0]) // CHUNK // 2
+    centre = (g[0] // CHUNK + half, g[1] // CHUNK + half)
     reach, spacing = (max_plot_side_chunks - 1) // 2, max_plot_side_chunks + border_chunks
-    if half < reach:
-        problems.append(f"{grid.name!r} holds no whole {max_plot_side_chunks}-chunk plot")
-    else:
+    if half >= reach:
         rings = (half - reach) // spacing
         for i in range(-rings, rings + 1):
             for j in range(-rings, rings + 1):

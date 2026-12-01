@@ -788,7 +788,7 @@ check "a pit ring the delivered index holds no mine set for is caught" \
 # refuses every break but a crafting table in a zone no registered fragment
 # declares an interior for. The pit and plots are the seeded zones with no
 # fragment: the pit's mines are the position sets pit_index.json delivers, and
-# plots holds no mine, so neither is a worlds entry.
+# plots has no mines, so custody gives it its own rule, not a worlds entry.
 unregistered() {
   comm -23 <(tr ' ' '\n' <<<"$2" | grep -v -e '^pit$' -e '^plots$' | grep . | sort -u) \
     <(sed -n '/^worlds:/,/^[^[:space:]]/s/^  \([a-z0-9_]*\): "worlds\/\1\.json"$/\1/p' "$1" | sort -u)

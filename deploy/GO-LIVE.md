@@ -3,8 +3,8 @@
 The go-live runbook of the riftal-pm workspace's spec 016 (criterion 6). The
 loop rehearses every step but the last on staging, the dev machine. The last,
 choosing and paying for a host and opening it to players, is Nasir's, and so
-is running any step here on that host. It holds its first two pre-open steps;
-the steps spec 016's other criteria need join ahead of the last as they land.
+is running any step here on that host. It holds the pre-open steps below; the
+steps spec 016's other criteria need join ahead of the last as they land.
 
 ## 1. Write-latency probe, before the host first takes anyone
 
@@ -139,3 +139,37 @@ Before the launch deploy:
 Running the wipe on the host is Nasir's, as `WIPE.md` says. Rehearse it on
 staging under spec 016 criterion 6; only the run on the chosen host is the
 go-live result, as in step 1.
+
+## 4. Binary log retention confirmed, before the database holds anything
+
+ADR 005 names the MySQL binary log as the only per-change history of a balance,
+and `README.md` (Binary log retention) records the retention it must keep: the
+log on, `ROW` format, `FULL` row images, 30 days before automatic purge
+(riftal-infra#268). `production/compose.yaml` sets those as flags on the
+`mysql` service. This step reads them back from the running server, since the
+compose says what should happen and the server says what did.
+
+From a checkout of this repository at the release, start `mysql` alone, so no
+instance has connected to it, and wait until it is healthy. Use the same
+`--env-file` for both commands:
+
+```sh
+docker compose --env-file <the env file> -f deploy/production/compose.yaml \
+  up -d mysql
+
+docker compose --env-file <the env file> -f deploy/production/compose.yaml \
+  exec -T mysql bash -c \
+  'MYSQL_HOST=127.0.0.1 MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" bash -s' \
+  < deploy/binlog-check.sh
+```
+
+The script runs inside the `mysql` container, which publishes no port, and
+takes the root password from that container's own environment, so no secret
+reaches the host's command line. It must print `binlog-check: PASS` and exit 0.
+Exit 1 names each setting that differs, and the database does not open to
+players: a server that keeps less than 30 days is a lost audit trail, found
+only when it is needed. Any other output, or no output, is not a pass.
+
+Rehearse it on staging under spec 016 criterion 6: start `mysql` from the
+production compose on the dev machine, quote the `PASS` line, and cite that run
+as the rehearsal. Only the run on the chosen host is the go-live result, as in step 1.

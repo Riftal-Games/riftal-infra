@@ -152,11 +152,11 @@ delivered copy and the pit index. RiftalMines loads on `instance` alone, so on
 `instance-b` that copy sits unread. RiftalGangs bundles none; it finds the contested mine in the
 delivered copy and refuses to enable without it. It loads on `instance` alone
 (riftal-infra#697), so on `instance-b` that copy sits unread. RiftalPlots reads its
-`plots_grid` and `plots_edge` regions from the delivered copy (riftal-game#1657, #1656). It
-names worlds, never instances, so every instance gets the same one and a split
-changes no map data. An
-instance started without the mount stops before PocketMine does, naming the
-path. A `wslc run` of either instance needs the same `-v` and command.
+`plots_grid` and `plots_edge` regions from the delivered copy (riftal-game#1657, #1656),
+and refuses to enable on an instance that loads the `plots` level unless the copy
+holds exactly one region of each tag. The index names worlds, never instances, so
+every instance gets the same one and a split changes no map data. An instance
+started without the mount stops before PocketMine does, naming the path. A `wslc run` of either instance needs the same `-v` and command.
 
 ## The pit index and mine sets
 

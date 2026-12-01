@@ -145,6 +145,10 @@ checks:
   - check: offdisk_clear
     zone: pit
     world: pit
+  - check: plot_grid_valid
+    zone: plots
+    grid: plots_grid
+    edge: plots_edge
   - check: pit_matches_handoff
     id: pit_matches_handoff
     zone: pit
@@ -171,7 +175,7 @@ checks:
     world: plots
     from: prison_gate
     to: "64,64,1"
-  - check: plots_layout
+  - check: plot_gate_valid
     zone: plots
     world: plots
     location: prison_gate

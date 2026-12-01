@@ -172,8 +172,9 @@ def _render(bridge: Bridge, options: argparse.Namespace) -> str:
 def _fetch_slice(bridge: Bridge, world: str, bounds: Bounds) -> Region:
     """``bounds`` is the slice layer and the one beneath it; at the world's floor, only the slice layer.
 
-    The toolkit holds no world height range, so the bridge's ``OUT_OF_WORLD`` is what marks the
-    floor. A slice layer that is itself outside the world is refused by the second fetch.
+    The bridge's ``OUT_OF_WORLD`` marks the floor, so the layer beneath is requested without
+    clamping to ``WORLD_MIN_Y``. A slice layer that is itself outside the world is refused by the
+    second fetch.
     """
     try:
         return fetch_region(bridge, world, bounds)

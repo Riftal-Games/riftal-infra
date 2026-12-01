@@ -11,6 +11,15 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_MYSQL_NOT_DIGEST     mysql's image is anything but a literal
                                   mysql@sha256:<64 hex>, so a moving tag such
                                   as mysql:8 cannot reach production
+  PRODUCTION_MYSQL_BINLOG         mysql's command: lacks one of
+                                  --binlog-format=ROW, --binlog-row-image=FULL,
+                                  --binlog-expire-logs-seconds=2592000 and
+                                  --binlog-expire-logs-auto-purge=ON, finally
+                                  sets one to another value, or turns the binary
+                                  log off, in any spelling mysqld accepts; or
+                                  mysql sets entrypoint:, which could start
+                                  mysqld with other flags. So retention is never
+                                  left to an image default
   PRODUCTION_INSTANCE_UNPINNED    the instance's image is not a literal
                                   name:tag, or the tag is latest
   PRODUCTION_INSTANCE_NO_DEFINITION  no env_file: entry is an
@@ -40,6 +49,7 @@ Exit 0 when clean, 1 when there are findings, 2 when the input is unreadable.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -64,6 +74,14 @@ from check_port_policy import Finding
 SERVICES = {"mysql", "instance"}
 MYSQL_DIGEST_RE = re.compile(r"^mysql@sha256:[0-9a-f]{64}$")
 DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools", re.I)
+# Keyed by the normalised option name. Each value is what
+# deploy/binlog-check.sh reads back from the running server.
+BINLOG_FLAGS = {
+    "binlog-format": ("ROW",),
+    "binlog-row-image": ("FULL",),
+    "binlog-expire-logs-seconds": ("2592000",),
+    "binlog-expire-logs-auto-purge": ("ON", "1", "TRUE"),
+}
 OWNED_KEYS = ("command", "entrypoint", "healthcheck", "volumes_from")
 OWNED_ENVIRONMENT = ("POCKETMINE_ARGS", "RIFTAL_LEVEL_ZONES")
 
@@ -73,6 +91,43 @@ def read_text(path):
         return Path(path).read_text(encoding="utf-8")
     except OSError:
         return ""
+
+
+def option(token):
+    """Return (name, value) as mysqld reads a --option token, else None.
+
+    mysqld reads _ as -, drops a leading loose-, reads skip- and disable- as the
+    option off and enable- as it on, and a boolean given no value as on.
+    """
+    if not token.startswith("--"):
+        return None
+    name, equals, value = token[2:].partition("=")
+    name = name.replace("_", "-")
+    if name.startswith("loose-"):
+        name = name[len("loose-"):]
+    for prefix, state in (("skip-", "OFF"), ("disable-", "OFF"), ("enable-", "ON")):
+        if name.startswith(prefix):
+            return name[len(prefix):], state
+    return name, value.upper() if equals else "ON"
+
+
+def command_flags(command):
+    """Map each normalised option name to the value mysqld ends up with."""
+    if isinstance(command, str):
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            tokens = []
+    elif isinstance(command, list):
+        tokens = [str(token) for token in command]
+    else:
+        tokens = []
+    flags = {}
+    for token in tokens:
+        parsed = option(token)
+        if parsed is not None:
+            flags[parsed[0]] = parsed[1]
+    return flags
 
 
 def lint(path, root, document, findings):
@@ -120,6 +175,28 @@ def lint(path, root, document, findings):
                 "PRODUCTION_MYSQL_NOT_DIGEST",
                 "services.mysql",
                 f"image {image!r} is not a literal mysql@sha256:<64 hex>.",
+            )
+
+        flags = command_flags(mysql.get("command"))
+        for name, accepted in BINLOG_FLAGS.items():
+            if flags.get(name) not in accepted:
+                add(
+                    "PRODUCTION_MYSQL_BINLOG",
+                    "services.mysql",
+                    f"command: does not finally set --{name}={accepted[0]}.",
+                )
+        if flags.get("log-bin") == "OFF":
+            add(
+                "PRODUCTION_MYSQL_BINLOG",
+                "services.mysql",
+                "command: turns the binary log off.",
+            )
+        if "entrypoint" in mysql:
+            add(
+                "PRODUCTION_MYSQL_BINLOG",
+                "services.mysql",
+                "sets entrypoint:, so the flags in command: are not the ones "
+                "mysqld starts with.",
             )
 
     instance = services.get("instance")

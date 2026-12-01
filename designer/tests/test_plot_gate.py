@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from designer import checks as checks_mod
@@ -17,9 +17,9 @@ from designer.builders import BUILDERS
 from designer.builders.arch import ArchSpec, build_arch
 from designer.builders.base import Palette
 from designer.config import PROJECT_ROOT
-from designer.level import LevelError, Saved, build_level, load_recipe
-from designer.plots_layout import plots_layout
-from designer.region import Bounds
+from designer.level import LevelError, Saved, build_level, input_hashes, load_recipe
+from designer.plot_gate import plot_gate_valid
+from designer.region import Bounds, fetch_region
 from designer.world_index import Location, NamedRegion, WorldIndex
 from tests import fake_bridge
 from tests.fake_bridge import FakeBridge, FakeWorld
@@ -27,6 +27,7 @@ from tests.fake_bridge import FakeBridge, FakeWorld
 WORLD = "plots"
 STRIP = (48, 79)
 FLOOR = "minecraft:cobblestone"
+CUT = {"min": [-80, -64, -80], "max": [95, -64, 95]}
 
 
 def _read(name: str) -> Any:
@@ -90,10 +91,13 @@ def test_the_arch_is_a_registered_builder_and_a_spec_missing_a_field_is_refused(
         ArchSpec.from_dict({k: v for k, v in _read("specs/plots_gate.json").items() if k != "stand"})
 
 
-def test_the_committed_recipe_builds_the_spec_column_and_names_exactly_the_committed_entries(spec: ArchSpec, index: WorldIndex) -> None:
+def test_the_committed_recipe_floors_the_square_then_builds_the_column_above_its_bounds(spec: ArchSpec, index: WorldIndex) -> None:
     recipe = load_recipe("plots")
     assert (recipe.generator, recipe.seed) == (index.world(WORLD).generator, index.world(WORLD).seed) == ("normal", 20260907)
-    assert [(s.build, s.spec) for s in recipe.steps] == [("arch", "specs/plots_gate.json")] and recipe.bounds == spec.column()
+    assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [("fill_box", "specs/plots_bedrock.json", None), ("arch", "specs/plots_gate.json", "mine_stone")]
+    column = spec.column()
+    assert recipe.bounds.max[1] < column.min[1]
+    assert all(recipe.bounds.min[a] <= column.min[a] and column.max[a] <= recipe.bounds.max[a] for a in (0, 2))
     assert Location.from_json(spec.standing().to_json()) == index.resolve("prison_gate")
     assert spec.region() == index.resolve("plots_gate")
 
@@ -109,7 +113,7 @@ def test_the_gate_stands_in_a_border_strip_beside_the_centre_cell_clear_of_every
     box = index.resolve("plots_gate").bounds
     assert STRIP[0] <= box.min[0] and box.max[0] <= STRIP[1]
     assert box.max[2] < 16 * 3 and box.min[2] > -16 * 2
-    assert plots_layout(index, WORLD, "prison_gate", 5, 2).ok
+    assert plot_gate_valid(index, WORLD, "prison_gate", 5, 2).ok
 
 
 def test_the_committed_pit_index_names_the_arch_opening_as_plots_exit_and_a_forecourt_doorway_as_portal_plots(spec: ArchSpec) -> None:
@@ -136,7 +140,7 @@ def test_the_forecourt_floor_fills_only_air_under_the_forecourt_and_carries_the_
 
 
 def _refused(index: WorldIndex) -> str:
-    result = plots_layout(index, WORLD, "prison_gate", 5, 2)
+    result = plot_gate_valid(index, WORLD, "prison_gate", 5, 2)
     assert not result.ok
     return result.detail
 
@@ -170,20 +174,6 @@ def test_a_gate_outside_the_edge_is_refused(index: WorldIndex) -> None:
     assert "'plots_gate' is not inside 'plots_edge'" in _refused(index)
 
 
-@pytest.mark.parametrize(("region", "box", "match"), [
-    pytest.param("plots_grid", {"min": (-495, 0, -496)}, "'plots_grid' does not start and end on chunk edges", id="grid-off-chunk-edge"),
-    pytest.param("plots_grid", {"max": (511, 255, 495)}, "'plots_grid' is not square", id="grid-not-square"),
-    pytest.param("plots_grid", {"max": (527, 255, 527)}, "'plots_grid' has an even 64 chunks", id="grid-even-sided"),
-    pytest.param("plots_edge", {"min": (-512, 0, -512), "max": (511, 255, 511)}, "'plots_edge' has an even 64 chunks", id="edge-even-sided"),
-    pytest.param("plots_grid", {"min": (-512, 0, -512), "max": (527, 255, 527)}, "'plots_grid' is not inside 'plots_edge'", id="grid-outside-edge"),
-    pytest.param("plots_edge", {"min": (-512, 0, -496), "max": (527, 255, 511)}, "'plots_edge' is not square", id="edge-not-square"),
-    pytest.param("plots_edge", {"min": (-528, 0, -528), "max": (511, 255, 511)}, "centred on chunk (0, 0), 'plots_edge' on chunk (-1, -1)", id="centres-differ"),
-])
-def test_a_grid_or_edge_that_breaks_the_chunk_rules_is_refused(index: WorldIndex, region: str, box: dict[str, Any], match: str) -> None:
-    _move(index, region, **box)
-    assert match in _refused(index)
-
-
 @pytest.mark.parametrize("tag", ["plot_grid", "world_edge", "plot_gate"])
 def test_a_missing_or_repeated_region_is_refused(index: WorldIndex, tag: str) -> None:
     [only] = [r for r in index.regions if tag in r.tags and r.world == WORLD]
@@ -196,18 +186,22 @@ def test_a_missing_or_repeated_region_is_refused(index: WorldIndex, tag: str) ->
 
 def test_a_location_outside_the_gate_or_absent_is_refused(index: WorldIndex) -> None:
     index.add_location(Location("far", WORLD, (200, 65, 200)), replace=True)
-    assert plots_layout(index, WORLD, "far", 5, 2).detail == "'far' is not a location inside 'plots_gate'"
-    assert "'nowhere' is not in the index" in plots_layout(index, WORLD, "nowhere", 5, 2).detail
+    assert plot_gate_valid(index, WORLD, "far", 5, 2).detail == "'far' is not a location inside 'plots_gate'"
+    assert "'nowhere' is not in the index" in plot_gate_valid(index, WORLD, "nowhere", 5, 2).detail
 
 
 @pytest.fixture
 def level_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeBridge) -> Path:
-    for name in ("levels/plots.json", "specs/plots_gate.json"):
+    """The committed recipe and specs with the floor cut to eleven chunks a side, since 63 would build slowly on the fake."""
+    for name in ("levels/plots.json", "specs/plots_gate.json", "specs/plots_bedrock.json"):
         (tmp_path / name).parent.mkdir(exist_ok=True)
-        shutil.copy(PROJECT_ROOT / name, tmp_path / name)
+        data = _read(name)
+        if "bounds" in data:
+            data["bounds"] = CUT
+        (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
     (tmp_path / "mines.yml").write_text("worlds:\n  mine_x: worlds/mine_x.json\n", encoding="utf-8")
     monkeypatch.setattr(fake_bridge, "ALLOWED_BLOCKS", fake_bridge.ALLOWED_BLOCKS | {FLOOR, "minecraft:stone_bricks", "minecraft:polished_andesite"})
-    fake.worlds[WORLD] = FakeWorld(((-64, -64), (255, 255)))
+    fake.worlds[WORLD] = FakeWorld(((-96, -96), (111, 111)))
     return tmp_path
 
 
@@ -215,12 +209,23 @@ def _build(bridge: Bridge, root: Path, checks_path: Path | None = None) -> Path:
     return build_level(bridge, WORLD, lambda: Saved("sha256:image", "bridge", "toolkit", 4096), root=root, checks_path=checks_path, mines_config=root / "mines.yml")
 
 
-def test_the_committed_plots_level_builds_with_prison_gate_and_its_lock_covers_the_arch(fake: FakeBridge, bridge: Bridge, level_root: Path) -> None:
+def test_the_plots_level_builds_the_floor_and_the_gate_and_its_lock_names_both_specs(fake: FakeBridge, bridge: Bridge, level_root: Path) -> None:
     lock = json.loads(_build(bridge, level_root).read_text(encoding="utf-8"))
-    assert (lock["zone"], lock["generator"], lock["seed"]) == (WORLD, "normal", 20260907)
-    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_gate.json", "palette:mine_stone"}
+    assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == (WORLD, "normal", 20260907, CUT)
+    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json", "specs/plots_gate.json", "palette:mine_stone"}
     assert "scan_items" in [r["op"] for r in fake.requests]
     assert len(lock["content_sha256"]) == 64
+    pad = fetch_region(bridge, WORLD, Bounds((56, 63, -12), (72, 63, 6)))
+    assert {pad.palette[i] for i in np.unique(pad.blocks)} == {FLOOR}
+    floor = fetch_region(bridge, WORLD, Bounds.from_json(CUT))
+    assert {floor.palette[i] for i in np.unique(floor.blocks)} == {"minecraft:bedrock"}
+
+
+def test_the_committed_lock_names_the_recipe_the_gate_spec_and_the_palette() -> None:
+    lock = json.loads((PROJECT_ROOT / "levels/plots.lock.json").read_text(encoding="utf-8"))
+    recipe = load_recipe("plots")
+    assert (lock["zone"], lock["bounds"]) == (WORLD, recipe.bounds.to_json())
+    assert lock["inputs"] == input_hashes(recipe)
 
 
 def test_a_build_whose_gate_would_meet_a_reserved_square_is_refused_before_any_lock(fake: FakeBridge, bridge: Bridge, level_root: Path) -> None:
