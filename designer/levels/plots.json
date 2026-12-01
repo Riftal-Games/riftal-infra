@@ -1,0 +1,8 @@
+{
+  "generator": "normal",
+  "seed": 20260907,
+  "bounds": {"min": [-496, -64, -496], "max": [511, -64, 511]},
+  "steps": [
+    {"build": "fill_box", "spec": "specs/plots_bedrock.json"}
+  ]
+}

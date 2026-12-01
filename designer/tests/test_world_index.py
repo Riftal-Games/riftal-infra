@@ -28,7 +28,8 @@ def test_committed_file_names_the_spec_worlds(index: WorldIndex) -> None:
     assert (index.version, index.default_world, index.world("design").role) == (1, "design", "design")
     # riots makes a world a safe zone through a region's safe_zone tag. A ranked mine's region is its reset interior.
     mines = [NamedRegion(f"mine_{m}_safe_zone", f"mine_{m}", (-16, 40, -16), (15, 50, 15), ["mine", "safe_zone"]) for m in "abc"]
-    assert index.regions == [NamedRegion("lumber_safe_zone", "lumber", (-32, 40, -32), (31, 63, 31), ["mine", "safe_zone"]), *mines]
+    plots = [NamedRegion(name, "plots", (-496, -64, -496), (511, 319, 511), [tag]) for name, tag in (("plots_edge", "world_edge"), ("plots_grid", "plot_grid"))]
+    assert index.regions == [NamedRegion("lumber_safe_zone", "lumber", (-32, 40, -32), (31, 63, 31), ["mine", "safe_zone"]), *mines, *plots]
     assert {w.name: w.extra["rank"] for w in index.worlds if w.role == "ore_mine"} == {"mine_a": "A", "mine_b": "B", "mine_c": "C"}
     assert {(w.generator, w.seed) for w in index.worlds if w.name not in (*LEVEL_ZONES, "pit")} == {("normal", 20260907)}
     assert {(index.world(n).generator, index.world(n).seed) for n in LEVEL_ZONES} == {("normal", 23)}
