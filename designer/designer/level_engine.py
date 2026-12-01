@@ -279,9 +279,14 @@ def _config_digest_in(path: Path, reported: str) -> str:
         if blob is None or hashlib.sha256(blob).hexdigest() != reported:
             raise LevelError(f"sha256:{reported} is neither the config digest sha256:{digest} nor a manifest or index in the saved image, so its form cannot be told")
         doc = json.loads(blob)
-        if doc.get("config", {}).get("digest") != f"sha256:{digest}" and not isinstance(doc.get("manifests"), list):
-            raise LevelError(f"sha256:{reported} is a blob of the saved image but not its manifest or an index, so its form cannot be told")
-        return f"sha256:{digest}"
+        if doc.get("config", {}).get("digest") == f"sha256:{digest}":
+            return f"sha256:{digest}"
+        for entry in doc.get("manifests") or []:
+            child = str(entry.get("digest", "")).removeprefix("sha256:")
+            body = read(f"blobs/sha256/{child}")
+            if body is not None and hashlib.sha256(body).hexdigest() == child and json.loads(body).get("config", {}).get("digest") == f"sha256:{digest}":
+                return f"sha256:{digest}"
+        raise LevelError(f"sha256:{reported} is a blob of the saved image but not its manifest, nor an index leading to the manifest of sha256:{digest}, so its form cannot be told")
 
 
 def read_tree(data: bytes) -> tuple[str, int, dict[str, Any]]:

@@ -45,11 +45,13 @@ def tar_of(files: dict[str, bytes]) -> bytes:
     return out.getvalue()
 
 
-def image_tar(manifest: bytes = MANIFEST_BLOB, config: bytes | None = CONFIG_BLOB, index: bytes = INDEX_BLOB, listed: object = None) -> bytes:
+def image_tar(manifest: bytes = MANIFEST_BLOB, config: bytes | None = CONFIG_BLOB, index: bytes = INDEX_BLOB, listed: object = None, extra: bytes = b"") -> bytes:
     """What ``image save`` writes on either runtime: an OCI layout with the legacy ``manifest.json`` beside it."""
     files = {f"blobs/sha256/{hashlib.sha256(b).hexdigest()}": b for b in (manifest, index)}
     if config is not None:
         files[f"blobs/sha256/{hashlib.sha256(config).hexdigest()}"] = config
+    if extra:
+        files[f"blobs/sha256/{hashlib.sha256(extra).hexdigest()}"] = extra
     files["manifest.json"] = json.dumps([{"Config": f"blobs/sha256/{CONFIG}"}] if listed is None else listed).encode()
     return tar_of(files)
 
@@ -427,10 +429,11 @@ def test_the_lock_records_the_config_digest_whichever_form_the_engine_reports(fa
 @pytest.mark.parametrize(("what", "match"), [
     ("tag", "not a sha256 id"),
     ("unknown", "its form cannot be told"),
-    ("layer", "not its manifest or an index"),
+    ("layer", "not its manifest"),
     ("no_config", "no config blob"),
     ("two_images", "exactly one image"),
-    ("foreign_manifest", "not its manifest or an index"),
+    ("foreign_manifest", "not its manifest"),
+    ("foreign_index", "not its manifest, nor an index"),
     ("save_failed", "image save failed"),
 ])
 def test_an_image_whose_config_digest_cannot_be_told_refuses_and_writes_no_lock(fake: FakeBridge, root: Path, what: str, match: str) -> None:
@@ -451,6 +454,11 @@ def test_an_image_whose_config_digest_cannot_be_told_refuses_and_writes_no_lock(
     elif what == "foreign_manifest":
         engine.image_id = f"sha256:{hashlib.sha256(foreign).hexdigest()}"
         engine.saved_image = image_tar(manifest=foreign)
+    elif what == "foreign_index":
+        other = json.dumps({"schemaVersion": 2, "config": {"digest": "sha256:" + "0" * 64}, "layers": []}).encode()
+        stray = json.dumps({"schemaVersion": 2, "manifests": [{"digest": f"sha256:{hashlib.sha256(other).hexdigest()}"}]}).encode()
+        engine.image_id = f"sha256:{hashlib.sha256(stray).hexdigest()}"
+        engine.saved_image = image_tar(index=stray, extra=other)
     else:
         engine.save_error = b"no such image"
     with pytest.raises(LevelError, match=match):
