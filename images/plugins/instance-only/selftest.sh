@@ -786,10 +786,11 @@ check "a pit ring the delivered index holds no mine set for is caught" \
 # Zones in the space-separated list $2 that the worlds section of config $1
 # does not register under its own name and fragment file. RiftalCustody
 # refuses every break but a crafting table in a zone no registered fragment
-# declares an interior for. The pit is the one seeded zone with no fragment: its
-# mines are the position sets pit_index.json delivers, not a worlds entry.
+# declares an interior for. The pit and plots are the seeded zones with no
+# fragment: the pit's mines are the position sets pit_index.json delivers, and
+# plots holds no mine, so neither is a worlds entry.
 unregistered() {
-  comm -23 <(tr ' ' '\n' <<<"$2" | grep -v '^pit$' | grep . | sort -u) \
+  comm -23 <(tr ' ' '\n' <<<"$2" | grep -v -e '^pit$' -e '^plots$' | grep . | sort -u) \
     <(sed -n '/^worlds:/,/^[^[:space:]]/s/^  \([a-z0-9_]*\): "worlds\/\1\.json"$/\1/p' "$1" | sort -u)
 }
 compose_zones="$(jq -r '.services.instance.environment.RIFTAL_LEVEL_ZONES // ""' <<<"$real")"

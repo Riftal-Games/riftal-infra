@@ -8,10 +8,11 @@
 # selftest.sh compares to that file. The plugin fills an absent top-level key
 # from its shipped config, so each is carried here, where a change to it is
 # seen. `worlds` names lumber, mine_a, mine_b, mine_c, quarry and farm, the
-# zones an instance seeds (RIFTAL_LEVEL_ZONES). RiftalMines
+# mined zones an instance seeds (RIFTAL_LEVEL_ZONES). RiftalMines
 # loads each for resets and declares its interior, which RiftalCustody needs
 # before it lets a block break there, so a seeded zone missing from `worlds`
-# cannot be mined; selftest.sh fails on one. A level the server already holds
+# cannot be mined; selftest.sh fails on one. The pit and plots are seeded but
+# hold no mine fragment, so they are not listed. A level the server already holds
 # as its default loads again without harm, so mine_a is listed too. The schema
 # is the one compose creates, riftal_dev (images/compose.yaml), not the shipped
 # riftal.
