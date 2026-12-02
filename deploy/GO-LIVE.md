@@ -523,11 +523,12 @@ here.
 
 ### Step 9. Each release after the first
 
-From the alpha's second release on, steps 3, 4, 5, 6 and 8 repeat for the new
-tag, and two checks join them. Steps 1 and 2 do not repeat: the secrets and
-the volumes stay. Step 7 does not repeat either: it is the rehearsal on a host
-that holds no player's data yet, and a later restore takes its form only when
-Nasir calls for one.
+From the alpha's second release on, the new tag goes through, in this order:
+the custody check and the grants check below, step 3, step 4, the stop of the
+outgoing instance and `backup` below, step 5, step 6 and step 8. Steps 1 and 2
+do not repeat: the secrets and the volumes stay. Step 7 does not repeat
+either: it is the rehearsal on a host that holds no player's data yet, and a
+later restore takes its form only when Nasir calls for one.
 
 Before the outgoing tag's instance is replaced, and after any restart nobody
 asked for, read the instance's logs with `custody-alert-check.sh` in a one-off
@@ -565,3 +566,41 @@ The pass is exit 0 and one `GRANTS REVOKE OK:` line. Exit 1 names each new
 REVOKE and the instance holding the older tag, exit 2 is never a pass, and
 either one stops `migrate` from running. A file whose sha256 differs from the
 older tag's `org.riftal.grants-sha256` label exits 2.
+
+Before step 5 runs on the new tag, stop the outgoing instance and `backup`.
+Step 5's `up` replaces each container on another image, and it stops a
+container it replaces with SIGTERM and, 10 s later, a kill, since
+`alpha/compose.yaml` sets no `stop_grace_period`. For the instance that is the
+kill step 7 forbids, on a level that holds alpha data. For `backup` it can end
+a run part way and leave its `.lock` behind (`README.md`, Stale lock sweep,
+and `WIPE.md` step 2). Stop the instance as in step 7:
+
+```sh
+A="$(dc ps -q alpha)"
+T1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf 'stop\n' | docker attach --sig-proxy=false "$A"
+docker wait "$A"
+docker logs --since "$T1" "$A" 2>&1 | grep -F 'Stopping other threads'
+```
+
+The pass is `0` from `docker wait` and the `Stopping other threads` line.
+Anything else is a stop, and step 5 does not run. Its `restart: on-failure`
+leaves the instance stopped after a clean exit, so nothing starts the outgoing
+tag again before step 5. Then stop `backup` between two runs, reading its log
+as step 7 says:
+
+```sh
+dc logs --no-color --tail 3 backup
+dc stop -t 10 backup
+```
+
+With both stopped, step 5's `up` replaces them on the new tag and starts
+`backup` before the instance, and the new `backup`'s first run races the new
+instance's boot as step 5 describes.
+
+Run step 5 with `ALPHA_BIND` unset in the shell and absent from `$SECRETS`,
+which `dc` reads for its variables, so the new tag's instance publishes on
+`127.0.0.1` only, whatever the outgoing one bound. Steps 6 and 8 pass on it
+before the alpha reopens. Reopening is Nasir's widening again, as in "The
+names every step uses", and a new bind changes the instance's ports, so `up`
+replaces the instance for it: stop it as above first.
