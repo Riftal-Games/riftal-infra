@@ -15,20 +15,22 @@ trap 'rm -rf "$DIR"' EXIT
 rep() { local out='' i; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '%s' "$out"; }
 git_in() { git -C "$1" -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false -c core.autocrlf=false "${@:2}"; }
 
-# repo <name> <file content or ->: a repository whose first commit is clean, the
-# second adds the content, the third removes it.
+# repo <name> <file content or -> [file]: a repository whose first commit is
+# clean, the second adds the content to the file (config by default), the third
+# removes it.
 repo() {
-  local name="$1" content="$2" path="$DIR/$1"
+  local name="$1" content="$2" file="${3:-config}" path="$DIR/$1"
   mkdir -p "$path"
   git -C "$path" init -q
   printf 'clean\n' >"$path/readme"
   git_in "$path" add readme
   git_in "$path" commit -q -m clean
   if [ "$content" != - ]; then
-    printf '%s\n' "$content" >"$path/config"
-    git_in "$path" add config
+    mkdir -p "$(dirname "$path/$file")"
+    printf '%s\n' "$content" >"$path/$file"
+    git_in "$path" add "$file"
     git_in "$path" commit -q -m plant
-    git_in "$path" rm -q config
+    git_in "$path" rm -q "$file"
     git_in "$path" commit -q -m remove
   fi
 }
@@ -90,6 +92,46 @@ expect 0 "no credential" "a required interpolation" ref
 
 repo marker "MYSQL_PASSWORD=selftest$(rep 0 20)"
 expect 0 "no credential" "a throwaway marker in the value" marker
+
+# The exemptions look at the value, never at the file or the rest of the line.
+leak="s3cretValue$(rep z 8)"
+repo in-example "MYSQL_ROOT_PASSWORD=$leak" deploy/alpha/secrets.env.example
+expect 1 "assigned a literal" "a literal in a secrets.env.example" in-example
+repo in-selftest "MYSQL_ROOT_PASSWORD=$leak" scripts/foo-selftest.sh
+expect 1 "assigned a literal" "a literal in a file named selftest" in-selftest
+repo in-init "MYSQL_ROOT_PASSWORD=$leak" pkg/__init__.py
+expect 1 "assigned a literal" "a literal in a file named __init__" in-init
+repo with-var "MYSQL_PASSWORD=$leak"' client --host "$host"'
+expect 1 "assigned a literal" "a literal beside a variable on the same line" with-var
+repo plus-line "++ MYSQL_ROOT_PASSWORD=$leak"
+expect 1 "assigned a literal" "an added line that starts with ++ " plus-line
+
+repo binary -
+printf 'MYSQL_ROOT_PASSWORD=%s\n\0\n' "$leak" >"$DIR/binary/blob"
+git_in "$DIR/binary" add blob
+git_in "$DIR/binary" commit -q -m blob
+expect 1 "assigned a literal" "a literal in a file git takes for binary" binary
+
+mkdir "$DIR/root-commit"
+git -C "$DIR/root-commit" init -q
+printf 'MYSQL_ROOT_PASSWORD=%s\n' "$leak" >"$DIR/root-commit/config"
+git_in "$DIR/root-commit" add config
+git_in "$DIR/root-commit" commit -q -m first
+git_in "$DIR/root-commit" rm -q config
+git_in "$DIR/root-commit" commit -q -m remove
+expect 1 "assigned a literal" "a literal in the root commit" root-commit
+
+leak="never-appears-in-output"
+repo marker-var "MYSQL_PASSWORD=selftest$(rep 0 20)"' client --host "$host"'
+expect 0 "no credential" "a throwaway value beside a variable" marker-var
+repo marker-example "MYSQL_PASSWORD=selftest$(rep 0 20)" deploy/alpha/secrets.env.example
+expect 0 "no credential" "a throwaway value in a secrets.env.example" marker-example
+repo slot "API_TOKEN=__$(rep A 12)_SLOT__"
+expect 0 "no credential" "an upper case template slot as the value" slot
+repo slot-lower "API_TOKEN=__$(rep a 12)_slot__"
+expect 1 "assigned a literal" "a lower case dunder value is not a template slot" slot-lower
+repo interp "MYSQL_PASSWORD=$(rep a 20)"'${SUFFIX}'
+expect 0 "no credential" "a literal prefix followed by an interpolation" interp
 
 # A branch that is not checked out is history too.
 repo branch -
