@@ -237,9 +237,10 @@ gives each host step's form.
 ### What the host needs
 
 A container runtime with `docker compose`, coreutils `sha256sum` for the
-bootstrap's checks, and `bash` and `awk` for the scripts step 9 runs from the
-extracted copy with the host's own `docker` (ADR 045 item 6). Nothing else is
-installed: MySQL, the scripts and the SQL run in containers.
+bootstrap's checks and step 8, `grep` and `sed` for the reads and the root
+password in steps 2 to 7, and `bash` and `awk` for the scripts step 9 runs from
+the extracted copy with the host's own `docker` (ADR 045 item 6). Nothing else
+is installed: MySQL, the scripts and the SQL run in containers.
 
 ### The names every step uses
 
@@ -305,18 +306,21 @@ The compose marks MySQL's, the instance's and the backup sets' volumes
 `external: true`, so no compose command, `down -v` included, removes them (ADR
 045 item 4). `riftal-alpha-capture` holds only the capture request, and compose
 makes it at `up`. On a first bring-up, `docker volume ls` lists none of the
-three:
+three. Read the list first:
 
 ```sh
 docker volume ls --format '{{.Name}}' | grep -E '^riftal-alpha-(mysql|data|sets)$'
+```
+
+It prints nothing on a first bring-up. A name it prints is data already on this
+host, and creating over it is not this step: stop here and find out whose it
+is. Only on an empty read, create the three:
+
+```sh
 docker volume create riftal-alpha-mysql
 docker volume create riftal-alpha-data
 docker volume create riftal-alpha-sets
 ```
-
-The first command prints nothing on a first bring-up. A name it prints is data
-already on this host, and creating over it is not this step: stop and find out
-whose it is.
 
 ### Step 3. Start MySQL
 
@@ -413,10 +417,14 @@ dc logs --no-color --tail 3 backup
 dc stop -t 10 backup
 ```
 
-Stop it only when its last run has reached `applying retention` and its
-`pruning` lines, with no `dumping database` line after them. `backup-loop.sh`
-is PID 1 under bash, which ignores SIGTERM, so it ends `exited 137` after the
-grace period, harmless between runs (`LEVEL-REPLACE.md` step 1).
+Stop it only between runs: when the log's last run ends either at `applying
+retention` and its `pruning` lines, if any, or at a `backup-loop: run at <time>
+failed` line, and no `dumping database` line follows. A run holds its lock
+until its `pruning` lines are done, usually under a second, so wait a few
+seconds after the last line, read the log again, and stop it only if nothing
+new has appeared. `backup-loop.sh` is PID 1 under bash, which ignores SIGTERM,
+so it ends `exited 137` after the grace period, harmless between runs
+(`LEVEL-REPLACE.md` step 1).
 
 Mark the instance's volume before the set is taken, take the set, and mark it
 again after:
@@ -466,6 +474,13 @@ docker run --rm -m 1g --cpus 1 --network none -v riftal-alpha-data:/data:ro "rif
 dc run --rm migrate
 T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 dc up -d
+docker inspect --format '{{.State.Health.Status}}' "$(dc ps -q alpha)"
+```
+
+Repeat the `inspect` until it prints `healthy`, as in step 5, and only then
+read the boot log:
+
+```sh
 dc logs --no-color --since "$T" alpha | grep -E 'seed-levels: .*(present at|seeded at)|LEVEL DIFFERS'
 ```
 
@@ -493,15 +508,26 @@ Read off the host; it runs nothing here. The alpha opens only on a tag that
 carries a CLIENT pass of both spec 025 journeys, `m1-alpha-signed-in-join` and
 `m1-alpha-unauthenticated-refused`, run on that same tag (the steward's ruling
 on riftal-infra#2, its section (3)). Their verdict comments are posted on
-riftal-pm#2071. Both must name this `$TAG`, the record's `ARCHIVE_SHA256` and
-`R_ID`, and the sha256 of the release directory's `instances/alpha/instance.env`
-as it was when the release directory was made. A pass on another tag, or a
-`BLOCKED`, is not a pass here.
+riftal-pm#2071. Both must name this `$TAG` and the record's `ARCHIVE_SHA256`
+and `R_ID`, and the `instance.env` sha256 they name must equal what this read
+prints on the host at the time of the check:
+
+```sh
+sha256sum "$REL/instances/alpha/instance.env"
+```
+
+The definition beside the archive is what the instance runs, so a pass that
+names any other sha256 was earned on a different definition (ADR 046 item 7,
+"Matching at GO-LIVE"). A pass on another tag, or a `BLOCKED`, is not a pass
+here.
 
 ### Step 9. Each release after the first
 
-From the alpha's second release on, two checks join the steps above. Steps 1
-and 2 do not repeat: the secrets and the volumes stay.
+From the alpha's second release on, steps 3, 4, 5, 6 and 8 repeat for the new
+tag, and two checks join them. Steps 1 and 2 do not repeat: the secrets and
+the volumes stay. Step 7 does not repeat either: it is the rehearsal on a host
+that holds no player's data yet, and a later restore takes its form only when
+Nasir calls for one.
 
 Before the outgoing tag's instance is replaced, and after any restart nobody
 asked for, read the instance's logs with `custody-alert-check.sh` in a one-off
