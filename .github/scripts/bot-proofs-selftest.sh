@@ -11,7 +11,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=96
+EXPECTED_ASSERTIONS=97
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -41,19 +41,18 @@ expect() {
 }
 
 # A sidecar's kernel tables as ADR 052 item 2a reads them: eth0 on 172.18.0.2/16
-# behind 172.18.0.1, one daemon bridge, a down fallback tunnel, loopback
+# behind 172.18.0.1, one daemon bridge, loopback
 # sockets only and the daemon API on 0.0.0.0:2376 and [::]:2376 as uid 0.
-PROC="$work/proc" SYS="$work/sys"
+PROC="$work/proc"
 UDP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops'
 TCP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
 ROW='00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 5 2 0000000000000000 0'
 LISTEN='00000000:0000 0A 00000000:00000000 00:00000000 00000000'
 v6_head='00000000000000000000000000000000 00 00000000000000000000000000000000 00'
 proc_fixture() {
-  mkdir -p "$PROC/self" "$PROC/net" "$SYS/class/net/sit0"
+  mkdir -p "$PROC/self" "$PROC/net"
   printf 'Name:\tnode\nUid:\t1001\t1001\t1001\t1001\nCapEff:\t0000000000000000\n' > "$PROC/self/status"
-  printf '0x80\n' > "$SYS/class/net/sit0/flags"
-  printf 'Inter-|   Receive\n face |bytes\n    lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0\n  eth0: 200 2 0 0 0 0 0 0 300 3 0 0 0 0 0 0\ndocker0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n sit0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' > "$PROC/net/dev"
+  printf 'Inter-|   Receive\n face |bytes\n    lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0\n  eth0: 200 2 0 0 0 0 0 0 300 3 0 0 0 0 0 0\ndocker0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' > "$PROC/net/dev"
   printf 'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n' > "$PROC/net/route"
   printf 'eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n' >> "$PROC/net/route"
   printf 'eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
@@ -116,10 +115,10 @@ expect "no connected route on eth0" refused "no single connected IPv4 route" eth
 proc_fixture; printf '        |-- 127.0.0.2\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
 expect "another loopback address" ok "172.18.0.2" eth0_address
 proc_fixture; printf '        |-- 172.17.0.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
-expect "an address inside a daemon bridge's subnet that is not its gateway" refused "a fallback device: 172.17.0.5" eth0_address
+expect "an address inside a daemon bridge's subnet that is not its gateway" refused "a device a sidecar does not have: 172.17.0.5" eth0_address
 proc_fixture; printf '        |-- 172.19.0.1\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
 FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "the gateway of a second network the daemon holds" ok "172.18.0.2" eth0_address
-expect "the gateway of a network the daemon does not hold" refused "a fallback device: 172.19.0.1" eth0_address
+expect "the gateway of a network the daemon does not hold" refused "a device a sidecar does not have: 172.19.0.1" eth0_address
 FAKE_DOCKER_FAIL="network inspect" expect "unreadable networks while recording the address" refused "cannot read the bridges of the sidecar daemon's networks" eth0_address
 proc_fixture; printf '        |-- 192.0.2.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
 expect "an address on neither eth0 nor a bridge" refused "a local address that is not loopback, in eth0's subnet or the gateway of a daemon bridge network" eth0_address
@@ -129,22 +128,24 @@ expect "a sidecar namespace" ok "eth0 172.18.0.2" sidecar_namespace
 broken net/dev '/^  eth0:/d'
 expect "no eth0" refused "no eth0 interface" sidecar_namespace
 proc_fixture; printf 'enp3s0: 1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n' >> "$PROC/net/dev"
-expect "a host interface" refused "interface enp3s0 is not lo, eth0, a bridge" sidecar_namespace
+expect "a host interface" refused "interface enp3s0 is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture; printf "$BRIDGE_DEV" >> "$PROC/net/dev"
 FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "the bridge of a network the daemon holds" ok "eth0 172.18.0.2" sidecar_namespace
-expect "a bridge no network of the daemon names" refused "interface br-0123456789ab is not lo, eth0, a bridge" sidecar_namespace
+expect "a bridge no network of the daemon names" refused "interface br-0123456789ab is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture; printf ' br-ffffffffffff: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
-FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "a stray bridge beside a held network's" refused "interface br-ffffffffffff is not lo, eth0, a bridge" sidecar_namespace
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "a stray bridge beside a held network's" refused "interface br-ffffffffffff is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture; printf 'veth1a2b3c4: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
-expect "a veth while the daemon holds no container" refused "interface veth1a2b3c4 is not lo, eth0, a bridge" sidecar_namespace
+expect "a veth while the daemon holds no container" refused "interface veth1a2b3c4 is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture
 FAKE_DOCKER_FAIL="network inspect" expect "unreadable networks in the namespace" refused "cannot read the bridges of the sidecar daemon's networks" sidecar_namespace
-proc_fixture; printf '0x81\n' > "$SYS/class/net/sit0/flags"
-expect "a fallback tunnel that is up" refused "fallback device sit0 is up" sidecar_namespace
+proc_fixture; printf ' sit0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
+expect "a fallback tunnel that is down" refused "interface sit0 is not lo, eth0 or a bridge" sidecar_namespace
+proc_fixture; printf 'tunl0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
+expect "another tunnel device" refused "interface tunl0 is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture; sed -i 's/010012AC/016433C6/; s/000012AC/006433C6/; s/0000FFFF/00FFFFFF/' "$PROC/net/route"; sed -i 's/172\.18\.0\.2/198.51.100.7/' "$PROC/net/fib_trie"
 expect "eth0 on a public address" refused "198.51.100.7, which is not RFC 1918" sidecar_namespace
 proc_fixture; printf '        |-- 192.0.2.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
-expect "an address on a fallback device" refused "so it is on eth0 or a fallback device: 192.0.2.5" sidecar_namespace
+expect "an address on a fallback device" refused "so it is on eth0 or a device a sidecar does not have: 192.0.2.5" sidecar_namespace
 proc_fixture; printf '20010db8000000000000000000000001 02 40 00 80     eth0\n' >> "$PROC/net/if_inet6"
 expect "a global IPv6 address" refused "global IPv6 address" sidecar_namespace
 proc_fixture; : > "$PROC/net/if_inet6"

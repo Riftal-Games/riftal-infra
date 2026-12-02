@@ -30,16 +30,11 @@ runner_tools_present() {
 # ADR 052 item 2a. The runner shares its sidecar's network namespace, so these
 # read the kernel's tables from /proc as the runner's own uid and the sidecar's
 # daemon with docker, and judge that the namespace is a sidecar's with nothing
-# else in it. PROC and SYS are overridable only for the self-test. A read that
+# else in it. PROC is overridable only for the self-test. A read that
 # fails, comes back empty or holds a line the judge cannot parse refuses.
 PROC="${PROC:-/proc}"
-SYS="${SYS:-/sys}"
 SIDECAR_API_PORT_HEX=0948
 SIDECAR_MIN_SERVER=29.1.3
-# The kernel creates these in every namespace. They are admitted only down.
-# This is the kernel's generic list, standing in until it is replaced by what a
-# real sidecar run of these reads prints.
-SIDECAR_FALLBACK_DEVICES=" tunl0 sit0 ip6tnl0 ip6_vti0 ip_vti0 ip6gre0 gre0 gretap0 erspan0 "
 
 # The kernel prints an IPv4 address in /proc/net as eight hex digits, its
 # bytes in host order.
@@ -141,7 +136,7 @@ sidecar_bridges() {
 # is judged against. fib_trie names no interface, so every LOCAL /32 is judged:
 # loopback, the one address in eth0's connected subnet, or the gateway of one
 # of the daemon's bridge networks. An address anywhere else belongs to eth0 or
-# to a fallback device, and refuses.
+# to a device a sidecar does not have, and refuses.
 eth0_address() {
   local subnet trie bridges gateways out stray
   subnet="$(eth0_subnet)" || { printf '%s\n' "$subnet"; return 1; }
@@ -165,7 +160,7 @@ eth0_address() {
     END { print "count " count + 0; if (count == 1) print "address " found }' <<<"$trie")"
   stray="$(sed -n 's/^stray //p' <<<"$out" | tr '\n' ' ')"
   if [ -n "$stray" ]; then
-    printf '::error::a local address that is not loopback, in eth0'"'"'s subnet or the gateway of a daemon bridge network, so it is on eth0 or a fallback device: %s\n' "$stray"
+    printf '::error::a local address that is not loopback, in eth0'"'"'s subnet or the gateway of a daemon bridge network, so it is on eth0 or a device a sidecar does not have: %s\n' "$stray"
     return 1
   fi
   if [ "$(sed -n 's/^count //p' <<<"$out")" != 1 ]; then
@@ -176,12 +171,13 @@ eth0_address() {
 }
 
 # The namespace holds lo, eth0 on one RFC 1918 address, no global IPv6 address
-# and no interface but the bridges of the daemon's own networks and the
-# kernel's fallback devices, which are down. No veth is admitted: this runs
+# and no interface but the bridges of the daemon's own networks. A real
+# sidecar prints `interfaces lo eth0 docker0`, so no kernel fallback device
+# (sit0, tunl0, gre0 and the like) is admitted. No veth is admitted: this runs
 # while the daemon holds no container, and a veth is a container's. A host
 # network fails here, since its interfaces carry public addresses.
 sidecar_namespace() {
-  local dev ifaces name flags address if6 bridges bridge_names
+  local dev ifaces name address if6 bridges bridge_names
   proc_into dev net/dev || return 1
   ifaces="$(awk '/^[ \t]*[^ \t:|]+:/ { n = $1; sub(/:.*/, "", n); print n }' <<<"$dev")"
   for name in lo eth0; do
@@ -196,14 +192,8 @@ sidecar_namespace() {
     if [ "$name" = lo ] || [ "$name" = eth0 ] || [[ $bridge_names == *" $name "* ]]; then
       continue
     fi
-    if [[ $SIDECAR_FALLBACK_DEVICES != *" $name "* ]]; then
-      printf '::error::interface %s is not lo, eth0, a bridge of the sidecar daemon'"'"'s own networks or a kernel fallback device, so this namespace is not a sidecar'"'"'s\n' "$name"
-      return 1
-    fi
-    if ! flags="$(timeout 10 cat "$SYS/class/net/$name/flags" 2>&1)" || ! [[ $flags =~ ^0x[0-9a-fA-F]+$ ]] || [ $((flags & 1)) -ne 0 ]; then
-      printf '::error::fallback device %s is up or its flags are unreadable\n' "$name"
-      return 1
-    fi
+    printf '::error::interface %s is not lo, eth0 or a bridge of the sidecar daemon'"'"'s own networks, so this namespace is not a sidecar'"'"'s\n' "$name"
+    return 1
   done <<<"$ifaces"
   if ! address="$(eth0_address)"; then
     printf '%s\n' "$address"
