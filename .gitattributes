@@ -11,7 +11,7 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sha text eol=lf
-.env.example text eol=lf
+*.env.example text eol=lf
 instances/*/image text eol=lf
 instances/*/instance.env text eol=lf
 Dockerfile text eol=lf
