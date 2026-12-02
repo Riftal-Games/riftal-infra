@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Self-test for bot-proofs-checks.sh and images/devtools-image.sh (riftal-infra#1225).
-# Fakes stand in for docker and curl, and fixture /proc and /sys trees for the kernel, so every refusal can be shown
-# without a daemon, a token or a network, and the committed pin's file shape is
-# the only real input.
+# Fakes stand in for docker and curl, and a fixture /proc tree for the kernel,
+# so every refusal can be shown without a daemon, a token or a network, and the
+# committed pin's file shape is the only real input.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -139,7 +139,7 @@ expect "a veth while the daemon holds no container" refused "interface veth1a2b3
 proc_fixture
 FAKE_DOCKER_FAIL="network inspect" expect "unreadable networks in the namespace" refused "cannot read the bridges of the sidecar daemon's networks" sidecar_namespace
 proc_fixture; printf ' sit0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
-expect "a fallback tunnel that is down" refused "interface sit0 is not lo, eth0 or a bridge" sidecar_namespace
+expect "a kernel tunnel device" refused "interface sit0 is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture; printf 'tunl0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
 expect "another tunnel device" refused "interface tunl0 is not lo, eth0 or a bridge" sidecar_namespace
 proc_fixture; sed -i 's/010012AC/016433C6/; s/000012AC/006433C6/; s/0000FFFF/00FFFFFF/' "$PROC/net/route"; sed -i 's/172\.18\.0\.2/198.51.100.7/' "$PROC/net/fib_trie"
