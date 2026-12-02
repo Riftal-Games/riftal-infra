@@ -473,9 +473,12 @@ jobs:
   bot-proofs:
     name: bot proofs
     needs: bot-proofs-scope
-    # Off until the sidecar listing is pinned, because step 8 refuses by
-    # design. riftal-infra#1595 removes step 8 and restores the scope condition
-    # in the same diff, so a scope job that failed or wrote nothing runs this one.
+    # Off until the sidecar listing is pinned, because the step "Refuse bots
+    # until the sidecar listing is pinned" refuses by design. riftal-infra#1595
+    # removes that step and restores
+    # always() && needs.bot-proofs-scope.outputs.serves != 'false'
+    # in the same diff, under which a scope job that failed or wrote nothing
+    # still runs this job.
     if: false
     runs-on: [self-hosted, linux, riftal]
     # Under ci-sweep-selftest.sh's reap_after, like every job here. 78 minutes
