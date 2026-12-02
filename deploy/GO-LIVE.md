@@ -173,3 +173,40 @@ only when it is needed. Any other output, or no output, is not a pass.
 Rehearse it on staging under spec 016 criterion 6: start `mysql` from the
 production compose on the dev machine, quote the `PASS` line, and cite that run
 as the rehearsal. Only the run on the chosen host is the go-live result, as in step 1.
+
+## 5. Image rollback rehearsed
+
+Spec 016 criterion 3. A rollback is the previous tag (`../CLAUDE.md`,
+Containers). This step needs two release tags, N and N-1, each saved with
+`transfer-images.sh save` and loaded on the checking daemon with `load`, so the
+ids it compares are the record's.
+
+```sh
+bash deploy/rollback-check.sh <release dir N> <release dir N-1> <evidence dir>
+```
+
+It starts MySQL by the production compose's digest and one release instance from
+`instances/alpha/instance.env`, Xbox authentication on, all named
+`riftal_smoke_rb_<pid>_*`, on an `--internal` network with no port published,
+and removes them when it ends. It deploys N, requires the running `{{.Image}}`
+to be the record's `R_ID`, prints the labels from the running image and fails
+when the tag's `core`, `game` or `infra` part does not start its label. It
+writes a marker into `/data` and a row under N into MySQL, stops N with
+`docker stop` and requires its `Stopping other threads` line, deploys N-1 and
+holds the window, 600 s: still running and `healthy`, `RestartCount`, `StartedAt`
+and image id unchanged, no `EMERGENCY`, `ALERT`, `CRITICAL` or `ERROR` line in
+the log. Then it reads both markers back.
+
+`ROLLBACK CHECK PASS` with exit 0 is the pass, 1 a finding, 2 a refusal. Tags
+whose ops images carry another `grants.sql` or migrations set are refused before
+anything starts: that rollback is `ROLLOUT.md`, "When a restore is a rollback".
+
+The proxy image has no record yet (riftal-infra#2), so the report and the
+verdict say `proxy image: SKIPPED`. Once it exists, set `PROXY_REF_N`,
+`PROXY_ID_N`, `PROXY_REF_PREV` and `PROXY_ID_PREV` and the same run deploys it
+beside the instance, compares `org.riftal.waterdog-commit` and `infra-commit`
+with its tag and holds it in the same window. A launch with the proxy does not
+open with this step still skipped.
+
+Cite the evidence directory's `report.txt` as the rehearsal. Only a run on the
+chosen host is the go-live result, as in step 1.
