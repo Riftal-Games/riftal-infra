@@ -439,8 +439,9 @@ jobs:
         if: always()
         run: bash .github/scripts/ci-container-sweep.sh
 
-  # Decides whether bot-proofs has a bot to stop. It starts nothing, and a
-  # failure or an empty output leaves bot-proofs running.
+  # Decides whether bot-proofs has a bot to stop. It starts nothing. While
+  # bot-proofs is switched off its output gates nothing; riftal-infra#1595
+  # restores the condition that reads it.
   bot-proofs-scope:
     name: bot proofs scope
     runs-on: [self-hosted, linux, riftal]
@@ -472,8 +473,10 @@ jobs:
   bot-proofs:
     name: bot proofs
     needs: bot-proofs-scope
-    # always() so a scope job that failed or wrote nothing still runs this one.
-    if: always() && needs.bot-proofs-scope.outputs.serves != 'false'
+    # Off until the sidecar listing is pinned, because step 8 refuses by
+    # design. riftal-infra#1595 removes step 8 and restores the scope condition
+    # in the same diff, so a scope job that failed or wrote nothing runs this one.
+    if: false
     runs-on: [self-hosted, linux, riftal]
     # Under ci-sweep-selftest.sh's reap_after, like every job here. 78 minutes
     # of this are the longest wait for the rig lock (rig-lock.sh), 39 the body,
