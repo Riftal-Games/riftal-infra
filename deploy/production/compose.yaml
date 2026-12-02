@@ -40,7 +40,7 @@ services:
     cpus: 2
 
   instance:
-    image: riftal/pocketmine-mp:2026-11-13-core971d10b-gameb054e52-infra8d88f61
+    image: riftal/pocketmine-mp:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
     env_file:
       - ../../instances/alpha/instance.env
     environment:
