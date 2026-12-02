@@ -39,7 +39,10 @@ jobs:
     # covers twice the idle time of the whole job, not 2.6 times. A concurrency
     # group cannot serialise this job: it queues one pending run and cancels
     # the others, and it cannot see another repo's builds.
-    timeout-minutes: 60
+    #
+    # The alpha compose self-test is bounded at 20 minutes by its own step and
+    # runs inside this job, so the job allows 75.
+    timeout-minutes: 75
 
     steps:
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
@@ -126,6 +129,11 @@ jobs:
       # A fake docker that writes saves, so no daemon is involved.
       - name: Image config digest self-test
         run: bash deploy/image-config-digest-selftest.sh
+
+      # Fixture text and /usr/bin/jq only, so it also runs before any container
+      # step.
+      - name: Alpha compose self-test checks, prove each can fail
+        run: bash deploy/alpha-selftest-lib-selftest.sh
 
       # Before any step that starts a container, so every one of them carries
       # this job's label for the sweep at the end.
@@ -342,6 +350,13 @@ jobs:
         timeout-minutes: 25
         run: bash deploy/ops-image-selftest.sh
 
+      # spec 025 criterion 8. Runs deploy/alpha/compose.yaml itself: two builds,
+      # a save and a load, four MySQL starts and two instance boots. Its
+      # publishes bind this runner's sidecar on 127.0.0.1 and nothing connects.
+      - name: Alpha compose runs from the loaded images and restores its own backup
+        timeout-minutes: 20
+        run: bash deploy/alpha-selftest.sh
+
       # Each scenario has its own mysql:8, and they run seven at a time. The bound
       # stops one wedged container spending the job's 60 minutes.
       - name: Level replace runbook script exits self-test
@@ -432,6 +447,12 @@ jobs:
 
       - name: Every ranked world has a safe_zone region and contested has none
         run: uv run --frozen --project designer python -I .github/scripts/safe_zones.py
+
+      # Compose's containers carry no job label, so the sweep below does not
+      # find them.
+      - name: Remove the alpha compose self-test's project
+        if: always()
+        run: bash deploy/alpha-selftest.sh --reap
 
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
