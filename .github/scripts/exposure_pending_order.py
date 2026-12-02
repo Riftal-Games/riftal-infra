@@ -107,7 +107,7 @@ RUN_LINES = frozenset(
     r"""
 . .github/scripts/bot-proofs-checks.sh
 runner_tools_present
-wslconfig_bridged
+sidecar_proofs
 bots_stopped_clear
 printf 'exposure=no-bots\n' >> "$GITHUB_OUTPUT"
 if ! address="$(eth0_address)"; then

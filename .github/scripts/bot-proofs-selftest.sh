@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-test for bot-proofs-checks.sh and images/devtools-image.sh (riftal-infra#1225).
-# Fakes stand in for docker, curl and ip, so every refusal can be shown
+# Fakes stand in for docker and curl, and fixture /proc and /sys trees for the kernel, so every refusal can be shown
 # without a daemon, a token or a network, and the committed pin's file shape is
 # the only real input.
 set -euo pipefail
@@ -11,7 +11,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=35
+EXPECTED_ASSERTIONS=64
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -40,19 +40,123 @@ expect() {
   fi
 }
 
-conf="$work/wslconfig"
-export WSLCONFIG="$conf"
-printf '[wsl2]\nmemory=12GB\nNetworkingMode = bridged\n' > "$conf"
-expect "bridged under [wsl2]" ok "networkingMode=bridged" wslconfig_bridged
-printf '[wsl2]\nnetworkingMode=bridged\nnetworkingMode=mirrored\n' > "$conf"
-expect "conflicting networkingMode keys" refused "does not set networkingMode=bridged" wslconfig_bridged
-printf '[wsl2]\nnetworkingMode=bridged\n[wsl2]\nmemory=1GB\n' > "$conf"
-expect "a second [wsl2] section" refused "does not set networkingMode=bridged" wslconfig_bridged
-printf '[wsl2]\nnetworkingMode=mirrored\n' > "$conf"
-expect "mirrored" refused "does not set networkingMode=bridged" wslconfig_bridged
-printf '[experimental]\nnetworkingMode=bridged\n[wsl2]\nmemory=1GB\n' > "$conf"
-expect "bridged outside [wsl2]" refused "does not set networkingMode=bridged" wslconfig_bridged
-WSLCONFIG="$work/absent" expect "a missing .wslconfig" refused "cannot read" wslconfig_bridged
+# A sidecar's kernel tables as ADR 052 item 2a reads them: eth0 on 172.18.0.2/16
+# behind 172.18.0.1, one daemon bridge, a down fallback tunnel, loopback
+# sockets only and the daemon API on 0.0.0.0:2376 as uid 0.
+PROC="$work/proc" SYS="$work/sys"
+UDP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops'
+TCP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
+ROW='00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 5 2 0000000000000000 0'
+LISTEN='00000000:0000 0A 00000000:00000000 00:00000000 00000000'
+v6_head='00000000000000000000000000000000 00 00000000000000000000000000000000 00'
+proc_fixture() {
+  mkdir -p "$PROC/self" "$PROC/net" "$SYS/class/net/sit0"
+  printf 'Name:\tnode\nUid:\t1001\t1001\t1001\t1001\nCapEff:\t0000000000000000\n' > "$PROC/self/status"
+  printf '0x80\n' > "$SYS/class/net/sit0/flags"
+  printf 'Inter-|   Receive\n face |bytes\n    lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0\n  eth0: 200 2 0 0 0 0 0 0 300 3 0 0 0 0 0 0\ndocker0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n sit0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' > "$PROC/net/dev"
+  printf 'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n' > "$PROC/net/route"
+  printf 'eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n' >> "$PROC/net/route"
+  printf 'eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+  printf 'docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+  printf 'Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 0.0.0.0\n        /0 universe UNICAST\nLocal:\n  +-- 0.0.0.0/0 3 0 5\n     +-- 127.0.0.0/8 2 0 2\n        |-- 127.0.0.1\n           /32 host LOCAL\n        |-- 127.255.255.255\n           /32 link BROADCAST\n     +-- 172.17.0.0/16 2 0 2\n        |-- 172.17.0.1\n           /32 host LOCAL\n     +-- 172.18.0.0/16 2 0 2\n        |-- 172.18.0.2\n           /32 host LOCAL\n        |-- 172.18.255.255\n           /32 link BROADCAST\n' > "$PROC/net/fib_trie"
+  printf '00000000000000000000000000000001 01 80 10 80       lo\nfe80000000000000a0b1c2fffe030405 02 40 20 80     eth0\n' > "$PROC/net/if_inet6"
+  printf '%s ffffffff 00000001 00000000 00200200       lo\n' "$v6_head" > "$PROC/net/ipv6_route"
+  printf 'fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0\n' >> "$PROC/net/ipv6_route"
+  printf '%s\n  1: 0B00007F:A1B2 %s\n' "$UDP_HEAD" "$ROW" > "$PROC/net/udp"
+  printf '%s\n' "$UDP_HEAD" > "$PROC/net/udp6"
+  printf '%s\n   0: 00000000:0948 %s     0        0 11 1 0\n   1: 0100007F:1F90 %s  1001        0 12 1 0\n' "$TCP_HEAD" "$LISTEN" "$LISTEN" > "$PROC/net/tcp"
+  printf '%s\n' "$TCP_HEAD" > "$PROC/net/tcp6"
+  printf 'sk RefCnt Type Proto Iface R Rmem User Inode\n' > "$PROC/net/packet"
+  printf '  sl  local_address rem_address\n' > "$PROC/net/raw"
+  printf '  sl  local_address rem_address\n' > "$PROC/net/raw6"
+}
+# $1 file under $PROC, $2 a sed expression applied to a fresh fixture.
+broken() { proc_fixture; sed -i "$2" "$PROC/$1"; }
+
+proc_fixture
+expect "a job with no capability and a non-zero uid" ok "Uid: 1001 1001 1001 1001 CapEff: 0000000000000000" sidecar_job_identity
+broken self/status 's/^Uid:.*/Uid:\t1001\t0\t1001\t1001/'
+expect "a job with a saved uid 0" refused "runs as uid 0" sidecar_job_identity
+broken self/status 's/^CapEff:.*/CapEff:\t0000000000000400/'
+expect "a job holding a capability" refused "runs as uid 0 or with an effective capability" sidecar_job_identity
+proc_fixture; : > "$PROC/self/status"
+expect "an empty status" refused "cannot read $PROC/self/status" sidecar_job_identity
+
+proc_fixture
+expect "one eth0 address" ok "172.18.0.2" eth0_address
+proc_fixture; printf '        |-- 172.18.0.3\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
+expect "two eth0 addresses" refused "exactly one IPv4 address" eth0_address
+broken net/fib_trie 's/172\.18\.0\.2/172.19.0.2/'
+expect "no address in eth0's subnet" refused "exactly one IPv4 address" eth0_address
+broken net/route '/^eth0\t000012AC/d'
+expect "no connected route on eth0" refused "no single connected IPv4 route" eth0_address
+
+proc_fixture
+expect "a sidecar namespace" ok "eth0 172.18.0.2" sidecar_namespace
+broken net/dev '/^  eth0:/d'
+expect "no eth0" refused "no eth0 interface" sidecar_namespace
+proc_fixture; printf 'enp3s0: 1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n' >> "$PROC/net/dev"
+expect "a host interface" refused "interface enp3s0 is not one a sidecar holds" sidecar_namespace
+proc_fixture; printf '0x81\n' > "$SYS/class/net/sit0/flags"
+expect "a fallback tunnel that is up" refused "fallback device sit0 is up" sidecar_namespace
+proc_fixture; sed -i 's/010012AC/016433C6/; s/000012AC/006433C6/; s/0000FFFF/00FFFFFF/' "$PROC/net/route"; sed -i 's/172\.18\.0\.2/198.51.100.7/' "$PROC/net/fib_trie"
+expect "eth0 on a public address" refused "198.51.100.7, which is not RFC 1918" sidecar_namespace
+proc_fixture; printf '20010db8000000000000000000000001 02 40 00 80     eth0\n' >> "$PROC/net/if_inet6"
+expect "a global IPv6 address" refused "global IPv6 address" sidecar_namespace
+proc_fixture; : > "$PROC/net/if_inet6"
+expect "an unreadable IPv6 address table" refused "cannot read $PROC/net/if_inet6" sidecar_namespace
+
+proc_fixture
+expect "the default, eth0's subnet and a bridge" ok "routes: one default through eth0" sidecar_routes
+proc_fixture; printf 'eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n' >> "$PROC/net/route"
+expect "a second default route" refused "default routes: 2" sidecar_routes
+proc_fixture; printf 'enp3s0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n' >> "$PROC/net/route"
+expect "a route on another interface" refused "enp3s0" sidecar_routes
+broken net/route 's/^eth0\t00000000\t010012AC/enp3s0\t00000000\t010012AC/'
+expect "the default through another interface" refused "enp3s0" sidecar_routes
+proc_fixture; printf '%s fe800000000000000000000000000001 00000100 00000001 00000000 00000003     eth0\n' "$v6_head" >> "$PROC/net/ipv6_route"
+expect "an IPv6 route with a gateway" refused "IPv6 route has a gateway" sidecar_routes
+proc_fixture; printf '20010db8000000000000000000000000 20 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0\n' >> "$PROC/net/ipv6_route"
+expect "an IPv6 route to a global prefix" refused "global prefix" sidecar_routes
+
+proc_fixture
+expect "loopback sockets and the daemon API" ok "no socket off loopback but the daemon API on :2376" sidecar_baseline_listing
+proc_fixture; printf '  2: 0200000A:1234 %s\n' "$ROW" >> "$PROC/net/udp"
+expect "a UDP socket on a private address" refused "socket off loopback in /proc/net/udp" sidecar_baseline_listing
+proc_fixture; printf '   2: 00000000:4A7C %s     0        0 13 1 0\n' "$LISTEN" >> "$PROC/net/tcp"
+expect "a TCP listener on another port" refused "tcp LISTEN 00000000:4A7C" sidecar_baseline_listing
+broken net/tcp '/:0948 /d'
+expect "no daemon API listener" refused "0 TCP listeners on 0.0.0.0:2376" sidecar_baseline_listing
+broken net/tcp 's/\(00000000:0948 .*00000000     \)0 /\11001 /'
+expect "a daemon API listener owned by another uid" refused "tcp LISTEN 00000000:0948" sidecar_baseline_listing
+proc_fixture; printf '  1: 00000000:0001 00000000:0000 07\n' >> "$PROC/net/raw"
+expect "a raw socket" refused "a socket in /proc/net/raw" sidecar_baseline_listing
+proc_fixture; printf '1 2 3 4 5 6 7 8 9\n' >> "$PROC/net/packet"
+expect "a packet socket" refused "a socket in /proc/net/packet" sidecar_baseline_listing
+proc_fixture; : > "$PROC/net/tcp"
+expect "an unreadable TCP table" refused "cannot read $PROC/net/tcp" sidecar_baseline_listing
+
+fake docker <<'EOF'
+[ "${FAKE_DOCKER_FAIL:-}" = "$1" ] && exit 1
+case "$1" in
+  ps) printf '%s' "${FAKE_CONTAINERS:-}" ;;
+  network) printf 'bridge\nhost\nnone\n%s' "${FAKE_NETWORK:-}" ;;
+  info) printf '%s\n' "${FAKE_INFO:-29.1.3 iptables}" ;;
+esac
+EOF
+expect "an empty daemon of a supported version" ok "server 29.1.3, firewall backend iptables" sidecar_daemon
+FAKE_CONTAINERS=abc123 expect "a container on the daemon" refused "holds containers" sidecar_daemon
+FAKE_NETWORK=riftal_smoke_old_net expect "a leftover network" refused "not exactly bridge, host and none" sidecar_daemon
+FAKE_DOCKER_FAIL=ps expect "an unreadable container list" refused "cannot list the sidecar daemon's containers" sidecar_daemon
+FAKE_INFO="29.1.2 iptables" expect "a daemon older than 29.1.3" refused "needs 29.1.3 or later" sidecar_daemon
+FAKE_INFO="30.0.0 nftables" expect "the nftables backend" refused "on the iptables backend" sidecar_daemon
+FAKE_DOCKER_FAIL=info expect "an unreadable daemon version" refused "cannot read the sidecar daemon version" sidecar_daemon
+
+proc_fixture
+expect "every proof of item 2a in a sidecar" ok "sidecar daemon: empty" sidecar_proofs
+broken self/status 's/^Uid:.*/Uid:\t0\t0\t0\t0/'
+FAKE_CONTAINERS=abc123 expect "the first refusal ends the proofs" refused "runs as uid 0" sidecar_proofs
+
 
 tools="$work/tools"
 mkdir "$tools" "$tools/a-directory"
@@ -67,19 +171,6 @@ JQ_BIN="$tools/absent" CURL_BIN="$tools/curl" expect "a missing jq" refused "$to
 JQ_BIN="$tools/jq" CURL_BIN="$tools/absent" expect "a missing curl" refused "$tools/absent is not an executable file" runner_tools_present
 JQ_BIN="$tools/jq" CURL_BIN="$tools/a-directory" expect "a directory in place of curl" refused "$tools/a-directory is not an executable file" runner_tools_present
 JQ_BIN="$tools/not-executable" CURL_BIN="$tools/curl" expect "a mode 0644 file in place of jq" refused "$tools/not-executable is not an executable file" runner_tools_present
-
-fake ip <<'EOF'
-printf '2: eth0    inet 192.0.2.23/24 brd 192.0.2.255 scope global eth0\n'
-EOF
-expect "one eth0 address" ok "192.0.2.23" eth0_address
-fake ip <<'EOF'
-printf '2: eth0    inet 192.0.2.23/24 scope global eth0\n2: eth0    inet 192.0.2.24/24 scope global eth0\n'
-EOF
-expect "two eth0 addresses" refused "exactly one IPv4 address" eth0_address
-fake ip <<'EOF'
-exit 0
-EOF
-expect "no eth0 address" refused "exactly one IPv4 address" eth0_address
 
 export GITHUB_TOKEN=unused GITHUB_REPOSITORY=Riftal-Games/riftal-infra
 fake curl <<'EOF'

@@ -17,7 +17,7 @@
 # The step turns 0 and 4 into the exposure output none and
 # 3 into found, with GITHUB_OUTPUT unset here. A TERM, an INT, the deadline and the
 # MySQL wait's `timeout 90` end the script with 124, which is never 4. A `timeout`
-# inside a check fails that check, and the `timeout 10` on iptables ends in `|| true`.
+# inside a check fails that check.
 # finish ignores TERM and INT, so a finding is 3 past the deadline too; a KILL at
 # +120 s ends it with 137, filed pending.
 #
@@ -215,7 +215,7 @@ chmod -R a+rX "$work"
 # before any bot connects to it. Sets NH, its host port, and NC, its address on the job network.
 up() {
   local -n pid=$5
-  local log=$3 fifo="$work/in$4" label=${1##*_} inspect raw port='(index (index .NetworkSettings.Ports "19132/udp") 0)'
+  local log=$3 fifo="$work/in$4" label=${1##*_} inspect port='(index (index .NetworkSettings.Ports "19132/udp") 0)'
   label=${label^^}
   [ -p "$fifo" ] || mkfifo "$fifo"
   docker run --rm -i --name "$1" -m 2g --cpus 2 --network "$NET" -p 127.0.0.1::19132/udp \
@@ -228,21 +228,21 @@ up() {
     'timeout 120 bash -c "until grep -qF \"Done (\" $log; do sleep 0.2; done" && grep -q "Enabling RiftalCapture" "$log" && grep -q "Enabling RiftalDevBots" "$log" &&
      ! grep -qE "$SEVERE" "$log"'
   [ "$FAILURES" -eq 0 ] || { tail -n 40 "$log"; exit 1; }
-  inspect="$(docker inspect -f "HostIp={{$port.HostIp}} HostPort={{$port.HostPort}} Memory={{.HostConfig.Memory}} NanoCpus={{.HostConfig.NanoCpus}} Cmd={{json .Config.Cmd}} Env={{json .Config.Env}}" "$1")"
+  inspect="$(docker inspect -f "HostIp={{$port.HostIp}} HostPort={{$port.HostPort}} Memory={{.HostConfig.Memory}} NanoCpus={{.HostConfig.NanoCpus}} Cmd={{json .Config.Cmd}} Env={{json .Config.Env}} Shape=Privileged={{.HostConfig.Privileged}},PublishAll={{.HostConfig.PublishAllPorts}},CapAdd={{json .HostConfig.CapAdd}},Devices={{json .HostConfig.Devices}},PidMode={{.HostConfig.PidMode}},Bindings={{len .HostConfig.PortBindings}},NetMode={{.HostConfig.NetworkMode}},Networks={{len .NetworkSettings.Networks}}" "$1")"
   printf '%s: %s\n' "$label" "$inspect"
   NH="$(sed -E 's/.* HostPort=([0-9]+) .*/\1/' <<<"$inspect")"
   NC="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$1")"
   GW="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$NET")"
   BR="br-$(docker network inspect -f '{{.Id}}' "$NET" | cut -c1-12)"
-  raw="$(timeout 10 sudo -n iptables -t raw -S PREROUTING || true)"
-  printf 'ip_forward=%s, %s at %s behind %s on %s, raw table:\n%s\n' "$(cat /proc/sys/net/ipv4/ip_forward)" "$label" "$NC" "$GW" "$BR" "$raw"
+  printf 'ip_forward=%s, %s at %s behind %s on %s\n' "$(cat /proc/sys/net/ipv4/ip_forward)" "$label" "$NC" "$GW" "$BR"
   check "$label publishes 19132/udp on 127.0.0.1 and a host port Docker chose, under -m 2g --cpus 2" \
     'grep -qE "^HostIp=127\.0\.0\.1 HostPort=[0-9]+ Memory=2147483648 NanoCpus=2000000000 " <<<"$inspect"'
   check "$label started with xbox-auth off, dev bots on, crash upload off and RIFTAL_DEV_ENV=1" \
     'grep -qF -- "--xbox-auth=false --riftal-dev-bots=on --auto-report.enabled=0" <<<"$inspect" && grep -qF "RIFTAL_DEV_ENV=1" <<<"$inspect"'
-  check "$label: route_localnet=0 on eth0 and on $BR" \
-    '[ "$(cat /proc/sys/net/ipv4/conf/{eth0,$BR}/route_localnet | tr -d "\n")" = 00 ]'
-  check "$label: Docker drops traffic to $NC that does not arrive on $BR" 'grep -qxF -- "-A PREROUTING -d $NC/32 ! -i $BR -j DROP" <<<"$raw"'
+  check "$label: route_localnet=0 on all, eth0 and $BR" \
+    '[ "$(cat /proc/sys/net/ipv4/conf/{all,eth0,$BR}/route_localnet | tr -d "\n")" = 000 ]'
+  check "$label: one binding, no privilege, no added capability, no device, no host PID mode, only $NET" \
+    'grep -qE " Shape=Privileged=false,PublishAll=false,CapAdd=null,Devices=(null|\[\]),PidMode=,Bindings=1,NetMode=$NET,Networks=1$" <<<"$inspect"'
   check "$label: a ping of 127.0.0.1:$NH answers" 'DT="$DT" "$NODE" "$work/probe.js" ping "$NH"'
   [ "$FAILURES" -eq 0 ] || exit 1
 }
