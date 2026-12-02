@@ -13,8 +13,8 @@
   },
   "chunks": 356,
   "content_sha256": "093988ae7dfc11ad92d494335cfdad06c75e04f659fdec6879f64ea9e2eba786",
-  "core_image": "sha256:1b7d1b309c3cdfaafb187397eeda2515c79ea51dd8ef1b791dc06f1383feea1b",
-  "designbridge_commit": "0a3efec02ee80e1b0ff540d3c59aab5220fa449c",
+  "core_image": "sha256:8672c80a865d90a69e3a85df30b6dadaeec142dfd8cdb91390fd102e7fc10ae3",
+  "designbridge_commit": "3d6e5ac61fad4d87646c04566c4e52c178324fdc",
   "generator": "normal",
   "inputs": {
     "levels/mine_a.json": "8d67fc0cec8bb9849bb2dee94ec8f0c92472252bc3db63ce512527b919cd36c3",
@@ -24,7 +24,7 @@
     "specs/mine_a_access_south.json": "fe44cea8b193fe53f337be6c5ab40aa48fa8348e004807e60ffed43d333f2016"
   },
   "seed": 23,
-  "size_bytes": 901727,
-  "toolkit_commit": "c6860815b32062408636fa0f02c8c3f51b424aef",
+  "size_bytes": 902502,
+  "toolkit_commit": "01f884db6f06df589bd0d74f1db1fdfbadf1ddbe",
   "zone": "mine_a"
 }
