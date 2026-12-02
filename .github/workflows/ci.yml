@@ -440,8 +440,8 @@ jobs:
         run: bash .github/scripts/ci-container-sweep.sh
 
   # Decides whether bot-proofs has a bot to stop. It starts nothing. While
-  # bot-proofs is switched off its output gates nothing; riftal-infra#1595
-  # restores the condition that reads it.
+  # bot-proofs is switched off its output gates nothing. riftal-infra#1595
+  # gates bot-proofs on this job's serves output.
   bot-proofs-scope:
     name: bot proofs scope
     runs-on: [self-hosted, linux, riftal]
@@ -475,7 +475,7 @@ jobs:
     needs: bot-proofs-scope
     # Off until the sidecar listing is pinned, because the step "Refuse bots
     # until the sidecar listing is pinned" refuses by design. riftal-infra#1595
-    # removes that step and gates this job on bot-proofs-scope again.
+    # removes that step and gates this job on bot-proofs-scope.
     if: false
     runs-on: [self-hosted, linux, riftal]
     # Under ci-sweep-selftest.sh's reap_after, like every job here. 78 minutes
