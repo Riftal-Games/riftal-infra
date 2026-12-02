@@ -79,8 +79,8 @@ take_rig_lock() {
 }
 
 # Refuses while a rig other than this job's has running containers on the
-# distro's docker. A rig left by `rig.js up` holds no lock, so the lock alone
-# does not exclude it. The same names rig.js checks.
+# runner's sidecar daemon. A rig left by `rig.js up` holds no lock, so the lock
+# alone does not exclude it. The same names rig.js checks.
 no_rig_up() {
   local out line rig
   if ! out="$(timeout 30 docker ps --filter name=riftal_smoke_ --format '{{.Names}}')"; then

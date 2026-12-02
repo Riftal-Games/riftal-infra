@@ -11,7 +11,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=78
+EXPECTED_ASSERTIONS=92
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -81,11 +81,20 @@ case "$1" in
   network)
     case "$2" in
       ls) printf 'bridge\nhost\nnone\n%s' "${FAKE_NETWORK:-}" ;;
-      inspect) printf '%s\n' "${FAKE_SUBNETS-172.17.0.0/16}" ;;
+      inspect)
+        id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        printf 'bridge;bridge;%s;docker0;172.17.0.0/16|172.17.0.1,\nhost;host;%s;;\nnone;null;%s;;\n' "$id" "$id" "$id"
+        [ -z "${FAKE_INSPECT_EXTRA:-}" ] || printf '%s\n' "$FAKE_INSPECT_EXTRA" ;;
     esac ;;
   info) printf '%s\n' "${FAKE_INFO:-29.1.3 iptables}" ;;
 esac
 EOF
+
+# A user-defined network whose id begins 0123456789ab, so the daemon names its
+# bridge br-0123456789ab.
+HELD_NET="userA;bridge;0123456789ab$(printf 'c%.0s' $(seq 1 52));;172.19.0.0/16|172.19.0.1,"
+BRIDGE_DEV=' br-0123456789ab: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n'
+BRIDGE_ROUTE='br-0123456789ab\t000013AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n'
 
 proc_fixture
 expect "a job with no capability and a non-zero uid" ok "Uid: 1001 1001 1001 1001 CapEff: 0000000000000000" sidecar_job_identity
@@ -100,23 +109,36 @@ proc_fixture
 expect "one eth0 address" ok "172.18.0.2" eth0_address
 proc_fixture; printf '        |-- 172.18.0.3\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
 expect "two eth0 addresses" refused "exactly one IPv4 address" eth0_address
-broken net/fib_trie 's/172\.18\.0\.2/172.17.0.9/'
+broken net/fib_trie 's/172\.18\.0\.2/172.17.0.1/'
 expect "no address in eth0's subnet" refused "exactly one IPv4 address" eth0_address
 broken net/route '/^eth0\t000012AC/d'
 expect "no connected route on eth0" refused "no single connected IPv4 route" eth0_address
 proc_fixture; printf '        |-- 127.0.0.2\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
 expect "another loopback address" ok "172.18.0.2" eth0_address
 proc_fixture; printf '        |-- 172.17.0.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
-expect "a second address inside a daemon bridge's route" ok "172.18.0.2" eth0_address
+expect "an address inside a daemon bridge's subnet that is not its gateway" refused "a fallback device: 172.17.0.5" eth0_address
+proc_fixture; printf '        |-- 172.19.0.1\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "the gateway of a second network the daemon holds" ok "172.18.0.2" eth0_address
+expect "the gateway of a network the daemon does not hold" refused "a fallback device: 172.19.0.1" eth0_address
+FAKE_DOCKER_FAIL="network inspect" expect "unreadable networks while recording the address" refused "cannot read the bridges of the sidecar daemon's networks" eth0_address
 proc_fixture; printf '        |-- 192.0.2.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
-expect "an address on neither eth0 nor a bridge" refused "a local address that is not loopback, in eth0's subnet or in a daemon bridge's route" eth0_address
+expect "an address on neither eth0 nor a bridge" refused "a local address that is not loopback, in eth0's subnet or the gateway of a daemon bridge network" eth0_address
 
 proc_fixture
 expect "a sidecar namespace" ok "eth0 172.18.0.2" sidecar_namespace
 broken net/dev '/^  eth0:/d'
 expect "no eth0" refused "no eth0 interface" sidecar_namespace
 proc_fixture; printf 'enp3s0: 1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n' >> "$PROC/net/dev"
-expect "a host interface" refused "interface enp3s0 is not one a sidecar holds" sidecar_namespace
+expect "a host interface" refused "interface enp3s0 is not lo, eth0, a bridge" sidecar_namespace
+proc_fixture; printf "$BRIDGE_DEV" >> "$PROC/net/dev"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "the bridge of a network the daemon holds" ok "eth0 172.18.0.2" sidecar_namespace
+expect "a bridge no network of the daemon names" refused "interface br-0123456789ab is not lo, eth0, a bridge" sidecar_namespace
+proc_fixture; printf ' br-ffffffffffff: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "a stray bridge beside a held network's" refused "interface br-ffffffffffff is not lo, eth0, a bridge" sidecar_namespace
+proc_fixture; printf 'veth1a2b3c4: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n' >> "$PROC/net/dev"
+expect "a veth while the daemon holds no container" refused "interface veth1a2b3c4 is not lo, eth0, a bridge" sidecar_namespace
+proc_fixture
+FAKE_DOCKER_FAIL="network inspect" expect "unreadable networks in the namespace" refused "cannot read the bridges of the sidecar daemon's networks" sidecar_namespace
 proc_fixture; printf '0x81\n' > "$SYS/class/net/sit0/flags"
 expect "a fallback tunnel that is up" refused "fallback device sit0 is up" sidecar_namespace
 proc_fixture; sed -i 's/010012AC/016433C6/; s/000012AC/006433C6/; s/0000FFFF/00FFFFFF/' "$PROC/net/route"; sed -i 's/172\.18\.0\.2/198.51.100.7/' "$PROC/net/fib_trie"
@@ -134,14 +156,22 @@ proc_fixture; printf 'eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0
 expect "a second default route" refused "default routes: 2" sidecar_routes
 proc_fixture; printf 'enp3s0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n' >> "$PROC/net/route"
 expect "a route on another interface" refused "enp3s0" sidecar_routes
-proc_fixture; printf 'br-0123456789ab\t000013AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
-FAKE_SUBNETS=$'172.17.0.0/16\n172.19.0.0/16' expect "a second bridge for a network the daemon holds" ok "routes: one default through eth0" sidecar_routes
+proc_fixture; printf "$BRIDGE_ROUTE" >> "$PROC/net/route"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "a second bridge for a network the daemon holds" ok "routes: one default through eth0" sidecar_routes
+proc_fixture; printf 'docker0\t000013AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "a held network's subnet on the wrong bridge" refused "docker0	000013AC" sidecar_routes
+proc_fixture; printf 'br-ffffffffffff\t000013AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "a held network's subnet on a stray bridge" refused "br-ffffffffffff	000013AC" sidecar_routes
+proc_fixture; printf 'br-0123456789ab\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+FAKE_NETWORK=userA FAKE_INSPECT_EXTRA="$HELD_NET" expect "the default network's subnet on another network's bridge" refused "br-0123456789ab	000011AC" sidecar_routes
+proc_fixture
+FAKE_INSPECT_EXTRA='odd;bridge;short;;172.20.0.0/16|172.20.0.1,' expect "a network whose id names no bridge" refused "names no bridge" sidecar_routes
 proc_fixture; printf 'docker0\t0000A8C0\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
 expect "a bridge route to a destination no network holds" refused "docker0	0000A8C0" sidecar_routes
 broken net/route 's/^docker0\t000011AC\t\(.*\)0000FFFF/docker0\t000011AC\t\100FFFFFF/'
 expect "a bridge route to a network's address with another mask" refused "docker0	000011AC" sidecar_routes
 proc_fixture
-FAKE_DOCKER_FAIL="network inspect" expect "unreadable network subnets" refused "cannot read the subnets of the sidecar daemon's networks" sidecar_routes
+FAKE_DOCKER_FAIL="network inspect" expect "unreadable network subnets" refused "cannot read the bridges of the sidecar daemon's networks" sidecar_routes
 broken net/route 's/^eth0\t00000000\t010012AC/enp3s0\t00000000\t010012AC/'
 expect "the default through another interface" refused "enp3s0" sidecar_routes
 proc_fixture; printf '%s fe800000000000000000000000000001 00000100 00000001 00000000 00000003     eth0\n' "$v6_head" >> "$PROC/net/ipv6_route"
@@ -170,6 +200,7 @@ expect "an empty daemon of a supported version" ok "server 29.1.3, firewall back
 FAKE_CONTAINERS=abc123 expect "a container on the daemon" refused "holds containers" sidecar_daemon
 FAKE_NETWORK=riftal_smoke_old_net expect "a leftover network" refused "not exactly bridge, host and none" sidecar_daemon
 FAKE_DOCKER_FAIL=ps expect "an unreadable container list" refused "cannot list the sidecar daemon's containers" sidecar_daemon
+FAKE_DOCKER_FAIL="network ls" expect "an unreadable network list" refused "cannot list the sidecar daemon's networks" sidecar_daemon
 FAKE_INFO="29.1.2 iptables" expect "a daemon older than 29.1.3" refused "needs 29.1.3 or later" sidecar_daemon
 FAKE_INFO="30.0.0 nftables" expect "the nftables backend" refused "on the iptables backend" sidecar_daemon
 FAKE_DOCKER_FAIL=info expect "an unreadable daemon version" refused "cannot read the sidecar daemon version" sidecar_daemon
@@ -178,6 +209,11 @@ proc_fixture
 expect "every proof of item 2a in a sidecar" ok "sidecar daemon: empty" sidecar_proofs
 broken self/status 's/^Uid:.*/Uid:\t0\t0\t0\t0/'
 FAKE_CONTAINERS=abc123 expect "the first refusal ends the proofs" refused "runs as uid 0" sidecar_proofs
+if ! FAKE_CONTAINERS=abc123 sidecar_proofs 2>&1 | grep -qF "holds containers"; then
+  pass "the first refusal stops the proofs before the daemon is read"
+else
+  fail "a later proof ran after the first refusal"
+fi
 
 
 net=riftal_smoke_ci_1_1_net
