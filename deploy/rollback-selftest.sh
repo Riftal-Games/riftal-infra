@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Self-test for rollback-check.sh (riftal-infra#1426). A fake container runtime
-# keeps each daemon as a directory and starts nothing, so no engine is needed.
-# Every case is a fresh daemon with tags N and N-1 and runs the real script with
-# the window cut to a second. It proves the script's logic and its refusals, not
-# a real engine's behavior.
+# keeps each daemon as a directory and starts nothing. Every case is a fresh
+# daemon with tags N and N-1 and runs the real script with the window cut to a
+# second, so it proves the script's logic, not a real engine's behavior.
 # ROLLBACK_CHECK names another copy of the script to test.
 set -euo pipefail
 
@@ -12,7 +11,7 @@ SCRIPT="${ROLLBACK_CHECK:-$DIR/rollback-check.sh}"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=37
+EXPECTED_ASSERTIONS=40
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -41,7 +40,7 @@ case "$1 ${2:-}" in
       '{{index .Config.Labels "'*) key="${4#*\"}"; key="${key%\"*}"; if [ -f "$i/labels/$key" ]; then echo "$(<"$i/labels/$key")"; else echo; fi ;;
       *RepoDigests*) cat "$i/repodigests" ;;
     esac ;;
-  "network create") mkdir -p "$d/networks"; : >"$d/networks/$4" ;;
+  "network create") [ ! -f "$d/fault/network" ] || exit 1; mkdir -p "$d/networks"; : >"$d/networks/$4" ;;
   "network rm") rm -f "$d/networks/$3" ;;
   "volume create") mkdir -p "$d/volumes/$3" ;;
   "volume rm") shift 2; for v in "$@"; do rm -rf "$d/volumes/$v"; done ;;
@@ -49,7 +48,9 @@ case "$1 ${2:-}" in
     fault noshutdown "$(<"$c/image")" || echo 'Stopping other threads' >>"$c/log"
     echo exited >"$c/status" ;;
   "rm -v") rm -rf "$d/containers/$3" ;;
-  "logs "*) cat "$d/containers/$2/log" ;;
+  "logs "*) c="$d/containers/$2"
+    if fault logs "$(<"$c/image")" && [ "$(cat "$c/hcalls" 2>/dev/null || echo 0)" -gt 1 ]; then exit 1; fi
+    cat "$c/log" ;;
   "inspect --format")
     c="$d/containers/$4"; [ -d "$c" ] || exit 1; img="$(<"$c/image")"
     case "$3" in
@@ -281,6 +282,15 @@ fresh; d="$D"
 : >"$d/fault/migrate"
 check "$d"
 expect "a failed migration run fails" 1 "run-migrations.sh failed"
+fresh; d="$D"
+: >"$d/fault/network"
+check "$d"
+expect "a network that cannot be created fails" 1 "FAIL: network"
+[[ "$OUT" != *"ROLLBACK CHECK PASS"* ]] && pass "a rehearsal that deployed nothing prints no pass" || fail "a pass was printed: $OUT"
+fresh; d="$D"
+echo "$TAG_rel_p" >"$d/fault/logs"
+check "$d"
+expect "a log that cannot be read fails" 1 "log could not be read"
 
 printf '== refusals\n'
 fresh; d="$D"

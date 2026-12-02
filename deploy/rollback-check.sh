@@ -6,18 +6,16 @@
 #   rollback-check.sh <release dir N> <release dir N-1> <evidence dir>
 #
 # Each release dir is what transfer-images.sh save wrote, and both tags are
-# loaded on this daemon. The check deploys N and confirms the running image id
-# is the record's, reads the labels back from it and compares the tag's core,
-# game and infra parts with them, writes a marker into /data and a row into
-# MySQL, redeploys N-1 the same way, holds the verification window healthy with
-# no restart, the same image id and clean logs, and reads both markers back. Tags
-# whose ops images carry another grants.sql or migrations set are refused before
-# anything starts: that rollback is ROLLOUT.md, "When a restore is a rollback".
+# loaded on this daemon. The check deploys N, confirms the running image id is
+# the record's and the labels match the tag, writes a marker into /data and a row
+# into MySQL, redeploys N-1 the same way, holds the verification window, and
+# reads both markers back. Tags whose ops images carry another grants.sql or
+# migrations set are refused before anything starts: that rollback is
+# ROLLOUT.md, "When a restore is a rollback".
 #
 # The proxy image is checked when PROXY_REF_N, PROXY_ID_N, PROXY_REF_PREV and
-# PROXY_ID_PREV are all set (ids as 64 hex digits, tags
-# <date>-waterdog<7>-infra<7>). With none set the report says "proxy image:
-# SKIPPED"; with only some set the check is refused.
+# PROXY_ID_PREV are all set (tags <date>-waterdog<7>-infra<7>). With none set the
+# report says "proxy image: SKIPPED"; with only some set the check is refused.
 #
 # Optional: CONTAINER_RUNTIME (default docker), INSTANCE_ENV (default
 # instances/alpha/instance.env, which must run --xbox-auth=true), MYSQL_IMAGE
@@ -26,9 +24,9 @@
 # ROLLBACK_SELFTEST=1), ROLLBACK_POLL_SECONDS (5) and ROLLBACK_BOOT_SECONDS (300).
 #
 # Everything created is named riftal_smoke_rb_<pid>_*, publishes no port and
-# sits on an --internal network. Containers stop with docker stop (SIGTERM, 60 s),
-# as the production compose stops them, and the instance's log must carry its
-# shutdown line. Exit 0 is ROLLBACK CHECK PASS, 1 FAIL, 2 REFUSED.
+# sits on an --internal network. Containers stop with docker stop (SIGTERM, 60 s)
+# and the instance's log must carry its shutdown line. Exit 0 is ROLLBACK CHECK
+# PASS, 1 FAIL, 2 REFUSED.
 #
 # Sourcing this file defines the functions and runs nothing.
 set -euo pipefail
@@ -125,9 +123,7 @@ load_proxy_slot() {
 # Returns 1 and says so when no proxy image is named, so the caller skips it.
 load_proxy() {
   local set=0 var
-  for var in PROXY_REF_N PROXY_ID_N PROXY_REF_PREV PROXY_ID_PREV; do
-    [ -z "${!var:-}" ] || set=$((set + 1))
-  done
+  for var in PROXY_REF_N PROXY_ID_N PROXY_REF_PREV PROXY_ID_PREV; do [ -z "${!var:-}" ] || set=$((set + 1)); done
   if [ "$set" -eq 0 ]; then
     say "proxy image: SKIPPED, no proxy image exists (riftal-infra#2); set PROXY_REF_N, PROXY_ID_N, PROXY_REF_PREV and PROXY_ID_PREV to check it"
     return 1
@@ -182,9 +178,8 @@ login_vars() {
 # $1 container, $2 kind. Waits for running, and for healthy where the image has
 # a health check; a release instance must also have logged Done.
 await_up() {
-  local i status health logs boot_tries=$((BOOT_WAIT / POLL))
-  [ "$boot_tries" -ge 1 ] || boot_tries=1
-  for ((i = 0; i < boot_tries; i++)); do
+  local i status health logs
+  for ((i = 0; i < TRIES; i++)); do
     status="$(cinfo "$1" "$FMT_STATUS" 2>/dev/null || true)"
     health="$(cinfo "$1" "$FMT_HEALTH" 2>/dev/null || true)"
     if [ "$status" = running ]; then
@@ -238,7 +233,7 @@ bring_up() {
 retire() {
   local logs
   rt stop -t 60 "$1" >/dev/null || { bad "$1 did not stop"; return 1; }
-  logs="$(rt logs "$1" 2>&1 || true)"
+  logs="$(rt logs "$1" 2>&1)" || { bad "$1 log could not be read"; return 1; }
   printf '%s\n' "$logs" >"$EVID/$2.log"
   rt rm -v "$1" >/dev/null || { bad "$1 was not removed"; return 1; }
   if [ "${KIND_OF[$1]}" = release ] && ! grep -qF "$SHUTDOWN_LINE" <<<"$logs"; then
@@ -276,7 +271,7 @@ hold_window() {
 
 check_logs() {
   local name="$1" logs
-  logs="$(rt logs "$name" 2>&1 || true)"
+  logs="$(rt logs "$name" 2>&1)" || { bad "$name log could not be read"; return 1; }
   printf '%s\n' "$logs" >"$EVID/$2.log"
   if grep -qE "$SEVERE" <<<"$logs"; then
     bad "$name log holds a severe line: $(grep -E "$SEVERE" <<<"$logs" | head -n 1)"
@@ -322,7 +317,7 @@ cleanup() {
 }
 
 setup_stack() {
-  local ref="$1" var tries i
+  local ref="$1" var i
   NET="$PREFIX" MYSQL="${PREFIX}_mysql" DATA_VOL="${PREFIX}_data" CAPTURE_VOL="${PREFIX}_capture"
   MYSQL_VOL="${PREFIX}_mysqldata"
   VOLS=("$DATA_VOL" "$CAPTURE_VOL" "$MYSQL_VOL")
@@ -335,18 +330,16 @@ setup_stack() {
     printf -v "$var" '%s' "$(secret)"
     export "${var?}"
   done < <(login_vars)
-  rt network create --internal "$NET" >/dev/null || return 1
-  for var in "${VOLS[@]}"; do rt volume create "$var" >/dev/null || return 1; done
+  rt network create --internal "$NET" >/dev/null || { bad "network $NET was not created"; return 1; }
+  for var in "${VOLS[@]}"; do rt volume create "$var" >/dev/null || { bad "volume $var was not created"; return 1; }; done
   CREATED+=("$MYSQL")
   rt run -d --name "$MYSQL" --network "$NET" --network-alias mysql -m 1g --cpus 1 \
-    -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE -v "$MYSQL_VOL:/var/lib/mysql" "$MYSQL_IMAGE" >/dev/null || return 1
-  tries=$((BOOT_WAIT / POLL))
-  [ "$tries" -ge 1 ] || tries=1
-  for ((i = 0; i < tries; i++)); do
+    -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE -v "$MYSQL_VOL:/var/lib/mysql" "$MYSQL_IMAGE" >/dev/null || { bad "MySQL did not start"; return 1; }
+  for ((i = 0; i < TRIES; i++)); do
     rt exec -e MYSQL_PWD "$MYSQL" mysqladmin ping --host=127.0.0.1 --user=root >/dev/null 2>&1 && break
     nap
   done
-  [ "$i" -lt "$tries" ] || { bad "MySQL did not answer within ${BOOT_WAIT}s"; return 1; }
+  [ "$i" -lt "$TRIES" ] || { bad "MySQL did not answer within ${BOOT_WAIT}s"; return 1; }
   local -a pw_args=()
   while IFS= read -r var; do pw_args+=(-e "$var"); done < <(login_vars)
   rt run --rm --network "$NET" -m 1g --cpus 1 -e MYSQL_HOST -e MYSQL_PASSWORD -e MYSQL_DATABASE \
@@ -390,6 +383,8 @@ run_check() {
     [[ "${!var}" =~ ^[0-9]+$ ]] || refuse "$var is not a whole number of seconds"
   done
   [ "$POLL" -ge 1 ] || refuse "ROLLBACK_POLL_SECONDS is 0"
+  TRIES=$((BOOT_WAIT / POLL))
+  [ "$TRIES" -ge 1 ] || TRIES=1
   if [ "$WINDOW" -lt 600 ] && [ "${ROLLBACK_SELFTEST:-}" != 1 ]; then
     refuse "ROLLBACK_WINDOW_SECONDS $WINDOW is under the spec's 600 s window"
   fi
@@ -415,7 +410,7 @@ run_check() {
   if load_proxy; then proxy=1; fi
   say "rollback check: N ${REL_N[tag]}, N-1 ${REL_P[tag]}"
 
-  rehearse "$proxy" || :
+  rehearse "$proxy" || [ "$FAILS" -gt 0 ] || bad "the rehearsal ended before it finished"
   if [ "$FAILS" -eq 0 ]; then
     say "ROLLBACK CHECK PASS: ${REL_N[tag]} to ${REL_P[tag]}$([ "$proxy" -eq 1 ] || printf ", proxy image SKIPPED"), ${WINDOW}s window"
     return 0

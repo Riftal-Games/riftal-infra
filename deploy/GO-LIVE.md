@@ -188,15 +188,14 @@ bash deploy/rollback-check.sh <release dir N> <release dir N-1> <evidence dir>
 It starts MySQL by the production compose's digest and one release instance from
 `instances/alpha/instance.env`, Xbox authentication on, all named
 `riftal_smoke_rb_<pid>_*`, on an `--internal` network with no port published,
-and removes them when it ends. It deploys N and requires the running
-`{{.Image}}` to be the record's `R_ID`, prints `core-image`, `phars`,
-`game-commit`, `grants-sha256` and `infra-commit` from the running image, and
-fails when the tag's `core`, `game` or `infra` part does not start its label. It
+and removes them when it ends. It deploys N, requires the running `{{.Image}}`
+to be the record's `R_ID`, prints the labels from the running image and fails
+when the tag's `core`, `game` or `infra` part does not start its label. It
 writes a marker into `/data` and a row under N into MySQL, stops N with
 `docker stop` and requires its `Stopping other threads` line, deploys N-1 and
-holds the window, 600 s: still running, `RestartCount`, `StartedAt` and image id
-unchanged, no `EMERGENCY`, `ALERT`, `CRITICAL` or `ERROR` line in the log. Then
-it reads both markers back.
+holds the window, 600 s: still running and `healthy`, `RestartCount`, `StartedAt`
+and image id unchanged, no `EMERGENCY`, `ALERT`, `CRITICAL` or `ERROR` line in
+the log. Then it reads both markers back.
 
 `ROLLBACK CHECK PASS` with exit 0 is the pass, 1 a finding, 2 a refusal. Tags
 whose ops images carry another `grants.sql` or migrations set are refused before
@@ -210,5 +209,4 @@ with its tag and holds it in the same window. A launch with the proxy does not
 open with this step still skipped.
 
 Cite the evidence directory's `report.txt` as the rehearsal. Only a run on the
-chosen host is the go-live result, as in step 1. `rollback-selftest.sh` runs in
-CI against a fake runtime and starts no container.
+chosen host is the go-live result, as in step 1.
