@@ -3,16 +3,16 @@
 # PluginBase::saveDefaultConfig() never overwrites a file that already exists
 # there.
 #
-# Every value below except the database section, `worlds` and
-# join_teleport.enabled is the plugin's own shipped default, travel included
-# (riftal-game/mines/resources/config.yml), which selftest.sh compares to that
-# file. The plugin throws without any of the scalars, and reads a missing
-# join_teleport section as switched off, so that one would drift in silence
-# were it not carried here. `worlds` names lumber, mine_a, mine_b, mine_c,
-# quarry and farm, the zones an instance seeds (RIFTAL_LEVEL_ZONES). RiftalMines
+# Every value below except the database section and `worlds` is the plugin's
+# own shipped default (riftal-game/mines/resources/config.yml), which
+# selftest.sh compares to that file. The plugin fills an absent top-level key
+# from its shipped config, so each is carried here, where a change to it is
+# seen. `worlds` names lumber, mine_a, mine_b, mine_c, quarry and farm, the
+# mined zones an instance seeds (RIFTAL_LEVEL_ZONES). RiftalMines
 # loads each for resets and declares its interior, which RiftalCustody needs
 # before it lets a block break there, so a seeded zone missing from `worlds`
-# cannot be mined; selftest.sh fails on one. A level the server already holds
+# cannot be mined; selftest.sh fails on one. The pit and plots are seeded but
+# hold no mine fragment, so they are not listed. A level the server already holds
 # as its default loads again without harm, so mine_a is listed too. The schema
 # is the one compose creates, riftal_dev (images/compose.yaml), not the shipped
 # riftal.
@@ -49,25 +49,66 @@ refill_blocks_per_tick: 4096
 
 refill_tick_budget_ms: 15
 
-# With it on, a location missing from the delivered world_index.json, or its
-# world not loaded, rejects every join. mine_a_spawn is in that index and
-# mine_a is a zone seed-levels.sh seeds from its built level (riftal-infra#319).
-join_teleport:
-  enabled: true
-  location: "mine_a_spawn"
-  world_index: "world_index.json"
+ring_refill_blocks_per_tick: 1024
 
-# A destination whose location is missing from the delivered index, or whose
-# world is not loaded, is answered "not open" at the command and never stops
-# the plugin enabling or the other destinations. Each destination names a
-# spawn in the delivered index whose world seed-levels.sh seeds from a built
-# level.
-travel:
+reset_warning_seconds: 5
+
+reset_sweep_min_seconds: 3
+
+inventory_full_cooldown_seconds: 3
+
+# The pit mines: one entry under rings for each of layers 1 to 3, and the
+# contested mine. Each is mined over the position set the delivered
+# pit_index.json names for it. The plugin disables itself where that file or a
+# set is missing from its data folder.
+pit:
+  name: "pit"
+  world: "pit"
+  index: "pit_index.json"
+  rings:
+    - layer: 1
+      rank: "A"
+      ores:
+        "minecraft:stone": 1.0
+        "minecraft:coal_ore": 0.5
+      reset_percent: 60
+    - layer: 2
+      rank: "B"
+      ores:
+        "minecraft:copper_ore": 1.0
+        "minecraft:iron_ore": 0.5
+      reset_percent: 60
+    - layer: 3
+      rank: "C"
+      ores:
+        "minecraft:iron_ore": 1.0
+        "minecraft:lapis_ore": 0.4
+      reset_percent: 60
+  contested:
+    ores:
+      "minecraft:iron_ore": 1.0
+      "minecraft:gold_ore": 0.4
+      "minecraft:diamond_ore": 0.1
+    reset_percent: 60
+
+# The way between the pit and the lumber yard, quarry and farm. Region bounds
+# come from the delivered pit_index.json, and each "to" is a name in one of the
+# two delivered indexes.
+doorways:
+  pit_index: "pit_index.json"
   world_index: "world_index.json"
-  destinations:
-    lumber: "lumber_spawn"
-    a: "mine_a_spawn"
-    b: "mine_b_spawn"
-    c: "mine_c_spawn"
-    quarry: "quarry_spawn"
-    farm: "farm_spawn"
+  warp_world: "pit"
+  check_ticks: 2
+  regions:
+    portal_lumber:
+      to: "lumber_spawn"
+    lumber_exit:
+      to: "portal_lumber_out"
+    portal_quarry:
+      to: "quarry_spawn"
+    quarry_exit:
+      to: "portal_quarry_out"
+    portal_farm:
+      to: "farm_spawn"
+    farm_exit:
+      to: "portal_farm_out"

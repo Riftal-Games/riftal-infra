@@ -72,6 +72,54 @@
       "yaw": 180
     },
     {
+      "name": "portal_farm_out",
+      "pitch": 0,
+      "pos": [
+        23,
+        65,
+        169
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 180
+    },
+    {
+      "name": "portal_lumber_out",
+      "pitch": 0,
+      "pos": [
+        53,
+        228,
+        117
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 180
+    },
+    {
+      "name": "portal_quarry_out",
+      "pitch": 0,
+      "pos": [
+        -23,
+        65,
+        169
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 180
+    },
+    {
+      "name": "prison_gate",
+      "pitch": 0,
+      "pos": [
+        64,
+        64,
+        -6
+      ],
+      "tags": [],
+      "world": "plots",
+      "yaw": 180
+    },
+    {
       "name": "quarry_spawn",
       "pitch": 0,
       "pos": [
@@ -86,6 +134,20 @@
       "yaw": 180
     },
     {
+      "name": "rankup_gate",
+      "pitch": 0,
+      "pos": [
+        4,
+        67,
+        96
+      ],
+      "tags": [
+        "rankup"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "rankup_npc_a",
       "pitch": 0,
       "pos": [
@@ -98,6 +160,34 @@
         "rankup"
       ],
       "world": "mine_a",
+      "yaw": 0
+    },
+    {
+      "name": "rankup_rim",
+      "pitch": 0,
+      "pos": [
+        4,
+        227,
+        127
+      ],
+      "tags": [
+        "rankup"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_gate",
+      "pitch": 0,
+      "pos": [
+        -4,
+        67,
+        96
+      ],
+      "tags": [
+        "sell"
+      ],
+      "world": "pit",
       "yaw": 0
     },
     {
@@ -116,6 +206,20 @@
       "yaw": 0
     },
     {
+      "name": "sell_rim",
+      "pitch": 0,
+      "pos": [
+        -4,
+        227,
+        127
+      ],
+      "tags": [
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "spawn",
       "pitch": 0,
       "pos": [
@@ -128,22 +232,66 @@
       ],
       "world": "design",
       "yaw": 0
+    },
+    {
+      "name": "station_anvil",
+      "pitch": 0,
+      "pos": [
+        18,
+        68,
+        95
+      ],
+      "tags": [
+        "station"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "station_enchanting",
+      "pitch": 0,
+      "pos": [
+        18,
+        68,
+        100
+      ],
+      "tags": [
+        "station"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "station_furnace",
+      "pitch": 0,
+      "pos": [
+        20,
+        68,
+        95
+      ],
+      "tags": [
+        "station"
+      ],
+      "world": "pit",
+      "yaw": 0
     }
   ],
   "regions": [
     {
       "max": [
-        31,
-        63,
-        31
+        10,
+        52,
+        10
       ],
-      "meta": {},
+      "meta": {
+        "reset_percent": 60
+      },
       "min": [
-        -32,
-        40,
-        -32
+        -10,
+        38,
+        -10
       ],
-      "name": "lumber_safe_zone",
+      "name": "lumber",
       "tags": [
         "mine",
         "safe_zone"
@@ -206,9 +354,63 @@
         "safe_zone"
       ],
       "world": "mine_c"
+    },
+    {
+      "max": [
+        511,
+        319,
+        511
+      ],
+      "meta": {},
+      "min": [
+        -496,
+        -64,
+        -496
+      ],
+      "name": "plots_edge",
+      "tags": [
+        "world_edge"
+      ],
+      "world": "plots"
+    },
+    {
+      "max": [
+        75,
+        80,
+        9
+      ],
+      "meta": {},
+      "min": [
+        53,
+        47,
+        -15
+      ],
+      "name": "plots_gate",
+      "tags": [
+        "plot_gate"
+      ],
+      "world": "plots"
+    },
+    {
+      "max": [
+        511,
+        319,
+        511
+      ],
+      "meta": {},
+      "min": [
+        -496,
+        -64,
+        -496
+      ],
+      "name": "plots_grid",
+      "tags": [
+        "plot_grid"
+      ],
+      "world": "plots"
     }
   ],
-  "updated": "2026-11-04T06:30:00+00:00",
+  "updated": "2026-12-01T00:00:00+00:00",
   "version": 1,
   "worlds": [
     {
@@ -255,6 +457,12 @@
       "rank": "C",
       "role": "ore_mine",
       "seed": 23
+    },
+    {
+      "generator": "void",
+      "name": "pit",
+      "role": "pit",
+      "seed": 0
     },
     {
       "generator": "normal",

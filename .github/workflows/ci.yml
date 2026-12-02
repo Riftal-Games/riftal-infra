@@ -33,13 +33,13 @@ jobs:
     # than its reap_after, as left by a run that has ended, and fails unless
     # every job here times out sooner. The capture proofs take four of these.
     #
-    # A run on an idle daemon takes about 22 minutes. Runners of every repo
+    # A run on an idle daemon takes about 30 minutes. Runners of every repo
     # share one docker daemon, and a single step there has run 1.3 to 2.6 times
-    # longer while another build runs. The steps do not all slow at once, so 45
+    # longer while another build runs. The steps do not all slow at once, so 60
     # covers twice the idle time of the whole job, not 2.6 times. A concurrency
     # group cannot serialise this job: it queues one pending run and cancels
     # the others, and it cannot see another repo's builds.
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
@@ -88,6 +88,19 @@ jobs:
       - name: Write latency check self-test
         run: bash deploy/write-latency-selftest.sh
 
+      # A fake runtime kept in a temporary directory, so no daemon is involved
+      # and it also runs before any container step.
+      - name: Image transfer self-test
+        run: bash deploy/transfer-images-selftest.sh
+
+      # A fake runtime that keeps containers as files, so no daemon is involved.
+      - name: Image rollback check self-test
+        run: bash deploy/rollback-selftest.sh
+
+      # A fake docker that writes saves, so no daemon is involved.
+      - name: Image config digest self-test
+        run: bash deploy/image-config-digest-selftest.sh
+
       # Before any step that starts a container, so every one of them carries
       # this job's label for the sweep at the end.
       - name: Label this job's containers
@@ -129,9 +142,18 @@ jobs:
 
       # The same discovery as the step above, so a compose file validated
       # there is never one this policy skips. A compose under deploy/alpha/ is
-      # also judged by the alpha port policy and the alpha compose lint.
-      - name: Compose port policy, 19132 as udp, binds on 127.0.0.1, alpha compose lint
+      # also judged by the alpha port policy and the alpha compose lint, and one
+      # under deploy/production/ by the production port rules, which let only
+      # the instance publish, and the production compose lint.
+      - name: Compose port policy, 19132 as udp, binds on 127.0.0.1, alpha compose lint, production compose lint
         run: uv run --frozen --project designer bash .github/scripts/scan.sh ports
+
+      # Scoped to images, the stack that exhausted the dev PC's memory
+      # (riftal-infra#460, #566), and to the production compose.
+      - name: Compose long-running services carry a memory and a CPU limit
+        run: |
+          bash .github/scripts/scan.sh limits images
+          bash .github/scripts/scan.sh limits deploy/production
 
       - name: Every action is pinned by commit sha or image digest
         run: bash .github/scripts/action-pins.sh
@@ -145,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=(images/plugins/*.php images/plugins/join-order/*.php images/plugins/crash-hook/*.php images/plugins/packet-limit/*.php images/plugins/tile-contents/*.php images/plugins/capture-harness/*.php images/plugins/restart/*.php images/plugins/watch/*.php)
+          files=(images/plugins/*.php images/plugins/join-order/*.php images/plugins/crash-hook/*.php images/plugins/packet-limit/*.php images/plugins/proxy-unblock/*.php images/plugins/tile-contents/*.php images/plugins/capture-harness/*.php images/plugins/restart/*.php images/plugins/watch/*.php)
           if [ "${#files[@]}" -eq 0 ]; then
             printf 'no PHP plugin files to lint\n'
             exit 0
@@ -153,7 +175,7 @@ jobs:
           docker run --rm -m 1g --cpus 1 -v "$PWD/images/plugins:/plugins:ro" php:8.3-cli-alpine \
             sh -c '
               status=0
-              for f in /plugins/*.php /plugins/join-order/*.php /plugins/crash-hook/*.php /plugins/packet-limit/*.php /plugins/tile-contents/*.php /plugins/capture-harness/*.php /plugins/restart/*.php /plugins/watch/*.php; do
+              for f in /plugins/*.php /plugins/join-order/*.php /plugins/crash-hook/*.php /plugins/packet-limit/*.php /plugins/proxy-unblock/*.php /plugins/tile-contents/*.php /plugins/capture-harness/*.php /plugins/restart/*.php /plugins/watch/*.php; do
                 php -l "$f" || status=1
               done
               exit "$status"
@@ -165,11 +187,17 @@ jobs:
       - name: Pinned core image self-test
         run: bash images/core-image-selftest.sh
 
+      - name: Resource pack self-test
+        run: bash images/resource-pack-selftest.sh
+
+      - name: Level venue self-test
+        run: bash deploy/level-venue-selftest.sh
+
       - name: Release image self-test
         run: bash deploy/release-image-selftest.sh
 
       # Two image builds and three boots of a few seconds each. The bound
-      # keeps one wedged boot from spending the rest of the job's 45 minutes.
+      # keeps one wedged boot from spending the rest of the job's 60 minutes.
       - name: Release image start command self-test
         timeout-minutes: 8
         run: bash deploy/release-start-selftest.sh
@@ -205,7 +233,7 @@ jobs:
         run: bash images/plugins/join-order/selftest.sh
 
       # A healthy run takes under half a minute. The bound keeps one wedged
-      # boot from spending the rest of the job's 45 minutes.
+      # boot from spending the rest of the job's 60 minutes.
       - name: Dev bots watch camera self-test
         timeout-minutes: 10
         run: bash images/plugins/watch/selftest.sh
@@ -218,6 +246,11 @@ jobs:
 
       - name: Downstream packet limit self-test
         run: bash images/plugins/downstream-limit/selftest.sh
+
+      # Ten boots of the pinned core image, up to nine seconds of pings each.
+      - name: Downstream proxy address unblock self-test
+        timeout-minutes: 12
+        run: bash images/plugins/proxy-unblock/selftest.sh
 
       - name: Dev bots tile contents self-test
         run: bash images/plugins/tile-contents/selftest.sh
@@ -235,7 +268,7 @@ jobs:
         run: bash images/plugins/instance-only/boot-selftest.sh
 
       # Boots the pinned core image three times, the first to generate the fixture level.
-      # A healthy run takes under a minute; the bound stops one wedged boot spending the job's 45 minutes.
+      # A healthy run takes under a minute; the bound stops one wedged boot spending the job's 60 minutes.
       - name: Level seed step on the pinned core image self-test
         timeout-minutes: 10
         run: bash images/plugins/seed-levels-selftest.sh
@@ -248,6 +281,9 @@ jobs:
 
       - name: Dev faults hook self-test
         run: bash images/plugins/dev-faults/selftest.sh
+
+      - name: Dev proof sender self-test
+        run: bash images/plugins/dev-proofs/selftest.sh
 
       - name: RiftalCustody on every instance self-test
         run: bash images/custody-selftest.sh
@@ -272,8 +308,16 @@ jobs:
       - name: Restore drill self-test
         run: bash deploy/restore-selftest.sh
 
+      # Builds the ops image from this checkout and runs the three self-tests
+      # above again from its own tree. The migration runner's client there is
+      # Ubuntu's, not mysql:8's. They take about 8 minutes on an idle daemon, so
+      # 25 covers a step slowed by 2.6 times.
+      - name: Ops image runs the migration, dump and restore self-tests
+        timeout-minutes: 25
+        run: bash deploy/ops-image-selftest.sh
+
       # Each scenario has its own mysql:8, and they run seven at a time. The bound
-      # stops one wedged container spending the job's 45 minutes.
+      # stops one wedged container spending the job's 60 minutes.
       - name: Level replace runbook script exits self-test
         timeout-minutes: 10
         run: bash deploy/level-replace-selftest.sh
@@ -319,6 +363,23 @@ jobs:
         working-directory: designer
         run: uv run --frozen python -m designer.tools_doc --check
 
+      # Every committed source against its sha256, the gzip's unpacked bytes
+      # against the pinned structure hash, and census.json against a fresh
+      # stream of that structure.
+      - name: rift_prison sources match their pins and the census
+        working-directory: designer
+        run: uv run --frozen python -I -m designer.pit_census check
+
+      # Needs the pinned core image on the runner's daemon, like the steps that
+      # boot it. The container has no network and publishes nothing.
+      - name: Self-test, prove the census resolution against the core can fail
+        timeout-minutes: 5
+        run: bash designer/sources/resolve-selftest.sh
+
+      - name: rift_prison census resolves on the pinned core as recorded
+        timeout-minutes: 5
+        run: bash designer/sources/resolve.sh check
+
       # Both need the PyYAML that designer/uv.lock pins, so they follow the sync.
       - name: Self-test, prove the exposure=pending order check can fail
         run: uv run --frozen --project designer python .github/scripts/exposure_pending_selftest.py
@@ -331,6 +392,11 @@ jobs:
 
       - name: bot-proofs takes the rig lock before a container and releases it last
         run: uv run --frozen --project designer python .github/scripts/rig_lock_job.py
+
+      # GitHub refuses to load a workflow that is not valid YAML, and the only
+      # sign is a failed run with no jobs.
+      - name: Every workflow file parses as YAML
+        run: uv run --frozen --project designer python -I .github/scripts/workflows_parse.py
 
       # Riots treats a world as safe once any region in it carries safe_zone, so
       # a ranked mine without one is open PvP and a contested world with one is

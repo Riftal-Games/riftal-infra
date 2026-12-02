@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR 015 proofs 3, 4 and 5, every part without bots (riftal-pm
+# ADR 015 proofs 3, 4, 5 and the plots wiring, every part without bots (riftal-pm
 # docs/decisions/015-backup-captures-each-instance-at-one-held-tick.md,
 # riftal-infra#1076). Runs only as a CI step on the self-hosted runner: it boots
 # the pinned core from ../images/core-image.sha with RiftalCapture and runs
@@ -7,8 +7,9 @@
 # volume, mounted at /worlds/b. Every proof is asserted from backup.sh's log,
 # its manifest and tar, and the server's own log.
 #
-# Each mutant at the end is a one-line sed of backup.sh. The proof it targets
-# is run again against it, and the tagged assertion must go red.
+# Each mutant at the end is a one-line sed of backup.sh, or of compose.yaml for
+# the plots wiring. The proof it targets is run again against it, and the
+# tagged assertion must go red.
 #
 # backup.sh calls tar by name, so a shim mounted first on PATH holds tar's
 # first call at a gate, before or after running the image's own tar, until
@@ -41,8 +42,9 @@ VOL=riftal_smoke_cproofs_vol_$RUN
 CAP=riftal_smoke_cproofs_cap_$RUN
 SETS=riftal_smoke_cproofs_sets_$RUN
 RST=riftal_smoke_cproofs_rst_$RUN
+PV=riftal_smoke_cproofs_plv_$RUN
 IMG=riftal_smoke_cproofs:$RUN
-EXPECTED_ASSERTIONS=23
+EXPECTED_ASSERTIONS=30
 
 work="$(mktemp -d)"
 WITH="$work/with"
@@ -81,7 +83,7 @@ cleanup() {
   halt || true
   docker rm -f -v "$DB" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
-  docker volume rm "$VOL" "$CAP" "$SETS" "$RST" >/dev/null 2>&1 || true
+  docker volume rm "$VOL" "$CAP" "$SETS" "$RST" "$PV" >/dev/null 2>&1 || true
   docker image rm "$IMG" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -111,14 +113,15 @@ await() {
   done
 }
 
-# $1 the plugins folder; $2 the volume, VOL when empty; $3 nowait to return before Done
+# $1 the plugins folder; $2 the volume, VOL when empty; $3 nowait to return before Done.
+# LEVEL, when set, names the level the core creates and serves.
 boot() {
   boots=$((boots + 1))
   slog="$work/srv$boots.log"
   mkfifo "$work/in$boots"
   docker run --rm -i --name "$SRV" -m 2g --cpus 2 -p 127.0.0.1::19132/udp \
     -v "${2:-$VOL}:/data" -v "$1:/plugins:ro" -v "$CAP:/capture:ro" \
-    -e "POCKETMINE_ARGS=--level-type=flat --xbox-auth=false --auto-report.enabled=0" \
+    -e "POCKETMINE_ARGS=--level-type=flat${LEVEL:+ --level-name=$LEVEL} --xbox-auth=false --auto-report.enabled=0" \
     "$CORE_IMAGE" start-pocketmine <"$work/in$boots" >"$slog" 2>&1 &
   spid=$!
   exec 3>"$work/in$boots"
@@ -136,8 +139,9 @@ begin() {
 }
 
 # $1 the script; $2 the request id; $3 where the shim holds tar, before, after
-# or nowhere when empty. HOLD sets the lease, 30 seconds unless given; any
-# further argument goes to docker run.
+# or nowhere when empty. HOLD sets the lease, 30 seconds unless given; WVOL and
+# WMOUNT name the volume the run reads and the folder under /worlds it is
+# mounted at, VOL and b unless given; any further argument goes to docker run.
 job_bg() {
   local script="$1" id="$2" gate="$3"
   shift 3
@@ -145,7 +149,7 @@ job_bg() {
   blog="$work/job-$id.log"
   docker run --rm --name "$JOB" -m 1g --cpus 1 --network "$NET" \
     -v "$script:/deploy/backup.sh:ro" -v "$work/tar:/usr/local/bin/tar:ro" -v "$work/gate:/gate" \
-    -v "$SETS:/backups" -v "$CAP:/capture" -v "$VOL:/worlds/b:ro" \
+    -v "$SETS:/backups" -v "$CAP:/capture" -v "${WVOL:-$VOL}:/worlds/${WMOUNT:-b}:ro" \
     -e MYSQL_HOST=db -e MYSQL_USER=root -e MYSQL_PASSWORD=riftal_smoke_only -e MYSQL_DATABASE=riftal_smoke_cproofs \
     -e CAPTURE_TEST_REQUEST_ID="$id" -e GATE="$gate" -e CAPTURE_HOLD_MAX_SECONDS="${HOLD:-30}" "$@" \
     "$IMG" bash /deploy/backup.sh >"$blog" 2>&1 &
@@ -319,6 +323,78 @@ p5_lease() {
   halt
 }
 
+# Prints, tab separated, the read-only mount under /worlds in backup of the /data
+# volume of the instance that hosts the plots level, and the host folder that
+# instance mounts at /plugins, both from the compose model of $1. It prints
+# nothing unless exactly one instance names plots in RIFTAL_LEVEL_ZONES.
+wiring() {
+  docker compose --project-directory "$DIR/../images" -f "$1" --env-file "$work/env" config --format json |
+    jq -er '
+      [.services | to_entries[]
+        | select((.value.environment.RIFTAL_LEVEL_ZONES // "") | split(" ") | index("plots"))] as $hosts
+      | select(($hosts | length) == 1)
+      | $hosts[0].value.volumes as $vols
+      | ([$vols[] | select(.target == "/data") | .source] | first) as $data
+      | ([.services.backup.volumes[]
+          | select(.source == $data and .read_only == true and (.target | startswith("/worlds/")))
+          | .target] | first) as $mount
+      | ([$vols[] | select(.target == "/plugins" and .type == "bind") | .source] | first) as $plugins
+      | select($mount != null and $plugins != null)
+      | [$mount, $plugins] | @tsv'
+}
+
+# $1 a compose file: true when its plots wiring is whole, with ZMOUNT the folder
+# name under /worlds and ZPLUGINS the folder holding RiftalCapture.php.
+wired() {
+  local out
+  ZMOUNT=""
+  ZPLUGINS=""
+  out="$(wiring "$1")" || return 1
+  IFS=$'\t' read -r ZMOUNT ZPLUGINS <<<"$out"
+  ZMOUNT="${ZMOUNT##*/}"
+  [ -n "$ZMOUNT" ] && [ -f "$ZPLUGINS/RiftalCapture.php" ]
+}
+
+# The plots wiring: the core boots RiftalCapture and a plots level on a volume that the
+# run mounts where compose mounts the plots instance's volume in backup, and
+# head backup.sh holds it. $3 is the compose file the wiring is read from.
+p6_plots() {
+  local id="$2-p6" compose="$3" sum
+  check "[plots-wiring] compose names one instance hosting plots, its /data volume read-only under /worlds in backup, and RiftalCapture.php in its /plugins folder" \
+    'wired "$compose"'
+  [ -n "$ZMOUNT" ] && [ -f "$ZPLUGINS/RiftalCapture.php" ] || return 0
+  rm -rf "$work/plots" && mkdir "$work/plots"
+  cp "$ZPLUGINS/RiftalCapture.php" "$work/plots/"
+  chmod -R a+rX "$work/plots"
+  LEVEL=plots begin "$work/plots" "$PV"
+  sum="$(mark)"
+  WVOL="$PV" WMOUNT="$ZMOUNT" job "$1" "$id" ""
+  check "the run holds the plots instance's volume: capture_mode.$ZMOUNT is held $id" \
+    '[ "$jrc" = 0 ] && manifest_has "capture_mode.$ZMOUNT: held $id"'
+  check "its tar holds the plots level" \
+    'grep -qx ./worlds/plots/level.dat <<<"$(in_sets "tar -tzf /b/$(set_of)/worlds/$ZMOUNT.tar.gz")"'
+  check "its tar holds the staged players/ file written before the run" \
+    '[ -n "$sum" ] && grep -qx players/m.dat <<<"$(in_sets "tar -tzf /b/$(set_of)/worlds/$ZMOUNT.tar.gz")"'
+  halt
+}
+
+# $1 the mutant's name; $2 the sed that makes it from compose.yaml; $3 the tag
+# of the assertion it must turn red.
+compose_mutant() {
+  local file="$work/$1.compose.yaml" want="$3"
+  sed "$2" "$DIR/../images/compose.yaml" >"$file"
+  printf '\n== compose mutant %s, against p6_plots\n' "$1"
+  diff "$DIR/../images/compose.yaml" "$file" || true
+  RED=""
+  under="$1"
+  if ! cmp -s "$DIR/../images/compose.yaml" "$file"; then
+    p6_plots "$DIR/backup.sh" "$1" "$file" || true
+  fi
+  under=""
+  printf '%s' "$RED"
+  check "compose mutant $1 turns $want red" '[[ $RED == *"$want"* ]]'
+}
+
 # $1 the mutant's name; $2 the sed that makes it from backup.sh; $3 the proof
 # run against it; $4 the tag of the assertion it must turn red.
 mutant() {
@@ -355,7 +431,8 @@ chmod 755 "$work/tar"
 
 docker build -q -t "$IMG" "$DIR/../images/backup" >/dev/null
 docker network create "$NET" >/dev/null
-for vol in "$VOL" "$CAP" "$SETS"; do
+printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\n' >"$work/env"
+for vol in "$VOL" "$CAP" "$SETS" "$PV"; do
   docker volume create "$vol" >/dev/null
 done
 docker run -d --rm --name "$DB" -m 1g --cpus 1 --network "$NET" --network-alias db \
@@ -370,6 +447,8 @@ for proof in p3_down p3_before p3_during p3_killed_start p4 p5_operator p5_resta
   printf '\n== %s against backup.sh\n' "$proof"
   "$proof" "$DIR/backup.sh" head || true
 done
+printf '\n== p6_plots against backup.sh and compose.yaml\n'
+p6_plots "$DIR/backup.sh" head "$DIR/../images/compose.yaml" || true
 
 mutant lock-blind 's/if flock -xn "$fd"; then/if true; then/' p4 '[ack-timeout]'
 mutant lock-dropped 's/lock_fd\[$name\]="$fd"/exec {fd}<\&-/' p3_killed_start '[blocked]'
@@ -377,10 +456,13 @@ mutant listing-ignored 's/if \[ "$after" != "${first\[$name\]}" \]; then/if fals
 mutant listing-ignored 's/if \[ "$after" != "${first\[$name\]}" \]; then/if false; then/' p5_restart '[restart]'
 mutant request-kept 's|^    rm -f "$CAPTURE_DIR/request"$|    :|' p5_operator '[op]'
 mutant lease-unbounded 's/+ CAPTURE_HOLD_MAX_SECONDS ))/+ CAPTURE_HOLD_MAX_SECONDS * 100 ))/' p5_lease '[lease]'
+compose_mutant backup-mount-dropped '/^      - riftal-world:\/worlds\/riftal-world:ro$/d' '[plots-wiring]'
+compose_mutant plots-unlisted 's/^\( *RIFTAL_LEVEL_ZONES: .*\) plots$/\1/' '[plots-wiring]'
+compose_mutant plugins-unmounted '/^      - \.\/plugins:\/plugins$/d' '[plots-wiring]'
 
 ran=$((PASSES + FAILURES))
 if [ "$ran" -ne "$EXPECTED_ASSERTIONS" ] || [ "$FAILURES" -ne 0 ]; then
   printf '::error::%s of %s assertions ran and %s failed\n' "$ran" "$EXPECTED_ASSERTIONS" "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed on the real core: ADR 015 proofs 3, 4 and 5 without bots, each red under its mutant of backup.sh.\n' "$PASSES"
+printf 'all %s assertions passed on the real core: ADR 015 proofs 3, 4 and 5 and the plots wiring without bots, each red under its mutant.\n' "$PASSES"

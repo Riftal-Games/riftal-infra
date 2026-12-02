@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Self-test for how images/compose.yaml loads RiftalMines (riftal-infra#213)
 # and RiftalAccounts (riftal-infra#465), RiftalRanks (riftal-infra#558) and
-# RiftalEconomy (riftal-infra#887), and for start-instance.sh and
-# require-accounts.sh, the scripts that load them. Also pins crash
+# RiftalEconomy (riftal-infra#887) and RiftalPlots (riftal-infra#345), and for
+# start-instance.sh and require-accounts.sh, the scripts that load them. Also pins crash
 # auto-report off on every PocketMine service, designer/stack's included, and
 # covers deliver-world-index.sh and the index mount both instances boot with
-# (riftal-infra#293), the memory and CPU limits on mysql and both
+# (riftal-infra#293), the pit delivery and mount beside them (riftal-infra#1507), the memory and CPU limits on mysql and both
 # instances (riftal-infra#460), and the seed step and lumber level mount that
-# `instance` alone carries (riftal-infra#1324).
+# `instance` alone carries (riftal-infra#1324). RiftalGangs (riftal-infra#697)
+# and RiftalCells (riftal-infra#1545) load the way RiftalRanks does, and
+# RiftalEffects (riftal-infra#1539) loads on both instances.
 #
 # It reads the compose model docker compose resolves, renders the config into
 # a scratch directory, and runs start-instance.sh there with php and wget
 # stubbed. It also covers link-replaced.sh, which it runs against scratch
 # fixtures in a throwaway php:8.3-cli-alpine container, so it needs Docker and
 # that image, but neither the dev stack nor a built RiftalMines.phar,
-# RiftalRanks.phar or RiftalEconomy.phar.
+# RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
+# RiftalCells.phar or RiftalEffects.phar.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,13 +30,17 @@ trap 'rm -rf "$work"' EXIT
 ACCOUNTS_PW=selftestAccountsPassword01
 RANKS_PW=selftestRanksPassword0001
 ECONOMY_PW=selftestEconomyPassword01
+GANGS_PW=selftestGangsPassword0001
 MINES_PW=selftestMinesPassword0001
-printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\n' \
-  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" > "$work/env"
+PLOTS_PW=selftestPlotsPassword0001
+CELLS_PW=selftestCellsPassword0001
+EFFECTS_PW=selftestEffectsPassword01
+printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\n' \
+  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" > "$work/env"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=103
+EXPECTED_ASSERTIONS=174
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -144,7 +151,9 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # With MINES set, RiftalMines.phar is built, contracts.phar sits at the top of
 # /plugins as on the real stack, a config rendered by hand sits next to it, and
 # the volume holds one an earlier boot rendered as root. With RANKS set,
-# RiftalRanks.phar is built, and with ECONOMY set, RiftalEconomy.phar.
+# RiftalRanks.phar is built, with ECONOMY set, RiftalEconomy.phar, and with
+# PLOTS set, RiftalPlots.phar, with GANGS set, RiftalGangs.phar, and with
+# CELLS set, RiftalCells.phar, and with EFFECTS set, RiftalEffects.phar.
 ROOT_PW=rootPasswordFromAnEarlierBoot
 boot() {
   local owner="$1" root="$work/boot"
@@ -153,7 +162,8 @@ boot() {
   mkdir -p "$root/plugins" "$root/data" "$root/pm" "$root/bin"
   : > "$root/plugins/Cached.phar"
   cp "$DIR/render-config.sh" "$DIR/RiftalMines.config.yml.template" "$DIR/RiftalRanks.config.yml" \
-    "$DIR/RiftalEconomy.config.yml" "$root/"
+    "$DIR/RiftalEconomy.config.yml" "$DIR/RiftalPlots.config.yml" "$DIR/RiftalGangs.config.yml" \
+    "$DIR/RiftalCells.config.yml" "$DIR/RiftalEffects.config.yml" "$root/"
   if [ -n "${MINES:-}" ]; then
     : > "$root/RiftalMines.phar"
     : > "$root/plugins/contracts.phar"
@@ -166,6 +176,34 @@ boot() {
   fi
   if [ -n "${ECONOMY:-}" ]; then
     : > "$root/RiftalEconomy.phar"
+  fi
+  if [ -n "${PLOTS:-}" ]; then
+    : > "$root/RiftalPlots.phar"
+  fi
+  if [ -n "${GANGS:-}" ]; then
+    : > "$root/RiftalGangs.phar"
+  fi
+  if [ -n "${CELLS:-}" ]; then
+    : > "$root/RiftalCells.phar"
+  fi
+  if [ -n "${EFFECTS:-}" ]; then
+    : > "$root/RiftalEffects.phar"
+  fi
+  if [ -n "${LOGO:-}" ]; then
+    : > "$root/RiftalLogo.phar"
+  fi
+  cp -R "$DIR/../resource_packs" "$root/plugins/"
+  # One byte past the last committed pack of the stack, which staging must
+  # refuse.
+  if [ -n "${TAMPER:-}" ]; then
+    printf x >> "$root/plugins/resource_packs/riftal_effects_RP.mcpack"
+  fi
+  # The packs and yml an earlier boot with them on left on the volume.
+  if [ -n "${STALE:-}" ]; then
+    mkdir -p "$root/data/resource_packs"
+    : > "$root/data/resource_packs/bbstudio_RP.mcpack"
+    : > "$root/data/resource_packs/riftal_effects_RP.mcpack"
+    : > "$root/data/resource_packs/resource_packs.yml"
   fi
   # A source folder DevTools would load, and two it would refuse.
   if [ -n "${FOLDERS:-}" ]; then
@@ -218,7 +256,7 @@ check "the roster is made under the scratch root, so no boot leaves one in /tmp"
 check "an unset POCKETMINE_ARGS boots, as it does under start-pocketmine" \
   'boot "$me" && ! grep -q unbound "$b/out"'
 check "POCKETMINE_PLUGINS writes nothing into the shared /plugins" \
-  'boot "$me" POCKETMINE_PLUGINS="Foo Bar" && [ "$(ls "$b/plugins")" = Cached.phar ]'
+  'boot "$me" POCKETMINE_PLUGINS="Foo Bar" && [ "$(ls "$b/plugins")" = "$(printf "%s\n" Cached.phar resource_packs)" ]'
 check "a file in /plugins not owned by pocketmine is warned about" \
   'boot "$((me + 1))" && grep -q "=== WARNING ===" "$b/out" && grep -q "Cached.phar" "$b/out"'
 check "no ownership warning when pocketmine owns everything" \
@@ -263,6 +301,86 @@ check "with RiftalRanks.phar built, an unset RIFTAL_DB_PASSWORD_RANKS stops the 
 check "without RiftalRanks.phar, no ranks config lands and no ranks password is needed" \
   'boot "$me" && [ ! -e "$ranks_on_volume" ] && ! grep -q RiftalRanks "$b/roster"'
 
+printf '\n== RiftalGangs connects as the gangs login, its password only in the environment (riftal-infra#697)\n'
+GANGS_CONFIG="$DIR/RiftalGangs.config.yml"
+gangs_on_volume="$b/data/plugin_data/RiftalGangs/config.yml"
+check "the gangs config names the compose mysql, its schema and the gangs login, with no password" \
+  '[ "$(db host "$GANGS_CONFIG")" = mysql ] && [ "$(db username "$GANGS_CONFIG")" = gangs ] &&
+    [ "$(db schema "$GANGS_CONFIG")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx "  password: \"\"" "$GANGS_CONFIG"'
+check "instance gets RIFTAL_DB_PASSWORD_GANGS from images/.env and instance-b gets none" \
+  'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_GANGS == \"$GANGS_PW\"
+    and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_GANGS == null" <<<"$real" >/dev/null'
+check "with RiftalGangs.phar built, the tracked config lands on the volume and the phar joins the roster" \
+  'GANGS=1 boot "$me" RIFTAL_DB_PASSWORD_GANGS="$GANGS_PW" &&
+    cmp -s "$GANGS_CONFIG" "$gangs_on_volume" && grep -qx RiftalGangs.phar "$b/roster"'
+check "with RiftalGangs.phar built, an unset RIFTAL_DB_PASSWORD_GANGS stops the boot before php, naming it" \
+  '! GANGS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_GANGS is not set" "$b/out"'
+
+printf '\n== RiftalCells connects as the cells login, its password only in the environment (riftal-infra#1545)\n'
+CELLS_CONFIG="$DIR/RiftalCells.config.yml"
+cells_on_volume="$b/data/plugin_data/RiftalCells/config.yml"
+check "the cells config names the compose mysql, its schema and the cells login, with no password" \
+  '[ "$(db host "$CELLS_CONFIG")" = mysql ] && [ "$(db username "$CELLS_CONFIG")" = cells ] &&
+    [ "$(db schema "$CELLS_CONFIG")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx "  password: \"\"" "$CELLS_CONFIG"'
+check "instance gets RIFTAL_DB_PASSWORD_CELLS from images/.env and instance-b gets none" \
+  'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_CELLS == \"$CELLS_PW\"
+    and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_CELLS == null" <<<"$real" >/dev/null'
+check "with RiftalCells.phar built, the tracked config lands on the volume with no password and the phar joins the roster" \
+  'CELLS=1 boot "$me" RIFTAL_DB_PASSWORD_CELLS="$CELLS_PW" && grep -qx RiftalCells.phar "$b/roster" &&
+    cmp -s "$CELLS_CONFIG" "$cells_on_volume" && ! grep -rqF "$CELLS_PW" "$b/data"'
+check "with RiftalCells.phar built, an unset RIFTAL_DB_PASSWORD_CELLS stops the boot before php, naming it" \
+  '! CELLS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_CELLS is not set" "$b/out"'
+check "without RiftalCells.phar, no cells config lands and no cells password is needed" \
+  'boot "$me" && [ ! -e "$cells_on_volume" ] && ! grep -q RiftalCells "$b/roster"'
+
+printf '\n== RiftalEffects connects as the effects login on both instances (riftal-infra#1539)\n'
+EFFECTS_CONFIG="$DIR/RiftalEffects.config.yml"
+effects_on_volume="$b/data/plugin_data/RiftalEffects/config.yml"
+# database is the one top-level key, so every other follows the phar's.
+check "the effects config is a database section alone, naming the compose mysql, its schema and the effects login, with no password" \
+  '[ "$(grep -E "^[^[:space:]#]" "$EFFECTS_CONFIG")" = "database:" ] &&
+    [ "$(db host "$EFFECTS_CONFIG")" = mysql ] && [ "$(db username "$EFFECTS_CONFIG")" = effects ] &&
+    [ "$(db schema "$EFFECTS_CONFIG")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx "  password: \"\"" "$EFFECTS_CONFIG"'
+check "instance and instance-b get RIFTAL_DB_PASSWORD_EFFECTS from images/.env" \
+  'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_EFFECTS == \"$EFFECTS_PW\"
+    and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_EFFECTS == \"$EFFECTS_PW\"" <<<"$real" >/dev/null'
+check "with RiftalEffects.phar built, the tracked config lands on the volume with no password and the phar joins the roster" \
+  'EFFECTS=1 boot "$me" RIFTAL_DB_PASSWORD_EFFECTS="$EFFECTS_PW" && grep -qx RiftalEffects.phar "$b/roster" &&
+    cmp -s "$EFFECTS_CONFIG" "$effects_on_volume" && ! grep -rqF "$EFFECTS_PW" "$b/data"'
+check "with RiftalEffects.phar built, an unset RIFTAL_DB_PASSWORD_EFFECTS stops the boot before php, naming it" \
+  '! EFFECTS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_EFFECTS is not set" "$b/out"'
+check "without RiftalEffects.phar, no effects config lands and no effects password is needed" \
+  'boot "$me" && [ ! -e "$effects_on_volume" ] && ! grep -q RiftalEffects "$b/roster"'
+
+printf '\n== RiftalLogo joins the roster when built and is absent otherwise (riftal-infra#1534)\n'
+check "with RiftalLogo.phar built it joins the roster" \
+  'LOGO=1 boot "$me" && grep -qx RiftalLogo.phar "$b/roster"'
+check "without RiftalLogo.phar the roster has no logo and the boot still reaches php" \
+  'boot "$me" && ! grep -q RiftalLogo "$b/roster"'
+
+printf '\n== RIFTAL_RESOURCE_PACK stages and forces the packs, or leaves none (riftal-infra#1534, #1538)\n'
+packs="$DIR/../resource_packs"
+check "with RIFTAL_RESOURCE_PACK=on the data folder holds both packs and the forcing yml byte for byte" \
+  'boot "$me" RIFTAL_RESOURCE_PACK=on &&
+    cmp -s "$packs/bbstudio_RP.mcpack" "$b/data/resource_packs/bbstudio_RP.mcpack" &&
+    cmp -s "$packs/riftal_effects_RP.mcpack" "$b/data/resource_packs/riftal_effects_RP.mcpack" &&
+    cmp -s "$packs/resource_packs.yml" "$b/data/resource_packs/resource_packs.yml"'
+check "with RIFTAL_RESOURCE_PACK unset or off no resource_packs folder is made" \
+  'boot "$me" && [ ! -e "$b/data/resource_packs" ] &&
+    boot "$me" RIFTAL_RESOURCE_PACK=off && [ ! -e "$b/data/resource_packs" ]'
+check "with RIFTAL_RESOURCE_PACK off the packs and yml an earlier boot staged are removed" \
+  'STALE=1 boot "$me" RIFTAL_RESOURCE_PACK=off &&
+    [ ! -e "$b/data/resource_packs/resource_packs.yml" ] && [ ! -e "$b/data/resource_packs/bbstudio_RP.mcpack" ] &&
+    [ ! -e "$b/data/resource_packs/riftal_effects_RP.mcpack" ]'
+check "RIFTAL_RESOURCE_PACK=yes stops the boot before php, naming the variable" \
+  '! boot "$me" RIFTAL_RESOURCE_PACK=yes && [ ! -e "$b/args" ] && grep -q "RIFTAL_RESOURCE_PACK is \"yes\"" "$b/out"'
+check "with RIFTAL_RESOURCE_PACK=on a pack that differs from its sha256 stops the boot before php" \
+  '! TAMPER=1 boot "$me" RIFTAL_RESOURCE_PACK=on && [ ! -e "$b/args" ] &&
+    grep -q "differs from riftal_effects_RP.mcpack.sha256" "$b/out"'
+
 printf '\n== RiftalEconomy connects as the economy login, its password only in the environment (riftal-infra#887)\n'
 ECONOMY_CONFIG="$DIR/RiftalEconomy.config.yml"
 economy_on_volume="$b/data/plugin_data/RiftalEconomy/config.yml"
@@ -280,6 +398,24 @@ check "with RiftalEconomy.phar built, an unset RIFTAL_DB_PASSWORD_ECONOMY stops 
   '! ECONOMY=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_ECONOMY is not set" "$b/out"'
 check "without RiftalEconomy.phar, no economy config lands and no economy password is needed" \
   'boot "$me" && [ ! -e "$economy_on_volume" ] && ! grep -q RiftalEconomy "$b/roster"'
+
+printf '\n== RiftalPlots connects as the plots login, its password only in the environment (riftal-infra#345)\n'
+PLOTS_CONFIG="$DIR/RiftalPlots.config.yml"
+plots_on_volume="$b/data/plugin_data/RiftalPlots/config.yml"
+check "the plots config names the compose mysql, its schema and the plots login, with no password" \
+  '[ "$(db host "$PLOTS_CONFIG")" = mysql ] && [ "$(db username "$PLOTS_CONFIG")" = plots ] &&
+    [ "$(db schema "$PLOTS_CONFIG")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx "  password: \"\"" "$PLOTS_CONFIG"'
+check "instance and instance-b get RIFTAL_DB_PASSWORD_PLOTS from images/.env" \
+  'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_PLOTS == \"$PLOTS_PW\"
+    and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_PLOTS == \"$PLOTS_PW\"" <<<"$real" >/dev/null'
+check "with RiftalPlots.phar built, the tracked config lands on the volume with no password and the phar joins the roster" \
+  'PLOTS=1 boot "$me" RIFTAL_DB_PASSWORD_PLOTS="$PLOTS_PW" && grep -qx RiftalPlots.phar "$b/roster" &&
+    cmp -s "$PLOTS_CONFIG" "$plots_on_volume" && ! grep -rqF "$PLOTS_PW" "$b/data"'
+check "with RiftalPlots.phar built, an unset RIFTAL_DB_PASSWORD_PLOTS stops the boot before php, naming it" \
+  '! PLOTS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_PLOTS is not set" "$b/out"'
+check "without RiftalPlots.phar, no plots config lands and no plots password is needed" \
+  'boot "$me" && [ ! -e "$plots_on_volume" ] && ! grep -q RiftalPlots "$b/roster"'
 
 printf '\n== RiftalAccounts loads on every instance as the accounts login (riftal-infra#465)\n'
 ACCOUNTS_CONFIG="$DIR/../RiftalAccounts.config.yml"
@@ -395,6 +531,64 @@ check "a missing index stops the boot before the start command, saying it is not
   '! deliver "" printf started && ! grep -q started "$work/deliver/out" &&
     grep -q "etc/world_index.json is not mounted;" "$work/deliver/out"'
 
+printf '\n== the pit index and mine sets are mounted and delivered on both instances (riftal-infra#1507)\n'
+# PocketMine services in images/compose.yaml that do not run the pit delivery
+# straight after the world index delivery or do not get designer/pit mounted
+# read-only for it.
+unpitted() {
+  jq -r '.services | to_entries[] | select(.value.image | test("pocketmine"))
+    | select((.value.command[4:6] != ["bash", "/plugins/deliver-pit-index.sh"])
+      or (any(.value.volumes[]?; .target == "/etc/riftal/pit"
+        and (.source | endswith("designer/pit")) and .read_only) | not))
+    | .key' <<<"$1"
+}
+check "instance and instance-b both run the pit delivery after the world index delivery, designer/pit mounted read-only" \
+  '[ -z "$(unpitted "$real")" ]'
+check "an instance without the pit mount is caught" \
+  '[ "$(unpitted "$(edited "0,/designer\/pit:/{/designer\/pit:/d}")")" = instance ]'
+check "an instance-b without the pit mount is caught" \
+  '[ "$(unpitted "$(edited "/designer\/pit:/{x;s/\$/x/;/^xx\$/{x;d};x}")")" = instance-b ]'
+check "a pit mount that lost :ro is caught" \
+  '[ "$(unpitted "$(edited "0,/etc\/riftal\/pit:ro/s#/etc/riftal/pit:ro#/etc/riftal/pit#")")" = instance ]'
+check "an instance without the pit delivery in its command is caught" \
+  '[ "$(unpitted "$(edited "/- \/plugins\/deliver-pit-index.sh/{N;d}")")" = instance ]'
+check "an instance-b without the pit delivery in its command is caught" \
+  '[ "$(unpitted "$(edited "s#\"bash\", \"/plugins/deliver-pit-index.sh\", ##")")" = instance-b ]'
+
+# Runs a copy of the delivery script $1 with /etc/riftal and /data moved under
+# a scratch root; the rest is the command it hands over to. A stale index
+# already sits in RiftalGangs' folder.
+PIT_DIR="$DIR/../../../designer/pit"
+pit_deliver() {
+  local script="$1" root="$work/pit-deliver"
+  shift
+  rm -rf "$root"
+  mkdir -p "$root/etc" "$root/data/plugin_data/RiftalGangs"
+  cp -R "$PIT_DIR" "$root/etc/pit"
+  printf '{}' > "$root/data/plugin_data/RiftalGangs/pit_index.json"
+  sed -e "s#/etc/riftal#$root/etc#g; s#/data#$root/data#g" "$script" > "$root/deliver.sh"
+  bash "$root/deliver.sh" "$@" > "$root/out" 2>&1
+}
+# The plugins that read PitGeometry and whose data folder lacks, or holds a
+# different copy of, a file the pit manifest names.
+unfilled() {
+  local plugin file
+  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects; do
+    while read -r _ file; do
+      cmp -s "$PIT_DIR/$file" "$work/pit-deliver/data/plugin_data/$plugin/$file" || { echo "$plugin"; break; }
+    done < "$PIT_DIR/pit.sha256"
+  done
+}
+check "RiftalMines, RiftalRanks, RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects each get the pit index and all 15 sets byte for byte, and the start command runs" \
+  '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 16 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
+    [ -z "$(unfilled)" ] && [ "$(cat "$work/pit-deliver/out")" = "a|b c|" ]'
+for skipped in RiftalGangs RiftalRiots RiftalEffects; do
+  check "a pit delivery that skips $skipped is caught" \
+    'sed "/^for plugin in /s/ $skipped//" "$DIR/../deliver-pit-index.sh" > "$work/skips.sh" &&
+      ! cmp -s "$DIR/../deliver-pit-index.sh" "$work/skips.sh" && pit_deliver "$work/skips.sh" true &&
+      [ "$(unfilled)" = "$skipped" ]'
+done
+
 printf '\n== the built levels reach instance and no other service (ADR 009 item 6)\n'
 # Services with a zone list that do not run seed-levels.sh straight after the
 # delivery, or that lack, for some listed zone, one read-only mount of
@@ -403,7 +597,7 @@ printf '\n== the built levels reach instance and no other service (ADR 009 item 
 unseeded() {
   jq -r '. as $m | .services | to_entries[] | .value as $v
     | select(($v.environment.RIFTAL_LEVEL_ZONES // "") != "")
-    | select(($v.command[4:6] != ["bash", "/plugins/seed-levels.sh"])
+    | select(($v.command[6:8] != ["bash", "/plugins/seed-levels.sh"])
       or ([$v.environment.RIFTAL_LEVEL_ZONES | split(" ")[] | select(. != "")]
         | any(.[]; . as $z
           | ([$v.volumes[]? | select(.target == "/etc/riftal/levels/\($z)"
@@ -417,8 +611,8 @@ levelled() {
       or (.value.environment.RIFTAL_LEVEL_ZONES // "") != "")
     | "\(.key)=\(.value.environment.RIFTAL_LEVEL_ZONES // "")"' <<<"$1"
 }
-check "only instance lists a zone or mounts a level, lumber, mine_a, mine_b, mine_c, quarry and farm, and it runs the seed step beside the delivery" \
-  '[ -z "$(unseeded "$real")" ] && [ "$(levelled "$real")" = "instance=lumber mine_a mine_b mine_c quarry farm" ]'
+check "only instance lists a zone or mounts a level, lumber, mine_a, mine_b, mine_c, quarry, farm, pit and plots, and it runs the seed step beside the delivery" \
+  '[ -z "$(unseeded "$real")" ] && [ "$(levelled "$real")" = "instance=lumber mine_a mine_b mine_c quarry farm pit plots" ]'
 check "an instance without the seed step is caught" \
   '[ "$(unseeded "$(edited "/- \/plugins\/seed-levels.sh/{N;d}")")" = instance ]'
 check "a level mount that lost :ro is caught" \
@@ -430,12 +624,26 @@ check "a listed zone with no level mount is caught" \
 check "a listed zone whose volume compose would create itself is caught" \
   '[ "$(unseeded "$(edited "/^  riftal_smoke_level_mine_a:/,/external/{/external/d}")")" = instance ]'
 check "a last listed zone with no level mount is caught" \
-  '[ "$(unseeded "$(edited "/riftal_smoke_level_farm:[/]etc/d")")" = instance ]'
+  '[ "$(unseeded "$(edited "/riftal_smoke_level_plots:[/]etc/d")")" = instance ]'
 check "a last listed zone whose volume compose would create itself is caught" \
-  '[ "$(unseeded "$(edited "/^  riftal_smoke_level_farm:/,/external/{/external/d}")")" = instance ]'
+  '[ "$(unseeded "$(edited "/^  riftal_smoke_level_plots:/,/external/{/external/d}")")" = instance ]'
 check "a zone list on instance-b is caught" \
-  '[ "$(levelled "$(edited "/INSTANCE_ID: \${INSTANCE_B_ID}/a\      RIFTAL_LEVEL_ZONES: lumber")")" = "instance=lumber mine_a mine_b mine_c quarry farm
+  '[ "$(levelled "$(edited "/INSTANCE_ID: \${INSTANCE_B_ID}/a\      RIFTAL_LEVEL_ZONES: lumber")")" = "instance=lumber mine_a mine_b mine_c quarry farm pit plots
 instance-b=lumber" ]'
+
+printf '\n== instance boots the pit at view distance 16 (riftal-infra#1508)\n'
+# Tokens of instance's POCKETMINE_ARGS that start with $2, in $1's model.
+instance_flag() {
+  jq -r '.services.instance.environment.POCKETMINE_ARGS // "" | split(" ")[] | select(startswith($f))' --arg f "$2" <<<"$1"
+}
+check "instance's one --level-name is the pit, with view-distance 16 and max-players 1869, the pit's cell count" \
+  '[ "$(instance_flag "$real" --level-name)" = --level-name=pit ] &&
+    [ "$(instance_flag "$real" --view-distance)" = --view-distance=16 ] &&
+    [ "$(instance_flag "$real" --max-players)" = --max-players=1869 ]'
+check "a default level other than the pit is caught" \
+  '[ "$(instance_flag "$(edited "s/--level-name=pit/--level-name=mine_a/")" --level-name)" != --level-name=pit ]'
+check "a max-players above the pit's 1869 cells is caught" \
+  '[ "$(instance_flag "$(edited "s/--max-players=1869/--max-players=1870/")" --max-players)" != --max-players=1869 ]'
 
 printf '\n== link-replaced.sh gives pharynx the folder a virion requires (riftal-infra#579)\n'
 # Lays out vendor/ as composer install leaves it for mines: libasynql, a
@@ -489,9 +697,13 @@ SHIPPED="$SNAPSHOT/mines/resources/config.yml"
 RANKS_SHIPPED="$SNAPSHOT/ranks/resources/config.yml"
 ACCOUNTS_SHIPPED="$SNAPSHOT/accounts/resources/config.yml"
 ECONOMY_SHIPPED="$SNAPSHOT/economy/resources/config.yml"
+PLOTS_SHIPPED="$SNAPSHOT/plots/resources/config.yml"
+GANGS_SHIPPED="$SNAPSHOT/gangs/resources/config.yml"
+CELLS_SHIPPED="$SNAPSHOT/cells/resources/config.yml"
+CUSTODY_SHIPPED="$SNAPSHOT/custody/resources/config.yml"
 check "the snapshot names the riftal-game commit it was taken from" \
   '[ "$(wc -l < "$SNAPSHOT/SOURCE")" -eq 1 ] && grep -qE "^[0-9a-f]{40}$" "$SNAPSHOT/SOURCE"'
-# Compares the snapshot with the four configs under $1, a riftal-game checkout.
+# Compares the snapshot with the eight configs under $1, a riftal-game checkout.
 # It runs only when RIFTAL_GAME_DIR names one, so a CI run with no checkout
 # takes the snapshot alone. LIVE counts these checks apart from the expected
 # total, which holds with or without a checkout.
@@ -499,7 +711,7 @@ LIVE=0
 live_drift() {
   local plugin
   local checkout="$1"
-  for plugin in mines ranks accounts economy; do
+  for plugin in mines ranks accounts economy plots gangs cells custody; do
     LIVE=$((LIVE + 1))
     check "the snapshot's $plugin config is the one in riftal-game at $checkout" \
       'cmp -s "$SNAPSHOT/$plugin/resources/config.yml" "$checkout/$plugin/resources/config.yml"'
@@ -507,12 +719,12 @@ live_drift() {
 }
 if [ -n "${RIFTAL_GAME_DIR:-}" ]; then live_drift "$RIFTAL_GAME_DIR"; fi
 game="$work/game"
-for plugin in mines ranks accounts economy; do
+for plugin in mines ranks accounts economy plots gangs cells custody; do
   mkdir -p "$game/$plugin/resources"
   cp "$SNAPSHOT/$plugin/resources/config.yml" "$game/$plugin/resources/config.yml"
 done
 check "a checkout equal to the snapshot passes the live comparison" \
-  '[ "$(LIVE=0; FAILURES=0; live_drift "$game" >/dev/null; echo "$FAILURES $LIVE")" = "0 4" ]'
+  '[ "$(LIVE=0; FAILURES=0; live_drift "$game" >/dev/null; echo "$FAILURES $LIVE")" = "0 8" ]'
 sed 's/^refill_blocks_per_tick:.*/refill_blocks_per_tick: 1/' "$SHIPPED" > "$game/mines/resources/config.yml"
 check "a checkout whose mines config differs from the snapshot fails the live comparison" \
   '! cmp -s "$SHIPPED" "$game/mines/resources/config.yml" &&
@@ -523,12 +735,10 @@ keys() { grep -oE '^[^[:space:]#-][^:]*:' "$1" | sort -u; }
 # none, so the values the template overrides on purpose stay out of it.
 tuning() { grep -E '^[^[:space:]#-][^:]*:[[:space:]]*[^[:space:]#]' "$1" | sed 's/[[:space:]]*$//' | sort; }
 # Every section's header and entries, comments and blank lines dropped,
-# except database and worlds, which the template overrides on purpose, and
-# join_teleport's enabled switch, which the template turns on while the plugin
-# ships it off. Its location and world_index stay compared.
+# except database and worlds, which the template overrides on purpose.
 sections() {
-  awk '/^[^[:space:]#]/ { keep = /^[^:]*:[[:space:]]*$/ && !/^(database|worlds):/; section = $1 }
-    keep && /[^[:space:]]/ && !/^[[:space:]]*#/ && !(section == "join_teleport:" && /^[[:space:]]+enabled:/)' "$1" | sed 's/[[:space:]]*$//'
+  awk '/^[^[:space:]#]/ { keep = /^[^:]*:[[:space:]]*$/ && !/^(database|worlds):/ }
+    keep && /[^[:space:]]/ && !/^[[:space:]]*#/' "$1" | sed 's/[[:space:]]*$//'
 }
 # Top-level keys in the shipped file $1 that the template lacks.
 missing() { comm -23 <(keys "$1") <(keys "$TEMPLATE"); }
@@ -539,35 +749,48 @@ check "every top-level key in riftal-game's mines config.yml, section or scalar,
   '[ -n "$(keys "$SHIPPED")" ] && [ -z "$(missing "$SHIPPED")" ]'
 check "every section in riftal-game's mines config.yml but database and worlds matches the template" \
   '[ -n "$(sections "$SHIPPED")" ] && [ "$(sections "$SHIPPED")" = "$(sections "$TEMPLATE")" ]'
-check "a shipped join_teleport value the template does not carry is caught" \
-  'sed "s/^  location: .*/  location: \"elsewhere\"/" "$SHIPPED" > "$mutated" &&
+check "a shipped doorway destination the template does not carry is caught" \
+  'sed "s/^      to: \"farm_spawn\"/      to: \"elsewhere\"/" "$SHIPPED" > "$mutated" &&
     ! cmp -s "$SHIPPED" "$mutated" && [ "$(sections "$mutated")" != "$(sections "$TEMPLATE")" ]'
-check "a shipped join_teleport world_index the template does not carry is caught" \
-  'sed "s/^  world_index: .*/  world_index: \"elsewhere.json\"/" "$SHIPPED" > "$mutated" &&
+check "a shipped doorway check_ticks the template does not carry is caught" \
+  'sed "s/^  check_ticks: .*/  check_ticks: 3/" "$SHIPPED" > "$mutated" &&
     ! cmp -s "$SHIPPED" "$mutated" && [ "$(sections "$mutated")" != "$(sections "$TEMPLATE")" ]'
-check "a shipped join_teleport enabled switch is not compared" \
-  'sed "s/^  enabled: .*/  enabled: maybe/" "$SHIPPED" > "$mutated" &&
-    ! cmp -s "$SHIPPED" "$mutated" && [ "$(sections "$mutated")" = "$(sections "$TEMPLATE")" ]'
-check "the template switches the join teleport on" \
-  '[ "$(awk "/^join_teleport:/ { s = 1; next } /^[^[:space:]#]/ { s = 0 } s && /^  enabled:/ { print \$2 }" "$TEMPLATE")" = true ]'
-check "a shipped travel destination the template does not carry is caught" \
-  'sed "s/^    b: .*/    b: \"elsewhere\"/" "$SHIPPED" > "$mutated" &&
-    ! cmp -s "$SHIPPED" "$mutated" && [ "$(sections "$mutated")" != "$(sections "$TEMPLATE")" ]'
-# Every location the template names for the join or for travel, as a line of
-# names, which the delivered designer index has to hold.
-named_locations() {
-  awk '/^[^[:space:]#]/ { section = $1 }
-    section == "join_teleport:" && /^  location:/ || section == "travel:" && /^    [a-z]+: "/ { gsub(/"/, "", $2); print $2 }' "$1" | sort -u
+PIT_INDEX="$DIR/../../../designer/pit/pit_index.json"
+# The region names, and the destination names, in config $1's doorways.
+doorway_regions() { sed -n '/^doorways:/,/^[^[:space:]]/s/^    \([a-z_]*\):$/\1/p' "$1" | sort -u; }
+doorway_targets() { sed -n '/^doorways:/,/^[^[:space:]]/s/^      to: "\(.*\)"$/\1/p' "$1" | sort -u; }
+# Regions of config $1 the delivered pit index does not bound, then destinations
+# neither delivered index holds. The plugin enables either way and leaves that
+# doorway off or shut.
+dead_doorways() {
+  comm -23 <(doorway_regions "$1") <(jq -r '.doorways | keys[]' "$PIT_INDEX" | tr -d '\r' | sort -u)
+  comm -23 <(doorway_targets "$1") <({ jq -r '.locations[].name' "$DIR/../../../designer/world_index.json"
+    jq -r '(.warps // {}), (.points // {}) | keys[]' "$PIT_INDEX"; } | tr -d '\r' | sort -u)
 }
-check "the delivered world index holds every location the template names for the join and travel" \
-  'names="$(named_locations "$TEMPLATE")" && [ "$(wc -l <<<"$names")" -eq 6 ] &&
-    [ -z "$(comm -23 <(printf "%s\n" "$names") <(jq -r ".locations[].name" "$INDEX" | sort -u))" ]'
+check "the delivered indexes hold every doorway region and destination the template names" \
+  '[ "$(doorway_regions "$TEMPLATE" | wc -l)" -eq 6 ] && [ "$(doorway_targets "$TEMPLATE" | wc -l)" -eq 6 ] &&
+    [ -z "$(dead_doorways "$TEMPLATE")" ]'
+check "a doorway region or destination neither index holds is caught" \
+  'sed "s/^    portal_farm:/    portal_gone:/; s/\"quarry_spawn\"/\"nowhere\"/" "$TEMPLATE" > "$mutated" &&
+    [ "$(dead_doorways "$mutated")" = "$(printf "%s\n" portal_gone nowhere)" ]'
+# The layers config $1's pit rings name, and those of them the delivered pit
+# index gives no mine set, on which the plugin disables itself.
+pit_rings() { sed -n '/^pit:/,/^[^[:space:]]/s/^    - layer: \([0-9]*\)$/\1/p' "$1"; }
+setless_rings() {
+  comm -23 <(pit_rings "$1" | sort) <(jq -r '.layers[] | select(.mine.set) | .layer' "$PIT_INDEX" | tr -d '\r' | sort)
+}
+check "the template's pit rings are layers 1 to 3, each with a mine set in the delivered pit index" \
+  '[ "$(pit_rings "$TEMPLATE" | tr "\n" " ")" = "1 2 3 " ] && [ -z "$(setless_rings "$TEMPLATE")" ]'
+check "a pit ring the delivered index holds no mine set for is caught" \
+  'sed "s/^    - layer: 3$/    - layer: 99/" "$TEMPLATE" > "$mutated" && [ "$(setless_rings "$mutated")" = 99 ]'
 # Zones in the space-separated list $2 that the worlds section of config $1
 # does not register under its own name and fragment file. RiftalCustody
 # refuses every break but a crafting table in a zone no registered fragment
-# declares an interior for.
+# declares an interior for. The pit and plots are the seeded zones with no
+# fragment: the pit's mines are the position sets pit_index.json delivers, and
+# plots has no mines, so custody gives it its own rule, not a worlds entry.
 unregistered() {
-  comm -23 <(tr ' ' '\n' <<<"$2" | grep . | sort -u) \
+  comm -23 <(tr ' ' '\n' <<<"$2" | grep -v -e '^pit$' -e '^plots$' | grep . | sort -u) \
     <(sed -n '/^worlds:/,/^[^[:space:]]/s/^  \([a-z0-9_]*\): "worlds\/\1\.json"$/\1/p' "$1" | sort -u)
 }
 compose_zones="$(jq -r '.services.instance.environment.RIFTAL_LEVEL_ZONES // ""' <<<"$real")"
@@ -600,7 +823,7 @@ settings() { grep -vE '^[[:space:]]*(#|$|schema:)' "$1" | sed 's/[[:space:]]*$//
 check "every line in riftal-game's ranks config.yml but the schema matches the ranks config" \
   '[ -n "$(settings "$RANKS_SHIPPED")" ] && [ "$(settings "$RANKS_SHIPPED")" = "$(settings "$RANKS_CONFIG")" ]'
 check "a shipped rank-up cost the ranks config does not carry is caught" \
-  'sed "s/^  C: {cost_minor_units: [0-9]*/  C: {cost_minor_units: 200/" "$RANKS_SHIPPED" > "$mutated" &&
+  'sed "s/^  \"C\": {cost_minor_units: [0-9]*/  \"C\": {cost_minor_units: 200/" "$RANKS_SHIPPED" > "$mutated" &&
     ! cmp -s "$RANKS_SHIPPED" "$mutated" && [ "$(settings "$mutated")" != "$(settings "$RANKS_CONFIG")" ]'
 check "a shipped rankup_claim value the ranks config does not carry is caught" \
   'sed "s/^  lease_seconds: .*/  lease_seconds: 999/" "$RANKS_SHIPPED" > "$mutated" &&
@@ -626,6 +849,147 @@ check "every line in riftal-game's economy config.yml but the schema matches the
 check "a shipped sell shop price the economy config does not carry is caught" \
   'sed "s/^    \"minecraft:coal\": .*/    \"minecraft:coal\": 6/" "$ECONOMY_SHIPPED" > "$mutated" &&
     [ "$(settings "$mutated")" != "$(settings "$ECONOMY_CONFIG")" ]'
+check "every line in riftal-game's plots config.yml but the schema matches the plots config" \
+  '[ -n "$(settings "$PLOTS_SHIPPED")" ] && [ "$(settings "$PLOTS_SHIPPED")" = "$(settings "$PLOTS_CONFIG")" ]'
+check "a shipped plots-world the plots config does not carry is caught" \
+  'sed "s/^plots-world:.*/plots-world: \"elsewhere\"/" "$PLOTS_SHIPPED" > "$mutated" &&
+    [ "$(settings "$mutated")" != "$(settings "$PLOTS_CONFIG")" ]'
+check "every line in riftal-game's gangs config.yml but the schema matches the gangs config" \
+  '[ -n "$(settings "$GANGS_SHIPPED")" ] && [ "$(settings "$GANGS_SHIPPED")" = "$(settings "$GANGS_CONFIG")" ]'
+check "a shipped gang level threshold the gangs config does not carry is caught" \
+  'sed "s/^  - {threshold: 1000,/  - {threshold: 1001,/" "$GANGS_SHIPPED" > "$mutated" &&
+    ! cmp -s "$GANGS_SHIPPED" "$mutated" && [ "$(settings "$mutated")" != "$(settings "$GANGS_CONFIG")" ]'
+
+check "every line in riftal-game's cells config.yml but the schema matches the cells config" \
+  '[ -n "$(settings "$CELLS_SHIPPED")" ] && [ "$(settings "$CELLS_SHIPPED")" = "$(settings "$CELLS_CONFIG")" ]'
+check "a shipped rank layer the cells config does not carry is caught" \
+  'sed "s/^  \"C\": 3/  \"C\": 4/" "$CELLS_SHIPPED" > "$mutated" &&
+    ! cmp -s "$CELLS_SHIPPED" "$mutated" && [ "$(settings "$mutated")" != "$(settings "$CELLS_CONFIG")" ]'
+
+printf '\n== the rank ladder reaches M and N, and both get a layer 12 cell (riftal-infra#1525)\n'
+# CellPicker caps a rank's layer at the deepest layer holding cells
+# (riftal-game's cells/src/RiftalGames/Cells/CellPicker.php, rankLayer()), and
+# the delivered pit index holds cells on layers 1 to 12 only, so ranks M and N
+# map to layers 13 and 14 and are placed on layer 12.
+ladder() { sed -n 's/^rank_order: \[\(.*\)\]$/\1/p' "$1" | tr -d ' "\r' | tr ',' '\n'; }
+layer_ranks() { sed -n '/^rank-layers:/,/^[^[:space:]]/s/^  "\([A-Z]*\)": [0-9]*$/\1/p' "$1"; }
+rank_layer() { sed -n "/^rank-layers:/,/^[^[:space:]]/s/^  \"$2\": \([0-9]*\)\$/\1/p" "$1"; }
+deepest_cell_layer() { jq '[.cells[].layer] | max' "$1" | tr -d '\r'; }
+# The layer config $1 places rank $3 on over the pit index $2, empty when the
+# config does not name the rank.
+placed_layer() {
+  local layer deepest
+  layer="$(rank_layer "$1" "$3")"
+  deepest="$(deepest_cell_layer "$2")"
+  [ -n "$layer" ] && [ -n "$deepest" ] && printf '%s\n' $((layer < deepest ? layer : deepest))
+  return 0
+}
+# Of M and N, those that rank_order in $1 does not hold.
+absent_from_ladder() {
+  local rank
+  for rank in M N; do ladder "$1" | grep -x "$rank" >/dev/null || printf '%s\n' "$rank"; done
+}
+# Of M and N, those that rank-layers in $1 does not map.
+absent_from_layers() {
+  local rank
+  for rank in M N; do layer_ranks "$1" | grep -x "$rank" >/dev/null || printf '%s\n' "$rank"; done
+}
+for config in "$RANKS_CONFIG" "$GANGS_CONFIG"; do
+  for rank in M N; do
+    check "$(basename "$config")'s rank_order holds rank $rank" \
+      '! grep -qx "$rank" <<<"$(absent_from_ladder "$config")"'
+  done
+done
+for rank in M N; do
+  check "RiftalCells.config.yml's rank-layers maps rank $rank" \
+    '! grep -qx "$rank" <<<"$(absent_from_layers "$CELLS_CONFIG")"'
+done
+check "the ranks ladder is A to N and the gangs ladder is the same" \
+  '[ "$(ladder "$RANKS_CONFIG" | tr -d "\n")" = ABCDEFGHIJKLMN ] && [ "$(ladder "$GANGS_CONFIG")" = "$(ladder "$RANKS_CONFIG")" ]'
+check "the cells rank-layers names the ladder's ranks in order, one layer each from 1 to 14" \
+  '[ "$(layer_ranks "$CELLS_CONFIG")" = "$(ladder "$RANKS_CONFIG")" ] &&
+    [ "$(for r in $(ladder "$RANKS_CONFIG"); do rank_layer "$CELLS_CONFIG" "$r"; done | tr "\n" " ")" = "1 2 3 4 5 6 7 8 9 10 11 12 13 14 " ]'
+check "the delivered pit index holds cells on layers 1 to 12 and none deeper" \
+  '[ "$(jq -r "[.cells[].layer] | unique | map(tostring) | join(\",\")" "$PIT_INDEX" | tr -d "\r")" = 1,2,3,4,5,6,7,8,9,10,11,12 ]'
+for rank in M N; do
+  check "a rank $rank bot is placed on a layer 12 cell" \
+    '[ "$(placed_layer "$CELLS_CONFIG" "$PIT_INDEX" "$rank")" = 12 ]'
+done
+check "a ranks ladder that ends at L names M and N as absent" \
+  'sed "s/, \"M\", \"N\"\]/]/" "$RANKS_CONFIG" > "$mutated" && ! cmp -s "$RANKS_CONFIG" "$mutated" &&
+    [ "$(absent_from_ladder "$mutated" | tr "\n" " ")" = "M N " ]'
+check "a cells rank-layers without rank N names N as absent" \
+  'sed "/^  \"N\": 14\$/d" "$CELLS_CONFIG" > "$mutated" && ! cmp -s "$CELLS_CONFIG" "$mutated" &&
+    [ "$(absent_from_layers "$mutated")" = N ]'
+check "a cells rank-layers that maps N to layer 11 places it off layer 12" \
+  'sed "s/^  \"N\": 14\$/  \"N\": 11/" "$CELLS_CONFIG" > "$mutated" &&
+    [ "$(placed_layer "$mutated" "$PIT_INDEX" N)" = 11 ]'
+check "a pit index with no layer 12 cells places rank N on layer 11" \
+  'jq "del(.cells[] | select(.layer == 12))" "$PIT_INDEX" > "$mutated" &&
+    [ "$(placed_layer "$CELLS_CONFIG" "$mutated" N)" = 11 ]'
+
+printf '\n== a full layer 12 overflows rank N to layer 11, then 10, and a full pit kicks (riftal-infra#1525)\n'
+# CellPicker::pick walks the rank layer and every layer above it, then the
+# layers below, taking the first free cell by id in each. This models that walk
+# for joins that hold no remembered cell and are never released: the layer of
+# the cell join number $3 takes, or "none" when that join is kicked, for joins
+# at rank layer $2 over the pit index $1.
+join_layer() {
+  jq -r --argjson layer "$2" --argjson joins "$3" '
+    (.cells | sort_by(.id)) as $cells
+    | ($cells | map({(.id): .layer}) | add) as $layer_of
+    | ($cells | group_by(.layer) | map({key: (.[0].layer | tostring), value: map(.id)}) | from_entries) as $by
+    | ([$cells[].layer] | max) as $deepest
+    | ([range($layer; 0; -1)] + [range($layer + 1; $deepest + 1)]) as $walk
+    | reduce range($joins) as $i ({held: {}, last: null};
+        . as $s
+        | (first($walk[] | first(($by[tostring] // [])[] | select($s.held[.] | not))) // null) as $id
+        | if $id == null then .last = null else .held[$id] = true | .last = $layer_of[$id] end)
+    | .last // "none"' "$1" | tr -d '\r'
+}
+layer_cells() { jq "[.cells[] | select(.layer == $2)] | length" "$1" | tr -d '\r'; }
+n_layer="$(placed_layer "$CELLS_CONFIG" "$PIT_INDEX" N)"
+cells_12="$(layer_cells "$PIT_INDEX" 12)"
+cells_11="$(layer_cells "$PIT_INDEX" 11)"
+cells_1="$(layer_cells "$PIT_INDEX" 1)"
+cells_all="$(jq '.cells | length' "$PIT_INDEX" | tr -d '\r')"
+check "the last cell on layer 12 goes to a rank N join" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" "$cells_12")" = 12 ]'
+check "with layer 12 full, the next rank N join takes layer 11" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_12 + 1)))" = 11 ]'
+check "with layer 11 also full, the next rank N join takes layer 10" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_12 + cells_11)))" = 11 ] &&
+    [ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_12 + cells_11 + 1)))" = 10 ]'
+check "the last free cell in the pit goes to a rank N join, on layer 1" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" "$cells_all")" = 1 ]'
+check "with layers 1 to 12 all full, the next rank N join gets no cell and is kicked" \
+  '[ "$(join_layer "$PIT_INDEX" "$n_layer" $((cells_all + 1)))" = none ]'
+check "with layer 1 full, the next rank A join overflows to layer 2" \
+  '[ "$(join_layer "$PIT_INDEX" 1 "$cells_1")" = 1 ] &&
+    [ "$(join_layer "$PIT_INDEX" 1 $((cells_1 + 1)))" = 2 ]'
+check "a pit index with no layer 11 cells sends the overflow past it to layer 10" \
+  'jq "del(.cells[] | select(.layer == 11))" "$PIT_INDEX" > "$mutated" &&
+    [ "$(join_layer "$mutated" "$n_layer" $((cells_12 + 1)))" = 10 ]'
+check "a pit index with one more cell gives the join after a full pit a cell" \
+  'jq ".cells += [.cells[0] | .id = \"L01-R9-999\"]" "$PIT_INDEX" > "$mutated" &&
+    [ "$(join_layer "$mutated" "$n_layer" $((cells_all + 1)))" = 1 ]'
+
+printf '\n== cells and custody name the level instance boots (riftal-infra#1508)\n'
+# Nothing here configures custody, which runs on the config it ships. cells and
+# custody only agree with the compose file while the world cells places a player
+# in and the one custody keeps static are the instance's default level.
+default_level() { instance_flag "$real" --level-name | sed 's/^--level-name=//'; }
+cells_world() { sed -n 's/^pit-world: "\(.*\)"$/\1/p' "$1"; }
+static_worlds() { sed -n 's/^static-worlds: \[\(.*\)\]$/\1/p' "$1" | tr -d ' ' | tr ',' '\n'; }
+check "the cells config's pit-world is the level instance boots as its default" \
+  '[ -n "$(default_level)" ] && [ "$(cells_world "$CELLS_CONFIG")" = "$(default_level)" ]'
+check "custody's shipped static-worlds holds the level instance boots as its default" \
+  '[ -n "$(default_level)" ] && static_worlds "$CUSTODY_SHIPPED" | grep -qx "$(default_level)"'
+check "a cells pit-world or a custody list that drops the default level is caught" \
+  'sed "s/^pit-world:.*/pit-world: \"elsewhere\"/" "$CELLS_SHIPPED" > "$mutated" &&
+    [ "$(cells_world "$mutated")" != "$(default_level)" ] &&
+    sed "s/^static-worlds:.*/static-worlds: [plots]/" "$CUSTODY_SHIPPED" > "$mutated" &&
+    ! static_worlds "$mutated" | grep -qx "$(default_level)"'
 printf '\n'
 ran=$((PASSES + FAILURES - LIVE))
 if [ "$ran" -ne "$EXPECTED_ASSERTIONS" ]; then

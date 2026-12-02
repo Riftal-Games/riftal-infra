@@ -1,0 +1,139 @@
+name: Level venue
+
+# Rebuilds every zone's level on a core image the runner's sidecar already
+# holds. relock prints the new lock files in the log for a pull request to
+# commit. release refuses any zone whose level differs from its committed lock,
+# then builds the release and ops images. Nothing is uploaded and no registry
+# is used: the images stay on the sidecar of the runner the log names.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: relock prints the locks, release builds the images from them
+        type: choice
+        options: [relock, release]
+        required: true
+      core_pin:
+        description: The full pmmp-core sha whose local-pocketmine-mp tag the sidecar holds
+        type: string
+        required: true
+      core_image_id:
+        description: The image id the pins on riftal-pm#2164 record for that tag, sha256:<64 hex>
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One run at a time, and a run is never replaced: the sidecar's volumes and
+# images are what it works on.
+concurrency:
+  group: level-venue
+  cancel-in-progress: false
+
+jobs:
+  venue:
+    name: level venue
+    runs-on: [self-hosted, linux, riftal]
+    timeout-minutes: 240
+    steps:
+      - name: Only main builds levels
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [ "$REF" = refs/heads/main ] || { printf '::error::this workflow runs on main, not %s\n' "$REF"; exit 1; }
+
+      # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
+      # what runs with this job's token.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Ensure runner tooling
+        run: |
+          set -euo pipefail
+          for tool in docker git curl sed ssh; do
+            command -v "$tool" >/dev/null || { printf '::error::the runner has no %s\n' "$tool"; exit 1; }
+          done
+
+      # astral-sh/setup-uv v10.0.1, the pin ci.yml uses.
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
+        with:
+          version: "0.12.0"
+
+      # riftal-game is private and this job's token cannot read it, so the
+      # clone uses a read-only deploy key. The ref is a full commit, so the
+      # tree the job reads is one named commit, and level-venue.sh game-commit
+      # reads it back from this file as GAME_COMMIT. A new riftal-game main is
+      # a new ref here.
+      - name: riftal-game source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: 3d6e5ac61fad4d87646c04566c4e52c178324fdc
+          path: .game-src
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      # DevTools, which loads DesignBridge from source, lives only in
+      # pmmp-core's tests/plugins. Pinned by commit like every action here.
+      - name: pmmp-core DevTools source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/PocketMine-MP
+          ref: e83eb5d407782cd6bb6b279e3e5deaf9787ed33a
+          path: .pmmp-core
+          sparse-checkout: tests/plugins/DevTools
+          persist-credentials: false
+
+      - name: Stage the trees
+        run: |
+          set -euo pipefail
+          game="$GITHUB_WORKSPACE/.game-src"
+          core="$GITHUB_WORKSPACE/.pmmp-core"
+          # An untracked folder would mark every lock's toolkit_commit dirty.
+          printf '/.pmmp-core/\n/.game-src/\n' >> .git/info/exclude
+          test -f "$game/lib/resources/sql/grants.sql" || { printf '::error::%s is not the riftal-game root\n' "$game"; exit 1; }
+          test -f "$core/tests/plugins/DevTools/src/ConsoleScript.php" || { printf '::error::%s holds no DevTools plugin\n' "$core"; exit 1; }
+          rm -rf "$RUNNER_TEMP/level-venue"
+          mkdir -p "$RUNNER_TEMP/level-venue/plugins" "$RUNNER_TEMP/level-venue/phars"
+          cp -R "$game" "$RUNNER_TEMP/level-venue/game"
+          # The copy is the source tree alone, without the clone's own history.
+          rm -rf "$RUNNER_TEMP/level-venue/game/.git"
+          commit="$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::no riftal-game commit is pinned in this workflow\n'; exit 1; }
+          {
+            printf 'GAME_COMMIT=%s\n' "$commit"
+            printf 'GAME_DIR=%s\n' "$RUNNER_TEMP/level-venue/game"
+            printf 'PLUGINS_DIR=%s\n' "$RUNNER_TEMP/level-venue/plugins"
+            printf 'PHARS_DIR=%s\n' "$RUNNER_TEMP/level-venue/phars"
+            printf 'DEVTOOLS_SRC=%s\n' "$core/tests/plugins/DevTools"
+          } >> "$GITHUB_ENV"
+
+      # pmmp/setup-php-action 3.2.0, the PHP riftal-game's own CI builds its
+      # phars with.
+      - name: Setup PHP
+        if: inputs.mode == 'release'
+        uses: pmmp/setup-php-action@3c38c259834f945351a662392836d90eb08abff0
+        with:
+          php-version: "8.2"
+          install-path: ./bin
+          pm-version-major: 5
+
+      - name: Build every plugin's phar with pharynx
+        if: inputs.mode == 'release'
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/pharynx.phar" \
+            https://github.com/SOF3/pharynx/releases/download/0.3.8/pharynx.phar
+          echo "de84964df51d595a9d521ee42df010cf6e817b1e5ceef17de6ef884c41b28133  $RUNNER_TEMP/pharynx.phar" | sha256sum -c -
+          bash "$GAME_DIR/.github/scripts/packages.sh" phar "$GAME_DIR" "$RUNNER_TEMP/pharynx.phar" "$PHARS_DIR"
+
+      - name: Rebuild the levels
+        env:
+          MODE: ${{ inputs.mode }}
+          CORE_PIN: ${{ inputs.core_pin }}
+          CORE_IMAGE_ID: ${{ inputs.core_image_id }}
+        run: bash deploy/level-venue.sh "$MODE" "$CORE_PIN" "$CORE_IMAGE_ID"

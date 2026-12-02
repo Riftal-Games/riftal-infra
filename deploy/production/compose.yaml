@@ -1,0 +1,69 @@
+# The launch topology: one release-image instance and MySQL, no proxy. Only the
+# instance publishes a port, and every secret comes from the env file the
+# operator names with --env-file, never from this repository.
+#
+# The two data volumes are created once by the operator and are external, so
+# `docker compose down -v` cannot remove them.
+#
+# CI holds this file to .github/scripts/check_production_compose.py and to
+# check_port_policy.py --production.
+volumes:
+  riftal-mysql:
+    external: true
+  riftal-world:
+    external: true
+  riftal-capture: {}
+
+services:
+  mysql:
+    image: mysql@sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it in the env file}
+    # Flags only, so the image's entrypoint still starts mysqld. They hold the
+    # binary log retention deploy/binlog-check.sh reads back, since ADR 005
+    # names the binlog the only per-change history of a balance.
+    command:
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --binlog-expire-logs-seconds=2592000
+      - --binlog-expire-logs-auto-purge=ON
+    volumes:
+      - riftal-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    restart: unless-stopped
+    mem_limit: 2G
+    cpus: 2
+
+  instance:
+    image: riftal/pocketmine-mp:2026-11-13-core971d10b-gameb054e52-infra8d88f61
+    env_file:
+      - ../../instances/alpha/instance.env
+    environment:
+      RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?set it in the env file}
+      RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
+    ports:
+      - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp"
+      - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/tcp"
+      - "${INSTANCE_BIND:-127.0.0.1}:19140-19160:19140-19160/udp"
+    volumes:
+      - riftal-world:/data
+      - riftal-capture:/capture:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    # on-failure, because the release image's boot gate parks a start loop and
+    # a clean `stop` exits 0 and must stay stopped.
+    restart: on-failure
+    # Saving the levels can outlast docker's default 10 s before the kill.
+    stop_grace_period: 60s
+    mem_limit: 4G
+    cpus: 4

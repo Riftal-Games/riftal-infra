@@ -8,14 +8,16 @@
 # safe zones from it, and each refuses to enable if it is missing.
 # RiftalEconomy bundles none either: its sell shop reads its sell locations
 # from this copy alone (spec 003).
-# RiftalMines bundles none either: with join_teleport switched on it reads the
-# join location from this copy alone and rejects every join if it is missing
-# (spec 006). It loads on instance only, so on instance-b the copy sits unread.
+# RiftalMines bundles none either: its doorways look their destinations up in
+# this copy and the pit index (spec 026), and a destination in neither stays
+# shut. It loads on instance only, so on instance-b the copy sits unread.
 # RiftalGangs bundles none: it finds the contested mine in this copy alone and
 # refuses to enable if it is missing (riftal-game#328).
-# RiftalPlots reads its plots_grid region from this copy (riftal-game#1657).
+# RiftalPlots reads its plots_grid and plots_edge regions from this copy
+# (riftal-game#1657, #1656).
 # Copying on every boot keeps each copy the deploy's index, never one left on
-# the volume by an earlier boot.
+# the volume by an earlier boot. The release image's index is mode 0444 and cp
+# keeps the mode, so -f replaces the read-only copy the previous boot left.
 set -euo pipefail
 
 index=/etc/riftal/world_index.json
@@ -26,7 +28,7 @@ fi
 
 for plugin in RiftalRanks RiftalRiots RiftalEconomy RiftalMines RiftalGangs RiftalPlots; do
 	mkdir -p "/data/plugin_data/$plugin"
-	cp "$index" "/data/plugin_data/$plugin/world_index.json"
+	cp -f "$index" "/data/plugin_data/$plugin/world_index.json"
 done
 
 exec "$@"

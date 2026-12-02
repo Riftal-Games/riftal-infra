@@ -28,7 +28,8 @@ wslc stop <name> && wslc remove <name>
 ```
 
 `wslc run` takes `-d`, `-i`, `--rm`, `--name`, `--network`, `--network-alias`,
-`-p`, `-v`, `-e`, `--memory` and `--cpus`, as the steps below use them. Every
+`-p`, `-v`, `-e`, `--memory`, `--cpus` and the five `--health-*` flags, as the
+steps below use them. Every
 `wslc run` there that starts a line has to match its `images/compose.yaml`
 service, and `.github/scripts/wslc-drift.sh .claude/skills/dev-stack/SKILL.md`
 checks that by hand, so this list names no template form of it. CI runs the
@@ -86,7 +87,7 @@ any of these ports on the router.
 - [ ] `git -C ../pmmp-core submodule update --init --recursive`. `build/php` is a submodule and the core image build copies `build/php/compile.sh` in its first stage. Without it the build fails immediately.
 - [ ] Confirm `wslc version` responds. If not, `wsl --version` must be 2.9.3 or newer.
 - [ ] Copy `images/.env.example` to `images/.env` and set `MYSQL_ROOT_PASSWORD`. It is gitignored. MySQL refuses to initialise without it.
-- [ ] In the same file set `RIFTAL_DB_PASSWORD_BACKUP` and one `RIFTAL_DB_PASSWORD_<NAME>` per plugin login `.env.example` lists: `MINES`, `RANKS`, `GANGS`, `PLOTS`, `ECONOMY`, `ACCOUNTS`. Each is at least 24 characters, `[A-Za-z0-9]` only, or the migration runner refuses it. `INSTANCE_ID` ships set to `dev-1`; a line ending in `=` needs its value.
+- [ ] In the same file set `RIFTAL_DB_PASSWORD_BACKUP` and one `RIFTAL_DB_PASSWORD_<NAME>` per plugin login `.env.example` lists: `MINES`, `RANKS`, `GANGS`, `CELLS`, `PLOTS`, `ECONOMY`, `ACCOUNTS`, `EFFECTS`. Each is at least 24 characters, `[A-Za-z0-9]` only, or the migration runner refuses it. `INSTANCE_ID` ships set to `dev-1`; a line ending in `=` needs its value.
 
 ## Bring it up
 
@@ -133,10 +134,9 @@ wslc build -f "$CORE/docker/Dockerfile" -t local-pocketmine-mp \
 
 ### 1b. The built levels
 
-`instance` seeds `lumber`, `mine_a`, `mine_b` and `mine_c` onto `riftal-world`
-from `riftal_smoke_level_lumber`, `riftal_smoke_level_mine_a`,
-`riftal_smoke_level_mine_b` and `riftal_smoke_level_mine_c`, which it mounts
-read-only at `/etc/riftal/levels/<zone>`, and lists all four in
+`instance` seeds `lumber`, `mine_a`, `mine_b`, `mine_c`, `quarry`, `farm` and
+`pit` onto `riftal-world` from the `riftal_smoke_level_<zone>` volume of each,
+which it mounts read-only at `/etc/riftal/levels/<zone>`, and lists all seven in
 `RIFTAL_LEVEL_ZONES`. Each volume is built, never created by the stack: run
 `designer level build <zone>` for the engine in use
 (`designer/levels/README.md`, `DESIGNER_RUNTIME`) before the first bring-up. A
@@ -159,11 +159,11 @@ wslc network create riftal-dev
 ```sh
 wslc run -d --name riftal-mysql --network riftal-dev --network-alias mysql \
   --memory 1G --cpus 1 \
-  -p 127.0.0.1:3306:3306 \
-  -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" -e MYSQL_DATABASE=riftal_dev \
   --health-cmd "mysqladmin ping -h 127.0.0.1" \
   --health-interval 5s --health-timeout 5s --health-retries 24 \
   --health-start-period 30s \
+  -p 127.0.0.1:3306:3306 \
+  -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" -e MYSQL_DATABASE=riftal_dev \
   -v riftal-mysql:/var/lib/mysql mysql:8
 
 wslc logs riftal-mysql
@@ -176,10 +176,10 @@ wslc logs riftal-mysql
       MySQL logs to stderr, so piping `wslc logs` to `grep` matches nothing and
       proves nothing.
 
-`wslc run` cannot carry compose's `depends_on: condition: service_healthy`, so
-nothing holds the instance back until MySQL is ready. That log line is the gate
-instead, and starting the instance before it appears produces failures that look
-like schema bugs.
+`wslc run` has no equivalent of compose's `depends_on: service_healthy`, so the
+health flags above report state and gate nothing. That log line is the gate
+instead, and starting the instance before it appears produces failures that
+look like schema bugs.
 
 ### 4. Migrations and logins
 
@@ -207,8 +207,10 @@ timeout 120 wslc run --rm --memory 1G --cpus 1 --network riftal-dev \
   -e MYSQL_HOST=mysql -e MYSQL_USER=root -e MYSQL_PASSWORD -e MYSQL_DATABASE=riftal_dev \
   -e MIGRATIONS_DIR=/migrations -e GRANTS_FILE=/grants.sql \
   -e RIFTAL_DB_PASSWORD_MINES -e RIFTAL_DB_PASSWORD_RANKS \
-  -e RIFTAL_DB_PASSWORD_GANGS -e RIFTAL_DB_PASSWORD_PLOTS \
+  -e RIFTAL_DB_PASSWORD_GANGS -e RIFTAL_DB_PASSWORD_CELLS \
+  -e RIFTAL_DB_PASSWORD_PLOTS \
   -e RIFTAL_DB_PASSWORD_ECONOMY -e RIFTAL_DB_PASSWORD_ACCOUNTS \
+  -e RIFTAL_DB_PASSWORD_EFFECTS \
   mysql:8 bash /run-migrations.sh
 ```
 
@@ -237,29 +239,38 @@ and build `RiftalCustody.phar` and `RiftalAccounts.phar` first:
 ```sh
 wslc run -d -i --name riftal-instance --network riftal-dev \
   --memory 2G --cpus 2 \
+  --health-cmd "php /plugins/restart/raknet-ping.php" \
+  --health-interval 30s --health-timeout 10s --health-retries 3 \
+  --health-start-period 180s \
   -p "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp" \
   -v riftal-world:/data -v "$INFRA/images/plugins:/plugins" \
   -v riftal-capture:/capture:ro \
   -v "$INFRA/designer/world_index.json:/etc/riftal/world_index.json:ro" \
+  -v "$INFRA/designer/pit:/etc/riftal/pit:ro" \
   -v riftal_smoke_level_lumber:/etc/riftal/levels/lumber:ro \
   -v riftal_smoke_level_mine_a:/etc/riftal/levels/mine_a:ro \
   -v riftal_smoke_level_mine_b:/etc/riftal/levels/mine_b:ro \
   -v riftal_smoke_level_mine_c:/etc/riftal/levels/mine_c:ro \
+  -v riftal_smoke_level_quarry:/etc/riftal/levels/quarry:ro \
+  -v riftal_smoke_level_farm:/etc/riftal/levels/farm:ro \
+  -v riftal_smoke_level_pit:/etc/riftal/levels/pit:ro \
   -e "INSTANCE_ID=${INSTANCE_ID}" \
-  -e "RIFTAL_LEVEL_ZONES=lumber mine_a mine_b mine_c" \
+  -e "RIFTAL_LEVEL_ZONES=lumber mine_a mine_b mine_c quarry farm pit" \
+  -e "RIFTAL_RESOURCE_PACK=${RIFTAL_RESOURCE_PACK:-off}" \
   -e "RIFTAL_DEV_ENV=1" \
   -e "RIFTAL_DB_PASSWORD_MINES=${RIFTAL_DB_PASSWORD_MINES}" \
   -e "RIFTAL_DB_PASSWORD_RANKS=${RIFTAL_DB_PASSWORD_RANKS}" \
+  -e "RIFTAL_DB_PASSWORD_GANGS=${RIFTAL_DB_PASSWORD_GANGS}" \
+  -e "RIFTAL_DB_PASSWORD_CELLS=${RIFTAL_DB_PASSWORD_CELLS}" \
   -e "RIFTAL_DB_PASSWORD_ECONOMY=${RIFTAL_DB_PASSWORD_ECONOMY}" \
+  -e "RIFTAL_DB_PASSWORD_PLOTS=${RIFTAL_DB_PASSWORD_PLOTS}" \
   -e "RIFTAL_DB_PASSWORD_ACCOUNTS=${RIFTAL_DB_PASSWORD_ACCOUNTS}" \
-  -e "POCKETMINE_ARGS=--level-name=mine_a --level-type=normal --xbox-auth=false --motd=riftal-dev --riftal-dev-bots=on --auto-report.enabled=0" \
-  --health-cmd "php /plugins/restart/raknet-ping.php" \
-  --health-interval 30s --health-timeout 10s --health-retries 3 \
-  --health-start-period 180s \
+  -e "RIFTAL_DB_PASSWORD_EFFECTS=${RIFTAL_DB_PASSWORD_EFFECTS}" \
+  -e "POCKETMINE_ARGS=--level-name=pit --level-type=normal --xbox-auth=false --motd=riftal-dev --riftal-dev-bots=on --auto-report.enabled=0 --view-distance=16 --max-players=1869" \
   local-pocketmine-mp bash /plugins/restart/boot-gate.sh \
-  bash /plugins/deliver-world-index.sh bash /plugins/seed-levels.sh \
-  bash /plugins/require-accounts.sh bash /plugins/require-custody.sh \
-  bash /plugins/instance-only/start-instance.sh
+  bash /plugins/deliver-world-index.sh bash /plugins/deliver-pit-index.sh \
+  bash /plugins/seed-levels.sh bash /plugins/require-accounts.sh \
+  bash /plugins/require-custody.sh bash /plugins/instance-only/start-instance.sh
 
 wslc logs riftal-instance
 ```
@@ -287,7 +298,7 @@ starts out. Under `-Engine docker`, `docker compose` applies the policy.
       on how the boot was broken, so count nothing and match the pattern.
 - [ ] `Online mode is disabled` appears. That is `--xbox-auth=false` taking
       effect, and its absence means the flag did not arrive.
-- [ ] `wslc inspect riftal-instance` lists `POCKETMINE_ARGS` ending
+- [ ] `wslc inspect riftal-instance` lists `POCKETMINE_ARGS` containing
       `--auto-report.enabled=0`. The value has to be `0`: PocketMine casts the
       flag's string, and `(bool) "false"` is true, which uploads crash dumps
       publicly.

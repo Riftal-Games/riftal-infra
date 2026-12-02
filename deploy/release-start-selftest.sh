@@ -6,8 +6,33 @@
 # phars of its own tag: the sha256 the start command reports for every roster
 # file equals its entry in the image's labels, the log enables exactly the
 # roster's plugins at the tag's version, and no stale copy is touched. Also
-# checks the refusals that stop a boot before PocketMine, the rendered configs
-# and that /opt/riftal/plugins cannot be written by the server's user.
+# checks the refusals that stop a boot before PocketMine, the rendered configs,
+# the resource packs and the yml that forces them staged into /data, the pit
+# index and mine sets delivered into the Mines, Ranks, Cells and Effects data folders, a
+# boot without them refused, and that /opt/riftal/plugins cannot be written by
+# the server's user. RiftalCapture is on every roster and enabled, and a boot
+# without it is refused. A booted instance reads healthy, and a refused boot
+# under restart: on-failure parks after its third start, prints the gate's line,
+# reads unhealthy and leaves /data empty; RIFTAL_BOOT_STARTS does not move the
+# gate's file onto /data. Both health cases shorten the image's timings, which
+# release-image-selftest.sh holds.
+#
+# A last boot names Gangs, Riots, Plots, Anvil and Logo. It must enable all
+# five, render the Gangs, Riots and Plots configs with the given host and schema
+# and no password, hold in each of those three a world_index.json equal to the
+# image's own, with nothing mounted at or below /etc/riftal, and leave Anvil's
+# and Logo's data folders without a file.
+#
+# The tags carry two zones, built from one level the core image generates into
+# riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
+# on an empty /data must seed both zones and deliver the index to the six plugin
+# folders, the second must seed nothing and log no LEVEL DIFFERS, and a third on
+# a volume whose seeded zone has another content_sha256 must boot and log it.
+# Each of the boot refusals of ADR 043 item 3 must stop the start command with
+# its reason and leave a /data it was given empty: an index or a zone manifest
+# mounted over the image's, a zone the image lacks, and every bad value of
+# RIFTAL_LEVEL_ZONES and POCKETMINE_ARGS. A level folder whose manifest is the
+# tag's and whose tree is not is refused by seed-levels.sh with no /data/worlds.
 # Needs the core image pinned in images/core-image.sha and a committed, clean
 # checkout, since the tags name the riftal-infra commit. Everything it creates
 # is named riftal_smoke_ and removed on exit.
@@ -15,10 +40,11 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$DIR/release-image.sh"
+. "$DIR/release-fixture.sh"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=27
+EXPECTED_ASSERTIONS=81
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -31,20 +57,72 @@ tag_m="$(release_tag 2026-10-21 "$sha" "$GAME_COMMIT" "$infra_sha")"
 data_vol="riftal_smoke_start_$$_data"
 plugins_vol="riftal_smoke_start_$$_plugins"
 cname="riftal_smoke_start_$$"
+park="riftal_smoke_start_$$_park"
+level_prefix="riftal_smoke_start_$$_level_"
+gen_vol="riftal_smoke_start_$$_gen"
+empty_vol="riftal_smoke_start_$$_empty"
+tree_vol="riftal_smoke_start_$$_tree"
+level_vols=("${level_prefix}smoke_a" "${level_prefix}smoke_b" "${level_prefix}tamper" "${level_prefix}badtree")
 work="$(mktemp -d)"
 chmod 0777 "$work"
 cleanup() {
   exec 3>&- 2>/dev/null || true
   docker stop -t 60 "$cname" >/dev/null 2>&1 || true
   docker rm -v "$cname" >/dev/null 2>&1 || true
-  docker volume rm "$data_vol" "$plugins_vol" >/dev/null 2>&1 || true
+  docker stop -t 10 "$park" >/dev/null 2>&1 || true
+  docker rm -v "$park" >/dev/null 2>&1 || true
+  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
+  docker image rm "riftal_smoke_start/backup:$tag_n" "riftal_smoke_start/backup:$tag_m" \
+    "riftal_smoke_start/backup-base:$tag_n" "riftal_smoke_start/backup-base:$tag_m" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 # A server that has already exited closes its stdin, and writing stop to it
 # must report the failed boot through the assertions, not end the script.
 trap '' PIPE
+
+# $1 a container, $2 a health status. Waits up to 60 s for it and prints the
+# last status read.
+await_health() {
+  local i status=""
+  for i in $(seq 1 60); do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$1" 2>/dev/null || true)"
+    [ "$status" = "$2" ] && break
+    sleep 1
+  done
+  printf '%s' "$status"
+}
+
+# $1 log file, then the arguments of docker run ending in the image. Starts the
+# server, waits for Done, sends stop on stdin and waits for the container to
+# exit. The container removes itself when it stops; --rm removes only anonymous
+# volumes, so named volumes survive for the next boot. With HEALTH_FILE set, the
+# running server's health status is written there before the stop.
+serve() {
+  local log="$1" fifo="$work/stdin" i pid
+  shift
+  rm -f "$fifo"
+  mkfifo "$fifo"
+  docker run -i --rm --name "$cname" -m 2g --cpus 2 --network none "$@" <"$fifo" >"$log" 2>&1 &
+  pid=$!
+  exec 3>"$fifo"
+  for i in $(seq 1 120); do
+    grep -q 'Done (' "$log" && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  if [ -n "${HEALTH_FILE:-}" ]; then
+    await_health "$cname" healthy >"$HEALTH_FILE"
+  fi
+  { echo stop >&3; } 2>/dev/null || true
+  exec 3>&-
+  for i in $(seq 1 90); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  wait "$pid" || true
+}
 
 cat > "$work/stub.php" <<'PHP'
 <?php
@@ -53,13 +131,16 @@ $files = [
   'RiftalCustody.phar' => ['RiftalCustody', null],
   'RiftalAccounts.phar' => ['RiftalAccounts', 'RiftalContracts'],
   'contracts.phar' => ['RiftalContracts', null],
+  'RiftalEffects.phar' => ['RiftalEffects', 'RiftalContracts, RiftalAccounts'],
   'RiftalMines.phar' => ['RiftalMines', 'RiftalContracts'],
   'RiftalRanks.phar' => ['RiftalRanks', 'RiftalContracts'],
+  'RiftalCells.phar' => ['RiftalCells', 'RiftalContracts'],
   'RiftalEconomy.phar' => ['RiftalEconomy', 'RiftalContracts'],
   'RiftalGangs.phar' => ['RiftalGangs', 'RiftalContracts'],
   'RiftalRiots.phar' => ['RiftalRiots', 'RiftalContracts'],
   'RiftalPlots.phar' => ['RiftalPlots', 'RiftalContracts'],
   'RiftalAnvil.phar' => ['RiftalAnvil', 'RiftalContracts'],
+  'RiftalLogo.phar' => ['RiftalLogo', 'RiftalContracts'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
@@ -73,6 +154,9 @@ PHP
 export GAME_COMMIT
 export GRANTS_SQL="$work/grants.sql"
 printf 'REVOKE IF EXISTS riftal_role_accounts FROM riftal_role_mines;\n' > "$GRANTS_SQL"
+mkdir "$work/migrations"
+printf 'CREATE TABLE smoke_start (id INT);\n' > "$work/migrations/0001_start.sql"
+export MIGRATIONS_DIR="$work/migrations" BACKUP_IMAGE="riftal_smoke_start/backup"
 
 core_image
 for version in 1.0.0 2.0.0 0.0.1; do
@@ -80,6 +164,30 @@ for version in 1.0.0 2.0.0 0.0.1; do
   docker run --rm -m 1g --cpus 1 -v "$work:/work" --entrypoint php "$CORE_IMAGE" \
     -d phar.readonly=0 /work/stub.php "/work/$version" "$version"
 done
+
+core_id="$(image_config_digest "$CORE_IMAGE")"
+content_a="$(printf 'a%.0s' {1..64})"
+content_b="$(printf 'b%.0s' {1..64})"
+content_other="$(printf 'c%.0s' {1..64})"
+docker volume create "$gen_vol" >/dev/null
+serve "$work/gen.log" -v "$gen_vol:/data" \
+  -e "POCKETMINE_ARGS=--level-name=smoke_a --level-type=flat --xbox-auth=false --auto-report.enabled=0" "$CORE_IMAGE"
+for vol in "${level_vols[@]}"; do
+  docker volume create "$vol" >/dev/null
+done
+docker run --rm -m 1g --cpus 1 --network none --user root -v "$gen_vol:/gen:ro" \
+  -v "${level_vols[0]}:/0" -v "${level_vols[1]}:/1" -v "${level_vols[2]}:/2" -v "${level_vols[3]}:/3" \
+  --entrypoint bash "$CORE_IMAGE" -c 'for d in 0 1 2 3; do cp -R /gen/worlds/smoke_a/. "/$d/"; done'
+fixture_manifest "${level_vols[0]}" "$content_a"
+fixture_manifest "${level_vols[1]}" "$content_b"
+fixture_manifest "${level_vols[2]}" "$content_other"
+fixture_manifest "${level_vols[3]}" "$content_a"
+docker run --rm -m 1g --cpus 1 --network none --user root -v "${level_vols[3]}:/level" \
+  --entrypoint bash "$CORE_IMAGE" -c 'printf "added after the manifest\n" >/level/db/added'
+mkdir "$work/locks"
+fixture_lock "$work/locks" smoke_a "$content_a" "$core_id"
+fixture_lock "$work/locks" smoke_b "$content_b" "$core_id"
+export LEVEL_LOCKS_DIR="$work/locks" LEVEL_VOLUME_PREFIX="$level_prefix"
 
 RELEASE_IMAGE=$image RELEASE_DATE=2026-10-20 main "$work/1.0.0" >/dev/null && pass "tag N builds" || fail "tag N did not build"
 RELEASE_IMAGE=$image RELEASE_DATE=2026-10-21 main "$work/2.0.0" >/dev/null && pass "tag N+1 builds" || fail "tag N+1 did not build"
@@ -100,6 +208,7 @@ refused() {
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
+    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
     "${args[@]}" "$ref" 2>&1
 }
 
@@ -116,13 +225,28 @@ expect_refusal() {
 }
 
 expect_refusal "an unset accounts password" RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_ACCOUNTS=
-for pair in MINES:RiftalMines RANKS:RiftalRanks ECONOMY:RiftalEconomy; do
+expect_refusal "an unset effects password" RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_EFFECTS=
+for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy \
+  GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots; do
   expect_refusal "an unset ${pair%%:*} password" "RIFTAL_DB_PASSWORD_${pair%%:*}" \
     "RIFTAL_PLUGINS=${pair##*:}" "RIFTAL_DB_PASSWORD_${pair%%:*}="
 done
-expect_refusal "an unknown plugin" RiftalPlots RIFTAL_PLUGINS=RiftalPlots
+expect_refusal "an unknown plugin" DesignBridge RIFTAL_PLUGINS=DesignBridge
 expect_refusal "a plugins path in the arguments" --plugins=/plugins POCKETMINE_ARGS=--plugins=/plugins
 expect_refusal "an unset database host" RIFTAL_DB_HOST RIFTAL_DB_HOST=
+
+# An empty mount over /etc/riftal/pit stands for an image without the pit files.
+if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
+  -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x \
+  -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0" \
+  "$image:$tag_n" 2>&1)"; then
+  fail "a boot without the pit files was accepted"
+elif grep -qF "/etc/riftal/pit/pit.sha256 is not mounted" <<<"$out"; then
+  pass "a boot without the pit files is refused naming /etc/riftal/pit/pit.sha256"
+else
+  fail "a boot without the pit files was refused without naming them: $out"
+fi
 
 if docker run --rm -m 1g --cpus 1 --entrypoint sh "$image:$tag_n" -c 'touch /opt/riftal/plugins/extra.phar' >/dev/null 2>&1; then
   fail "the server's user can add a file to /opt/riftal/plugins"
@@ -130,42 +254,132 @@ else
   pass "the server's user cannot add a file to /opt/riftal/plugins"
 fi
 
-# $1 tag, $2 RIFTAL_PLUGINS, $3 log file. Boots on the shared volumes, waits
-# for Done, sends stop on stdin and waits for the container to exit. The
-# container removes itself when it stops; --rm removes only anonymous volumes,
-# so the named /data and /plugins volumes survive for the next boot.
+# $1 the case, $2 the message the refusal must carry, then VAR=value to change a
+# variable of the boot's environment or -VAR to unset it, and after -- the
+# arguments of docker run that put another file or volume over the image's. The
+# refusal must leave /data empty, or with REFUSAL_ABSENT not under it, in the
+# volume REFUSAL_DATA when that is set.
+expect_level_refusal() {
+  local what="$1" want="$2" out key data="${REFUSAL_DATA:-$empty_vol}" run=() mounts=()
+  local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
+    [RIFTAL_DB_PASSWORD_EFFECTS]=x
+    [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0")
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    case "$1" in
+      -*) unset "env[${1#-}]" ;;
+      *) env[${1%%=*}]="${1#*=}" ;;
+    esac
+    shift
+  done
+  [ "$#" -eq 0 ] || shift
+  mounts=("$@")
+  for key in "${!env[@]}"; do run+=(-e "$key=${env[$key]}"); done
+  if out="$(docker run --rm -m 1g --cpus 1 --network none -v "$data:/data" "${mounts[@]}" "${run[@]}" "$image:$tag_n" 2>&1)"; then
+    fail "$what was accepted"
+  elif ! grep -qF -- "$want" <<<"$out"; then
+    fail "$what was refused without naming $want: $out"
+  elif [ -n "${REFUSAL_ABSENT:-}" ]; then
+    if docker run --rm -m 1g --cpus 1 -v "$data:/data" --entrypoint test "$image:$tag_n" ! -e "$REFUSAL_ABSENT"; then
+      pass "$what is refused naming $want, with nothing at $REFUSAL_ABSENT"
+    else
+      fail "$what was refused after $REFUSAL_ABSENT was written"
+    fi
+  elif [ -n "$(docker run --rm -m 1g --cpus 1 -v "$data:/data" --entrypoint find "$image:$tag_n" /data -mindepth 1)" ]; then
+    fail "$what was refused after /data was written"
+  else
+    pass "$what is refused naming $want, with nothing written to /data"
+  fi
+}
+
+docker volume create "$empty_vol" >/dev/null
+docker volume create "$tree_vol" >/dev/null
+printf '{"unrelated": true}\n' >"$work/other-index.json"
+expect_level_refusal "a file mounted over the index" "/etc/riftal/world_index.json: FAILED" \
+  -- -v "$work/other-index.json:/etc/riftal/world_index.json:ro"
+expect_level_refusal "a volume with another manifest over a zone's level" "/etc/riftal/levels/smoke_a/level-manifest.json: FAILED" \
+  -- -v "${level_prefix}tamper:/etc/riftal/levels/smoke_a:ro"
+REFUSAL_DATA="$tree_vol" REFUSAL_ABSENT=/data/worlds expect_level_refusal \
+  "a volume with the tag's manifest and another tree over a zone's level" "seed-levels: smoke_a: the file tree of" \
+  -- -v "${level_prefix}badtree:/etc/riftal/levels/smoke_a:ro"
+expect_level_refusal "a listed zone the image lacks" "this image carries no level smoke_c" "RIFTAL_LEVEL_ZONES=smoke_a smoke_c"
+expect_level_refusal "an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" -RIFTAL_LEVEL_ZONES
+expect_level_refusal "an empty RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" RIFTAL_LEVEL_ZONES=
+expect_level_refusal "a RIFTAL_LEVEL_ZONES with a bad character" "RIFTAL_LEVEL_ZONES holds a character outside" "RIFTAL_LEVEL_ZONES=smoke_a;smoke_b"
+expect_level_refusal "an unset POCKETMINE_ARGS" "POCKETMINE_ARGS is unset or empty" -POCKETMINE_ARGS
+expect_level_refusal "an empty POCKETMINE_ARGS" "POCKETMINE_ARGS is unset or empty" POCKETMINE_ARGS=
+expect_level_refusal "a POCKETMINE_ARGS with a bad character" "POCKETMINE_ARGS holds a character outside" 'POCKETMINE_ARGS=--level-name=smoke_a;x'
+expect_level_refusal "a --level-name outside RIFTAL_LEVEL_ZONES" "--level-name zone 'smoke_c' is not in RIFTAL_LEVEL_ZONES" POCKETMINE_ARGS=--level-name=smoke_c
+expect_level_refusal "two --level-name tokens" "holds 2 --level-name tokens" "POCKETMINE_ARGS=--level-name=smoke_a --level-name=smoke_b"
+expect_level_refusal "no --level-name" "holds no --level-name" POCKETMINE_ARGS=--xbox-auth=false
+expect_level_refusal "a bare --level-name" "token '--level-name' is not --level-name=<zone>" POCKETMINE_ARGS=--level-name
+expect_level_refusal "a --worlds token beside a valid --level-name" "token '--worlds=mine_b' would generate" "POCKETMINE_ARGS=--level-name=smoke_a --worlds=mine_b"
+expect_level_refusal "a value token before --level-name" "token 'false' is not a single long option" "POCKETMINE_ARGS=--xbox-auth false --level-name=smoke_a"
+expect_level_refusal "a zone outside [a-z0-9_]+" "zone 'Smoke_a' is not a name matching" "RIFTAL_LEVEL_ZONES=Smoke_a smoke_b"
+expect_level_refusal "a repeated zone" "lists zone smoke_a more than once" "RIFTAL_LEVEL_ZONES=smoke_a smoke_a"
+expect_level_refusal "RIFTAL_LEVELS_DIR set" "RIFTAL_LEVELS_DIR is set" RIFTAL_LEVELS_DIR=/build
+expect_level_refusal "RIFTAL_LEVELS_DIR set empty" "RIFTAL_LEVELS_DIR is set" RIFTAL_LEVELS_DIR=
+expect_level_refusal "RIFTAL_WORLDS_DIR set" "RIFTAL_WORLDS_DIR is set" RIFTAL_WORLDS_DIR=/data/other
+expect_level_refusal "RIFTAL_WORLDS_DIR set empty" "RIFTAL_WORLDS_DIR is set" RIFTAL_WORLDS_DIR=
+expect_level_refusal "RIFTAL_SEED_CHOWN set" "RIFTAL_SEED_CHOWN is set" RIFTAL_SEED_CHOWN=1234:5678
+expect_level_refusal "RIFTAL_SEED_CHOWN set empty" "RIFTAL_SEED_CHOWN is set" RIFTAL_SEED_CHOWN=
+: >"$work/empty-capture"
+expect_level_refusal "an empty file over RiftalCapture.php" "/opt/riftal/plugins/RiftalCapture.php is missing from this image" \
+  -- -v "$work/empty-capture:/opt/riftal/plugins/RiftalCapture.php:ro"
+expect_level_refusal "RIFTAL_BOOT_STARTS naming /data beside an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" \
+  -RIFTAL_LEVEL_ZONES RIFTAL_BOOT_STARTS=/data/boot-starts
+
+# RIFTAL_SEED_CHOWN is the first thing the boot refuses, so a park shows the
+# gate runs ahead of every refusal.
+# container-cleanup: keep the restart policy needs the container to outlive each exit, and cleanup removes it
+docker run -d --restart on-failure --name "$park" -m 1g --cpus 1 --network none \
+  --health-interval 1s --health-start-period 1s -v "$empty_vol:/data" -e RIFTAL_SEED_CHOWN=1 "$image:$tag_n" >/dev/null
+gate_line="RIFTAL BOOT LOOP: 3 starts each under 120 s apart, PocketMine not started, container parked"
+parked_log=""
+for _ in $(seq 1 60); do
+  parked_log="$(docker logs "$park" 2>&1 || true)"
+  grep -qxF -- "$gate_line" <<<"$parked_log" && break
+  sleep 1
+done
+parked_state="$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$park" || true)"
+if [ "$parked_state" = "running 2" ] && [ "$(grep -cxF -- "$gate_line" <<<"$parked_log")" -eq 1 ] \
+  && [ "$(grep -c '^start-release.sh: RIFTAL_SEED_CHOWN is set' <<<"$parked_log")" -eq 2 ]; then
+  pass "two refused starts under restart: on-failure and the third parks Up, printing the gate's line"
+else
+  fail "the refused container is '$parked_state' and logged: $parked_log"
+fi
+parked_health="$(await_health "$park" unhealthy)"
+if [ "$parked_health" = unhealthy ]; then
+  pass "the parked container reads unhealthy"
+else
+  fail "the parked container reads '$parked_health'"
+fi
+if [ -z "$(docker run --rm -m 1g --cpus 1 -v "$empty_vol:/data" --entrypoint find "$image:$tag_n" /data -mindepth 1)" ]; then
+  pass "the parked container wrote nothing to /data"
+else
+  fail "the parked container wrote to /data"
+fi
+docker stop -t 10 "$park" >/dev/null
+docker rm -v "$park" >/dev/null
+
+# $1 tag, $2 RIFTAL_PLUGINS, $3 log file. Boots on the shared volumes.
 boot() {
-  local ref="$image:$1" log="$3" fifo="$work/stdin" i pid
-  rm -f "$fifo"
-  mkfifo "$fifo"
-  docker run -i --rm --name "$cname" -m 2g --cpus 2 --network none \
-    -v "$data_vol:/data" -v "$plugins_vol:/plugins" \
+  serve "$3" -v "$data_vol:/data" -v "$plugins_vol:/plugins" --health-interval 2s --health-start-period 1s \
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
+    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
+    -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
     -e "RIFTAL_PLUGINS=$2" \
-    -e "POCKETMINE_ARGS=--level-name=smoke_level --level-type=flat --xbox-auth=false --auto-report.enabled=0" \
-    "$ref" <"$fifo" >"$log" 2>&1 &
-  pid=$!
-  exec 3>"$fifo"
-  for i in $(seq 1 120); do
-    grep -q 'Done (' "$log" && break
-    kill -0 "$pid" 2>/dev/null || break
-    sleep 1
-  done
-  { echo stop >&3; } 2>/dev/null || true
-  exec 3>&-
-  for i in $(seq 1 90); do
-    kill -0 "$pid" 2>/dev/null || break
-    sleep 1
-  done
-  wait "$pid" || true
+    -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" \
+    -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0" \
+    "$image:$1"
 }
 
 # $1 tag, $2 RIFTAL_PLUGINS, $3 version the tag's stub phars carry.
 check_boot() {
   local tag="$1" plugins="$2" version="$3" log="$work/boot-$1-$$.log"
-  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar "${SHIPPED_PLUGINS[@]}") p
+  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar "${SHIPPED_PLUGINS[@]}" RiftalCapture.php) p
   for p in ${plugins//,/ }; do files+=("$p.phar"); done
   boot "$tag" "$plugins" "$log"
 
@@ -203,21 +417,116 @@ check_boot() {
   fi
 }
 
-check_boot "$tag_n" "RiftalMines RiftalRanks RiftalEconomy" 1.0.0
-cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
-  /data/plugin_data/RiftalMines/config.yml /data/plugin_data/RiftalAccounts/config.yml)"
-if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 2 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 2 ]; then
-  pass "the Mines and Accounts configs carry the given host and schema"
+levels_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal.levels"}}' "$image:$tag_n")"
+index_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal.world-index-sha256"}}' "$image:$tag_n")"
+log_n="$work/boot-$tag_n-$$.log"
+log_m="$work/boot-$tag_m-$$.log"
+
+HEALTH_FILE="$work/health" check_boot "$tag_n" "RiftalMines RiftalRanks RiftalCells RiftalEconomy" 1.0.0
+if [ "$(cat "$work/health" 2>/dev/null)" = healthy ]; then
+  pass "the booted instance reads healthy by the image's healthcheck"
 else
-  fail "the rendered configs lack the given host or schema: $cfg"
+  fail "the booted instance reads '$(cat "$work/health" 2>/dev/null)', not healthy"
 fi
-if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 2 ]; then
+missing=""
+for entry in ${levels_label//,/ }; do
+  zone="${entry%%=*}"
+  hashes="${entry#*=}"
+  grep -qF "seed-levels: $zone seeded at /data/worlds/$zone content_sha256=${hashes%%:*} tree_sha256=${hashes##*:}" "$log_n" \
+    || missing+=" $zone"
+done
+if [ "$(wc -w <<<"${levels_label//,/ }")" -eq 2 ] && [ -z "$missing" ]; then
+  pass "the first boot on an empty /data seeded both zones with the tag's hashes"
+else
+  fail "the first boot did not seed:$missing, label $levels_label: $(grep seed-levels "$log_n")"
+fi
+delivered="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sha256sum "$image:$tag_n" \
+  /data/plugin_data/{RiftalRanks,RiftalRiots,RiftalEconomy,RiftalMines,RiftalGangs,RiftalPlots}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
+if [ "$delivered" = " 6 $index_label" ]; then
+  pass "the index reached the six plugin folders, each equal to the image's"
+else
+  fail "the delivered indexes were: $delivered, the image's is $index_label"
+fi
+cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
+  /data/plugin_data/RiftalMines/config.yml /data/plugin_data/RiftalAccounts/config.yml \
+  /data/plugin_data/RiftalCells/config.yml /data/plugin_data/RiftalEffects/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 4 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 4 ] \
+  && grep -q '^  username: "cells"' <<<"$cfg" && grep -q '^  username: "effects"' <<<"$cfg"; then
+  pass "the Mines, Accounts, Cells and Effects configs carry the given host and schema, Cells and Effects their own logins"
+else
+  fail "the rendered configs lack the given host or schema, or the cells or effects login: $cfg"
+fi
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 4 ]; then
   pass "the rendered configs hold no password"
 else
   fail "a rendered config holds a password: $cfg"
 fi
+resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
+want_sums="$(cd "$DIR/../images/plugins/resource_packs" && sha256sum "${resource_packs[@]}")"
+staged="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir /data/resource_packs --entrypoint sh "$image:$tag_n" -c \
+  "sha256sum ${resource_packs[*]}; cat resource_packs.yml" || true)"
+if [ "$(sed -n "1,${#resource_packs[@]}p" <<<"$staged")" = "$want_sums" ] \
+  && grep -q '^force_resources: true$' <<<"$staged" \
+  && [ "$(sed -n 's/^  - //p' <<<"$staged")" = "$(printf '%s\n' "${resource_packs[@]}")" ]; then
+  pass "the boot staged the committed packs and a resource_packs.yml that forces them into /data"
+else
+  fail "/data/resource_packs after the boot: $staged"
+fi
+want_pit="$(cd "$DIR/../designer/pit" && sha256sum pit_index.json mine_sets/*.bin)"
+for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects; do
+  got_pit="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir "/data/plugin_data/$plugin" \
+    --entrypoint sh "$image:$tag_n" -c 'sha256sum pit_index.json mine_sets/*.bin' || true)"
+  if [ "$got_pit" = "$want_pit" ]; then
+    pass "the boot delivered the committed pit index and mine sets into $plugin's data folder"
+  else
+    fail "$plugin's data folder after the boot holds: $got_pit"
+  fi
+done
+# The later boots reuse /data, so each replaces the read-only copies this one left.
 check_boot "$tag_m" "RiftalEconomy" 2.0.0
+if [ "$(grep -c 'seed-levels: smoke_[ab] present at' "$log_m")" -eq 2 ] && ! grep -qE 'seeded at|LEVEL DIFFERS' "$log_m"; then
+  pass "the second boot seeded nothing and logged no LEVEL DIFFERS"
+else
+  fail "the second boot seeded or logged a difference: $(grep -E 'seed-levels|LEVEL' "$log_m")"
+fi
+docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sed "$image:$tag_n" \
+  -i "s/\"content_sha256\": \"[0-9a-f]*\"/\"content_sha256\": \"$content_other\"/" /data/worlds/smoke_b/level-manifest.json
 check_boot "$tag_n" "" 1.0.0
+want_differs="LEVEL DIFFERS smoke_b seeded=$content_other tag=$content_b"
+if [ "$(grep -c 'LEVEL DIFFERS' "$log_n")" -eq 1 ] && grep -qxF "$want_differs" "$log_n"; then
+  pass "a volume whose seeded zone has another content_sha256 booted and logged: $want_differs"
+else
+  fail "the differing zone was not logged as '$want_differs': $(grep -E 'LEVEL' "$log_n")"
+fi
+
+check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo" 1.0.0
+cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
+  /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 3 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 3 ] \
+  && grep -q '^  username: "gangs"' <<<"$cfg" && grep -q '^  username: "riots"' <<<"$cfg" && grep -q '^  username: "plots"' <<<"$cfg"; then
+  pass "the Gangs, Riots and Plots configs carry the given host and schema and their own logins"
+else
+  fail "the rendered configs lack the given host or schema, or a login: $cfg"
+fi
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 3 ]; then
+  pass "the Gangs, Riots and Plots configs hold no password"
+else
+  fail "a rendered config holds a password: $cfg"
+fi
+delivered="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sha256sum "$image:$tag_n" \
+  /data/plugin_data/{RiftalGangs,RiftalRiots,RiftalPlots}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
+if [ "$delivered" = " 3 $index_label" ]; then
+  pass "Gangs, Riots and Plots each hold the image's own world index, with nothing mounted under /etc/riftal"
+else
+  fail "the delivered indexes were: $delivered, the image's is $index_label"
+fi
+stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
+  'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo -type f 2>/dev/null; true')"
+if [ -z "$stray" ]; then
+  pass "Anvil and Logo, enabled, have no file in their data folders"
+else
+  fail "files in the Anvil or Logo data folders: $stray"
+fi
 
 printf '\n'
 ran=$((PASSES + FAILURES))

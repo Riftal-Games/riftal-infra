@@ -6,10 +6,11 @@
 # images/ and designer/stack/ among them, and nothing requires a stack file to
 # be called compose.yaml, so a name-based scan could miss one and still exit 0.
 #
-# Under deploy/alpha/ discovery is by location instead: every YAML file there is
-# listed whatever it holds, so an include:-only file, a quoted or flow-style
-# services key, an override file or a file that is no compose mapping is judged
-# by the alpha checks and never skipped. The path test is scan.sh's alpha_root.
+# Under deploy/alpha/ and deploy/production/ discovery is by location instead:
+# every YAML file there is listed whatever it holds, so an include:-only file, a
+# quoted or flow-style services key, an override file or a file that is no
+# compose mapping is judged by that tree's checks and never skipped. The path
+# test is scan.sh's alpha_root and production_root.
 #
 # One script because the workflow and the self-test must agree. Two finds drift,
 # and the half that drifts is the half nothing looks at.
@@ -24,7 +25,7 @@ in_alpha() {
   local file="$1"
   case "$file" in /* | ./*) ;; *) file="./$file" ;; esac
   case "$file" in
-    */deploy/alpha/*) return 0 ;;
+    */deploy/alpha/* | */deploy/production/*) return 0 ;;
   esac
   return 1
 }

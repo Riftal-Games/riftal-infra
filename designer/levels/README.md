@@ -55,18 +55,87 @@ read and written by `designer/level.py`.
   every zone is refused. Both refusals come before any engine call.
 - After the checks, a chorus flower anywhere in `bounds` outside every `mine` step's
   interior refuses the build: a projectile breaks one with no cancellable event.
+- A step `{"build": "structure", "spec": "specs/<name>.json"}` has no palette. Its spec
+  names a pinned source (`source` folder, `file`), the `origin` the source's local
+  coordinates are added to, the source's `min_corner` in those local coordinates, and
+  `substitutes`, a map from a block name to the block name written in place of every state
+  of it. Before the server boots the toolkit cuts the source into 16^3 cell files on the
+  world's 16 grid, not the source's, under a folder the server mounts read-only at
+  `/structures` (`designer level build --structures`, default a temporary folder). A cell
+  of air is not written. The only block entity a cell file carries is a bed's colour; every
+  other tile and every item field is dropped (hard rule 1). The build runs `load_structure`
+  once per batch of cells whose box stays within `max_region_edge`, after `pregen`. The
+  source's uncompressed sha256 must equal `structure_sha256` in its `pins.json`, which is
+  also hashed into `inputs`. The pit's origin `0 66 0` is the pit's centre at ground level,
+  so its minimum corner, `-184 -63 -184`, is where the recipe's bounds start.
+- A step `{"build": "fill_box", "spec": "specs/<name>.json"}` has no palette. Its spec
+  (`world`, `bounds`, `block`) is one fill, written in order. The pit's `pit_bedrock.json`
+  fills y -64, one below the recipe's bounds, so `content_sha256` does not cover it. A spec
+  with `replace` (a block name) writes `block` only over that block, so `pit_forecourt.json`
+  floors the forecourt without touching what the source built there.
+- A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
+  rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
+  opening walked along z, a location `stand` in front of it facing away, and a region tagged
+  `plot_gate` that holds the whole column grown by `margin` (at least 3). The column lies
+  above the plots recipe's `bounds`, so `content_sha256` does not cover it; the spec and the
+  palette are hashed into `inputs`, and the gate's checks read it.
+- A step `{"build": "fill_sets", "spec": "specs/<name>.json"}` has no palette and runs
+  after the zone's checks, since they read the placeholder it replaces. Its spec (`world`,
+  `sets`, `manifest`, `layers`, `from`, `block`) names a folder of `mine_sets/layer_NN.bin`
+  and the `sha256sum` manifest in it. For each layer listed it replaces `from` with
+  `block` in the set's box, refusing a set the manifest does not vouch for, a set position
+  not holding `from`, and any `from` in the box that the set lacks. The manifest is hashed
+  into `inputs`, and `content_sha256` covers the level after the fill. The pit lists
+  layers 4 to 14, so layers 1 to 3 keep their placeholder for `mines` to fill.
+- A `plot_gate_valid` check (`world`, `location`, `max_plot_side_chunks`, `border_chunks`) reads
+  the index alone and takes `plot_grid_valid`'s grid and edge as valid. It refuses a `plot_gate`
+  region that is not the only one of its tag in the world, meets the reserved square of any cell
+  the grid holds, meets a region tagged `pvp_zone` (or with `meta.role` `pvp_zone`), leaves the
+  edge or lacks `location`, naming each.
+- A `pit_matches_handoff` check (`world`, `spec` the structure spec, optional `deviations`
+  and `additions`, the `fill_box` specs with `replace` of air whose block the read-back expects)
+  reads the whole of `bounds` once, the same region `content_sha256` hashes, and runs the
+  thirteen checks of the pit plan's section 4.4 against the hand-off's `cells.json`,
+  `routes.json` and `census.json` and the source cut again by `convert`: the read-back
+  against the source cell by cell (01), `packed_mud` in each deck's bed box and the floor
+  ring's (02) and nowhere else (03), the contested cylinder's terracotta (04), every
+  cell's blocks and gray bed (05), the census totals of iron door halves, chests and
+  beds (06), each ladder (07), a solid block under and two air blocks at every stair
+  landing, warp and bridge end (08), `path_exists` along the south stairway, from the
+  gate, from terraces 1 to 3 to their decks and from the pit floor to the hall (09), the
+  positions INTEGRATION.md quotes (10), no liquid the source lacks (11), every
+  placeholder at the radius of its own centre, the tower axis or the pit axis (12), and
+  each of the 52 bridges walked from its tower end to a terrace end inside its landing's
+  box (13). A failure names the cell or position. A bed's colour is not in the read-back, so 05 reads it from the cell files.
+  `deviations` is a file of `{"<check>": {"<exact problem text>": "<why>"}}`: a problem
+  whose text is listed is counted under `accepted_deviations` and does not fail the
+  build, and a listed text that is no longer found fails it. `specs/pit_handoff_deviations.json`
+  lists what the pinned hand-off itself gets wrong.
+
+- The `plots` recipe has two steps. A `fill_box` of bedrock covers its whole bounds, which are
+  one block high at y -64 and as wide as `plots_grid` and `plots_edge`, chunks -31 to 31. The
+  natural terrain above is the generator's, never committed and never hashed, so the lock
+  names a square a build can reproduce. The `arch` step then builds the gate at the prison's
+  door, above those bounds. The recipe adds no chest, and `scan_items` must find nothing. Its
+  zone checks are `plot_gate_valid` and `plot_grid_valid` (`grid`, `edge`):
+  the plots plugin reads each region by its tag in the level, so the check fails unless
+  `plots_grid` (`plot_grid`) and `plots_edge` (`world_edge`) are the only regions of
+  their tag in the level, each whole chunks, square and an odd number of chunks a side,
+  the grid inside the edge on x and z with the edge's middle chunk. Y is ignored.
 
 ## Lock, `<zone>.lock.json`
 
 | Key | Meaning |
 |---|---|
 | `zone`, `generator`, `seed`, `bounds` | Copied from the recipe |
-| `core_image` | Image id of the `local-pocketmine-mp` the build ran on |
+| `core_image` | Config digest (`sha256:<hex>` of the image's config blob) of the `local-pocketmine-mp` the build ran on, the same on every engine |
 | `designbridge_commit`, `toolkit_commit` | Commits of the DesignBridge source and this toolkit |
 | `inputs` | sha256 of the recipe, each step's spec, and each palette as `palette:<name>` |
 | `chunks` | Chunks `scan_items` walked: every chunk the saved level holds |
 | `size_bytes` | Uncompressed size of the saved level folder |
 | `content_sha256` | Block states in `bounds`, then `design_npcs.json` and `design_texts.json` when present |
+| `counts` | Only when a zone check reports counts: each such check's id, then each of its numbered checks with what it measured |
+| `structure` | Only with a `structure` step: `structure_sha256` of the source, the number of `cells` written and `cells_sha256` over their positions and file hashes, the `substitutes` map and how many blocks of each name it replaced (`substituted`), and the count of each block entity type dropped (`dropped_block_entities`) |
 
 `chunks` and `size_bytes` count more than the recipe bounds. They include the boot
 spawn area around (256, 256), the one-chunk margin `pregen` populates around the

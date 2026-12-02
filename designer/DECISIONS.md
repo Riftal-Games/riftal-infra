@@ -1117,3 +1117,68 @@ each is a later change that names its extent.
 The dev stack's `instance` seeds both from `riftal_smoke_level_quarry` and `riftal_smoke_level_farm`
 and its RiftalMines `worlds` lists them. Its `travel` destinations name `quarry_spawn` and `farm_spawn`
 too (#1502); riftal-game#1852's `/quarry` and `/farm` commands read the same two spawn names (#1454).
+
+## 2026-11-27 `pit_matches_handoff` accepts twenty defects of the pinned hand-off, each by its exact text (#1506)
+
+The check reads the whole recipe box once, the region `content_sha256` already needs, and runs the eleven
+checks of the pit plan's 4.4 against `cells.json`, `routes.json`, `census.json` and the source cut again by
+`convert`. Every expected count comes from those files; the plan's own figures are asserted against them in
+`tests/test_pit_handoff.py`, so a changed pin shows there first. The real build read back 0 mismatches over
+46,567,062 cells and the plan's counts for checks 2 to 6, 10 and 11, but the hand-off disagrees with its own
+structure in three places the plan's "all" and "111 of 111" do not allow:
+
+- Seventeen of 111 ladders. Fourteen layer 1 ladders end one block under the rim walkway that `y_to` names, so
+  their top block is stone. The ladder at x 86 z 84 has only its top five blocks, the layer 11 ladder at x 43
+  z 42 only its top six, and the layer 13 ladder at x -38 z -30 has iron bars in the middle.
+- The `gate_outside` warp, `0 -1 162` local. The forecourt under it is the studio's natural terrain, which the
+  structure does not carry, so there is no block to stand on in a void level. The leg `gate_outside` to
+  `gate_hall` starts there and fails for the same reason.
+- The south stairway's layer 13 flight. Two steps have 2 and 3 free cells above them where every other south
+  flight has 4, and `path_exists` needs the cell above the next step clear.
+
+`specs/pit_handoff_deviations.json` lists each by the exact text the check prints, with the reason. A listed
+text is counted under `accepted_deviations` in the lock and does not fail the build. A listed text the check no
+longer finds fails it, and a defect of the same ladder that reads differently, say one more missing block, is
+not the listed text and fails. So the list can only shrink toward a fixed hand-off. The builder fixes these
+(plan section 14.1) and the pins and the list are refreshed together.
+
+## 2026-12-01 The plots level is a bedrock floor under the generator, and `plot_grid_valid` gates its two regions (#352)
+
+Spec 017 puts the plots level's bounds at the grid's 63 x 63 chunks, but terrain the generator populates differs
+between two builds of one seed, so a hash over its surface would never reproduce. The recipe's bounds are the
+bottom layer, y -64, which one `fill_box` of bedrock writes in full, so `content_sha256` covers a floor the build
+owns and says nothing of the terrain above it. `plots_grid` and `plots_edge` are committed index entries and no
+step builds them. `plot_grid_valid` reads both from the built index and fails on a second region of either tag in
+the level, a box that is not whole chunks, not square or even-sided, a grid outside its edge on x or z, and a
+middle chunk that differs. Y is not compared, because the plots plugin ignores it.
+
+## 2026-12-01 The committed index holds the builder's `lumber` region, not a hand-defined yard (#312)
+
+The committed index carries `lumber`, the region `build_mine` emits for `specs/lumber.json`: the outer box
+`-10,38,-10` to `10,52,10`, tags `mine` and `safe_zone`, meta `reset_percent` 60. It replaces
+`lumber_safe_zone`, whose box was wider than the mine. A level build refuses a committed entry it does not
+reproduce exactly, so a test holds the committed entry to the builder's output. RiftalRiots makes a world
+safe from any region of it tagged `safe_zone` and reads the tag and the world, never the name or the box, so
+the smaller box changes no riot. No check names the box.
+
+## 2026-12-01 The plots gate stands above the recipe's bounds, and `plot_gate_valid` owns the gate (#1524)
+
+Spec 032. The recipe's `arch` step runs after the bedrock floor and writes the gate column, y 50 to 77 over the
+sea bed at x 56..72, z -12..6, well above the bounds' y -64. The bounds stay the floor plane. A box that held the
+column too would span the generator's terrain, which differs between two builds of one seed (the entry above), so
+`content_sha256` could never be reproduced. The gate is held instead by its spec and the `mine_stone` palette in
+the lock's `inputs`, and by the zone's checks: `warp_safe` at `prison_gate`, `path_exists` from it into the opening,
+`offdisk_clear` and `plot_gate_valid`. The pregen margin covers the column, because it lies inside the grid's chunks.
+
+`plot_gate_valid` reads the gate and nothing else. `plot_grid_valid` already
+refuses a grid or edge that is not whole chunks, square, odd-sided, nested and concentric, and a second region of
+either tag, so the gate check takes those as valid. It refuses a `plot_gate` region that is not the only one, meets
+a reserved cell square (the maths of riftal-game's `PlotGrid`), meets a `pvp_zone`, leaves the edge or lacks
+`prison_gate`. Both run on every plots build.
+
+The seed puts open water five blocks deep at the gate's site, so the pad stands one block over the sea surface
+(`floor_y` 63) on the sea bed. A change of seed or site moves `specs/plots_gate.json` and nothing else.
+
+The pit's forecourt floor (`specs/pit_forecourt.json`) replaces air only. The read-back (check 01) takes it as
+`additions` and expects its block where the source has air, which closes the two deviations the `gate_outside`
+warp needed.

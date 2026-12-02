@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=304
+EXPECTED_ASSERTIONS=372
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -39,7 +39,7 @@ expect_scan_ok() {
   local kind="$1" file="$2" out status
   out="$(bash "$SCAN" "$kind" "$file" 2>&1)"
   status=$?
-  if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -qF "checking $file"; then
+  if [ "$status" -eq 0 ] && grep -qF "checking $file" <<<"$out"; then
     pass "$(rel "$file") checks clean through scan.sh $kind"
   else
     fail "expected $(rel "$file") to check clean through scan.sh $kind, exit $status"
@@ -53,7 +53,7 @@ expect_scan_bad() {
   local kind="$1" file="$2" needle="$3" out status
   out="$(bash "$SCAN" "$kind" "$file" 2>&1)"
   status=$?
-  if [ "$status" -ne 0 ] && printf '%s' "$out" | grep -qi "$needle"; then
+  if [ "$status" -ne 0 ] && grep -qi "$needle" <<<"$out"; then
     pass "$(rel "$file") rejected through scan.sh $kind, naming $needle"
   else
     fail "expected $(rel "$file") to be rejected through scan.sh $kind naming $needle, exit $status"
@@ -79,8 +79,8 @@ expect_real_scan() {
   status=$?
   rm -rf "$PLANTED_DIR"
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF "checking ./.ci-realscan-planted/$name" \
-    && ! printf '%s' "$out" | grep -q 'ci-fixtures'; then
+    && grep -qF "checking ./.ci-realscan-planted/$name" <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
     pass "the real $kind invocation finds a planted file and excludes ci-fixtures"
   else
     fail "expected the real $kind invocation (no root, no prune argument) to find the planted file and exclude ci-fixtures, exit $status"
@@ -93,7 +93,7 @@ expect_real_scan() {
 expect_listed() {
   local out
   out="$(bash "$LIST" "$1")"
-  if printf '%s\n' "$out" | grep -q "/$2\$"; then
+  if grep -q "/$2\$" <<<"$out"; then
     pass "discovery lists $2"
   else
     fail "expected $2 in the compose list of $(rel "$1")"
@@ -104,7 +104,7 @@ expect_listed() {
 expect_not_listed() {
   local out
   out="$(bash "$LIST" "$1")"
-  if printf '%s\n' "$out" | grep -q "/$2\$"; then
+  if grep -q "/$2\$" <<<"$out"; then
     fail "$2 is not compose and must not be handed to docker compose"
     printf '%s\n' "$out"
   else
@@ -124,8 +124,8 @@ expect_dockerfile_skipped() {
   status=$?
   rm -rf "$dir"
   if [ "$status" -eq 0 ] \
-    && printf '%s' "$out" | grep -qF 'found 0 ' \
-    && ! printf '%s' "$out" | grep -qF "checking"; then
+    && grep -qF 'found 0 ' <<<"$out" \
+    && ! grep -qF "checking" <<<"$out"; then
     pass "Dockerfile discovery skips $1"
   else
     fail "$1 is not a Dockerfile or Containerfile name and must not be handed to hadolint, exit $status"
@@ -145,8 +145,8 @@ expect_dockerfile_found() {
   status=$?
   rm -rf "$dir"
   if [ "$status" -eq 0 ] \
-    && printf '%s' "$out" | grep -qF 'found 1 ' \
-    && printf '%s' "$out" | grep -qF "checking $dir/$1"; then
+    && grep -qF 'found 1 ' <<<"$out" \
+    && grep -qF "checking $dir/$1" <<<"$out"; then
     pass "Dockerfile discovery finds $1"
   else
     fail "$1 is a Dockerfile or Containerfile name and must be handed to hadolint, exit $status"
@@ -201,7 +201,7 @@ expect_dockerfiles_sorted() {
     pass "a bare sort with $(rel "$FAKE_SORT") under $COLLATING_LOCALE orders the fixture names differently from C"
   fi
   rm -f "$sort_err"
-  if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -qF 'found 9 ' && [ "$got" = "$want" ]; then
+  if [ "$status" -eq 0 ] && grep -qF 'found 9 ' <<<"$out" && [ "$got" = "$want" ]; then
     pass "Dockerfile discovery checks files in LC_ALL=C order"
   else
     fail "expected Dockerfile discovery to check its 9 files in LC_ALL=C order, exit $status"
@@ -248,8 +248,8 @@ expect_php_lint_rejected() {
   out="$(run_php_lint_batch "$dir" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -q "Errors parsing /plugins/$broken" \
-    && printf '%s' "$out" | grep -q "No syntax errors detected in /plugins/$survivor"; then
+    && grep -q "Errors parsing /plugins/$broken" <<<"$out" \
+    && grep -q "No syntax errors detected in /plugins/$survivor" <<<"$out"; then
     pass "$(rel "$dir") rejected at $broken, $survivor still checked"
   else
     fail "expected $(rel "$dir") to fail naming $broken with $survivor still checked, exit $status"
@@ -281,7 +281,7 @@ expect_cleanup() {
   status=$?
   if [ -z "$needle" ] && [ "$status" -eq 0 ]; then
     pass "$(rel "$file") passes container-cleanup.sh"
-  elif [ -n "$needle" ] && [ "$status" -ne 0 ] && printf '%s' "$out" | grep -qF "$file:$needle"; then
+  elif [ -n "$needle" ] && [ "$status" -ne 0 ] && grep -qF "$file:$needle" <<<"$out"; then
     pass "$(rel "$file") rejected by container-cleanup.sh at $needle"
   else
     fail "expected container-cleanup.sh on $(rel "$file") to give '${needle:-a pass}', exit $status"
@@ -297,10 +297,10 @@ expect_cleanup_carry() {
   out="$(bash "$CLEANUP" "$dir" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF "$dir/a.sh:1: a container started without --rm" \
-    && printf '%s' "$out" | grep -qF "$dir/b.sh:1: a container started without --rm" \
-    && printf '%s' "$out" | grep -qF "$dir/a.sh:2: a container-cleanup opt-out with no container" \
-    && printf '%s' "$out" | grep -qF "$dir/b.sh:2: a container-cleanup opt-out with no container"; then
+    && grep -qF "$dir/a.sh:1: a container started without --rm" <<<"$out" \
+    && grep -qF "$dir/b.sh:1: a container started without --rm" <<<"$out" \
+    && grep -qF "$dir/a.sh:2: a container-cleanup opt-out with no container" <<<"$out" \
+    && grep -qF "$dir/b.sh:2: a container-cleanup opt-out with no container" <<<"$out"; then
     pass "$(rel "$dir") keeps no opt-out across a file boundary"
   else
     fail "expected container-cleanup.sh on $(rel "$dir") to name both files' run and opt-out, exit $status"
@@ -315,8 +315,8 @@ expect_cleanup_eof_continued() {
   out="$(bash "$CLEANUP" "$dir" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF "$dir/a.sh:4: a container started without --rm" \
-    && printf '%s' "$out" | grep -qF "$dir/b.sh:4: a container started without --rm"; then
+    && grep -qF "$dir/a.sh:4: a container started without --rm" <<<"$out" \
+    && grep -qF "$dir/b.sh:4: a container started without --rm" <<<"$out"; then
     pass "$(rel "$dir") checks a run still continued when its file ends"
   else
     fail "expected container-cleanup.sh on $(rel "$dir") to name the continued run in both files, exit $status"
@@ -332,8 +332,8 @@ expect_real_cleanup() {
   status=$?
   rm -rf "$PLANTED_DIR"
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF './.ci-realscan-planted/cleanup-rm.sh:5:' \
-    && ! printf '%s' "$out" | grep -q 'ci-fixtures'; then
+    && grep -qF './.ci-realscan-planted/cleanup-rm.sh:5:' <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
     pass "the real container-cleanup.sh invocation finds a planted file and excludes ci-fixtures"
   else
     fail "expected the real container-cleanup.sh invocation to flag the planted file and skip ci-fixtures, exit $status"
@@ -367,7 +367,7 @@ expect_install_hadolint() {
       HADOLINT_URL="file://$stub" HADOLINT_SHA256="$1" \
       bash "$INSTALL_HADOLINT" 2>&1
   }
-  checked_dir() { printf '%s\n' "$1" | sed -n 's#^\(.*\)/hadolint: \(OK\|FAILED\)$#\1#p' | head -n 1; }
+  checked_dir() { sed -n 's#^\(.*\)/hadolint: \(OK\|FAILED\)$#\1#;T;p;q' <<<"$1"; }
 
   out_a="$(run_install "$good_sha" ab)"
   out_b="$(run_install "$good_sha" ab)"
@@ -427,13 +427,13 @@ expect_install_hadolint() {
     fail "expected no hadolint download directory left behind: $(find "$scratch/ab" "$scratch/c" -maxdepth 1 -name 'hadolint.*')"
   fi
 
-  if [ "$status_d" -ne 0 ] && printf '%s' "$out_d" | grep -qF RUNNER_TEMP && [ ! -e "$scratch/d.env" ]; then
+  if [ "$status_d" -ne 0 ] && grep -qF RUNNER_TEMP <<<"$out_d" && [ ! -e "$scratch/d.env" ]; then
     pass "with no RUNNER_TEMP, the install refuses instead of picking a shared path"
   else
     fail "expected the install to refuse with no RUNNER_TEMP, exit $status_d"
     printf '%s\n' "$out_d"
   fi
-  if [ "$status_e" -ne 0 ] && printf '%s' "$out_e" | grep -qF GITHUB_ENV && [ ! -e "$scratch/d/bin" ]; then
+  if [ "$status_e" -ne 0 ] && grep -qF GITHUB_ENV <<<"$out_e" && [ ! -e "$scratch/d/bin" ]; then
     pass "with no GITHUB_ENV, the install refuses before installing a binary no scan would find"
   else
     fail "expected the install to refuse with no GITHUB_ENV before installing, exit $status_e"
@@ -453,8 +453,8 @@ expect_scan_needs_hadolint() {
   out="$(env -u HADOLINT PATH="$shim:$PATH" bash "$SCAN" dockerfiles "$FIXTURES/bad/Dockerfile" 2>&1)"
   status=$?
   rm -rf "$shim"
-  if [ "$status" -ne 0 ] && printf '%s' "$out" | grep -qF HADOLINT \
-    && ! printf '%s' "$out" | grep -qF 'PATH hadolint ran'; then
+  if [ "$status" -ne 0 ] && grep -qF HADOLINT <<<"$out" \
+    && ! grep -qF 'PATH hadolint ran' <<<"$out"; then
     pass "scan.sh dockerfiles with no HADOLINT refuses rather than run hadolint from PATH"
   else
     fail "expected scan.sh dockerfiles with no HADOLINT to refuse without a PATH lookup, exit $status"
@@ -476,8 +476,8 @@ expect_scan_runs_hadolint() {
     bash "$SCAN" dockerfiles "$FIXTURES/good/Dockerfile" 2>&1)"
   status=$?
   rm -rf "$scratch"
-  if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -qF 'HADOLINT binary ran' \
-    && ! printf '%s' "$out" | grep -qF 'PATH hadolint ran'; then
+  if [ "$status" -eq 0 ] && grep -qF 'HADOLINT binary ran' <<<"$out" \
+    && ! grep -qF 'PATH hadolint ran' <<<"$out"; then
     pass "scan.sh dockerfiles lints with the HADOLINT binary, not a hadolint on PATH"
   else
     fail "expected scan.sh dockerfiles to run HADOLINT and never the hadolint on PATH, exit $status"
@@ -630,7 +630,7 @@ expect_ports_bad() {
   status=$?
   if [ "$status" -ne 0 ] \
     && [ "$(printf '%s\n' "$out" | grep -c ": $code: ")" = "$count" ] \
-    && printf '%s\n' "$out" | grep -qxF "$count finding(s) in $file"; then
+    && grep -qxF "$count finding(s) in $file" <<<"$out"; then
     pass "$(rel "$file") rejected through scan.sh ports with $count $code and nothing else"
   else
     fail "expected scan.sh ports to reject $(rel "$file") with exactly $count $code, exit $status"
@@ -649,8 +649,8 @@ expect_real_ports_clean() {
   status=$?
   rm -rf "$PLANTED_DIR"
   if [ "$status" -eq 0 ] \
-    && printf '%s' "$out" | grep -qF 'checking ./.ci-realscan-planted/ports.compose.yaml' \
-    && ! printf '%s' "$out" | grep -q 'ci-fixtures'; then
+    && grep -qF 'checking ./.ci-realscan-planted/ports.compose.yaml' <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
     pass "the real ports invocation finds a planted file, excludes ci-fixtures and passes the real tree"
   else
     fail "expected the real ports invocation to pass, find the planted file and exclude ci-fixtures, exit $status"
@@ -664,6 +664,46 @@ expect_ports_bad "$FIXTURES/bad/ports-tcp.compose.yaml" BEDROCK_TCP_PUBLISH 1
 expect_ports_bad "$FIXTURES/bad/ports-wide-bind.compose.yaml" LOOPBACK_BIND_REQUIRED 2
 expect_ports_bad "$FIXTURES/bad/ports-network-mode.compose.yaml" HOST_NETWORK_MODE 1
 expect_real_ports_clean
+
+# Exactly count findings per code, and exactly total in all. A fixture that
+# also trips a second rule stays red with its own rule deleted.
+expect_limits_bad() {
+  local file="$1" code="$2" count="$3" total="$4" out status
+  out="$(bash "$SCAN" limits "$file" 2>&1)"
+  status=$?
+  if [ "$status" -ne 0 ]     && [ "$(printf '%s
+' "$out" | grep -c ": $code: ")" = "$count" ]     && printf '%s
+' "$out" | grep -qxF "$total finding(s) in $file"; then
+    pass "$(rel "$file") rejected through scan.sh limits with $count $code, $total finding(s) in all"
+  else
+    fail "expected scan.sh limits to reject $(rel "$file") with $count $code and $total finding(s), exit $status"
+    printf '%s
+' "$out"
+  fi
+}
+
+# The invocation ci.yml uses, root and all. images/compose.yaml is the file the
+# check exists for, so the scan must reach it and find it clean.
+expect_real_limits_clean() {
+  local out status
+  out="$(cd "$REPO_ROOT" && bash "$SCAN" limits images 2>&1)"
+  status=$?
+  if [ "$status" -eq 0 ]     && printf '%s' "$out" | grep -qxF 'checking images/compose.yaml'     && printf '%s' "$out" | grep -qxF '0 finding(s) in images/compose.yaml'; then
+    pass "the real limits invocation reaches images/compose.yaml and finds every long-running service bounded"
+  else
+    fail "expected the real limits invocation to check images/compose.yaml clean, exit $status"
+    printf '%s
+' "$out"
+  fi
+}
+
+section "resource limits, through scan.sh's own check_limits"
+expect_scan_ok limits "$FIXTURES/good/limits.compose.yaml"
+expect_limits_bad "$FIXTURES/bad/limits-no-memory.compose.yaml" MEMORY_LIMIT_MISSING 1 1
+expect_limits_bad "$FIXTURES/bad/limits-no-cpus.compose.yaml" CPU_LIMIT_MISSING 1 1
+expect_limits_bad "$FIXTURES/bad/limits-profile.compose.yaml" MEMORY_LIMIT_MISSING 1 2
+expect_limits_bad "$FIXTURES/bad/limits-zero.compose.yaml" CPU_LIMIT_MISSING 1 2
+expect_real_limits_clean
 
 # One alpha tree, good/alpha, is the whole fixture set for the alpha rules. A
 # case copies it, runs one mutation inside the copy and expects exactly the
@@ -751,7 +791,7 @@ spell_release_image_with_registry() {
 add_second_publisher() {
   add_second_instance
   add_after "$ALPHA_COMPOSE" instance-b '^    image:' \
-    '    ports:\n      - "127.0.0.1:19132:19132/udp"'
+    '    ports:\n      - "127.0.0.1:19132:19132/udp"\n      - "127.0.0.1:19132:19132/tcp"\n      - "127.0.0.1:19140-19160:19140-19160/udp"'
 }
 
 # An env_file that is no instances/<id>/instance.env.
@@ -797,16 +837,24 @@ add_secret_target() {
 }
 
 alpha_case() {
-  local codes="$1" tree out status got want expected_status
+  local codes="$1"
   shift
+  tree_case alpha "$ALPHA_GOOD" "$ALPHA_COMPOSE" "$codes" "$@"
+}
+
+# tree_case <label> <good tree> <compose path> <codes> <mutation...> is the case
+# every tree of fixtures runs: copy the tree, mutate the copy, scan its compose.
+tree_case() {
+  local label="$1" good="$2" compose="$3" codes="$4" tree out status got want expected_status
+  shift 4
   tree="$(mktemp -d)"
-  cp -R "$ALPHA_GOOD/." "$tree/"
-  if ! (cd "$tree" && "$@") || diff -rq "$ALPHA_GOOD" "$tree" > /dev/null; then
-    fail "the mutation '$*' did not change the alpha tree"
+  cp -R "$good/." "$tree/"
+  if ! (cd "$tree" && "$@") || diff -rq "$good" "$tree" > /dev/null; then
+    fail "the mutation '$*' did not change the $label tree"
     rm -rf "$tree"
     return
   fi
-  out="$(bash "$SCAN" ports "$tree/$ALPHA_COMPOSE" 2>&1)"
+  out="$(bash "$SCAN" ports "$tree/$compose" 2>&1)"
   status=$?
   got="$(printf '%s\n' "$out" \
     | sed -nE 's/^::error file=[^:]*::[^:]*: ([A-Z][A-Z0-9_]+): .*/\1/p' | sort | tr '\n' ' ')"
@@ -819,15 +867,15 @@ alpha_case() {
   fi
   expected_status=$?
   if [ "$got" = "$want" ] && [ "$expected_status" -eq 0 ]; then
-    pass "alpha tree changed by '$*' gives ${want:-no finding}"
+    pass "$label tree changed by '$*' gives ${want:-no finding}"
   else
-    fail "expected alpha tree changed by '$*' to give '${want:-no finding}', got '${got:-no finding}', exit $status"
+    fail "expected $label tree changed by '$*' to give '${want:-no finding}', got '${got:-no finding}', exit $status"
     printf '%s\n' "$out"
   fi
 }
 
 # Outside deploy/alpha/ the alpha rules do not apply, and neither do the
-# placeholders: spec 016's production compose, where only the proxy publishes, is
+# placeholders: spec 016's production compose, where only the instance publishes, is
 # not judged by them, and a file that reads a secret it does not get fails
 # `docker compose config`, on its missing secret.
 expect_alpha_scope() {
@@ -837,9 +885,12 @@ expect_alpha_scope() {
   mkdir -p "$tree/deploy/other"
   mv "$tree/$ALPHA_COMPOSE" "$tree/deploy/other/compose.yaml"
   sed -i 's/--xbox-auth=true/--xbox-auth=false/' "$tree/instances/mines/instance.env"
+  # 19132/tcp is the NetherNet signaling publish, which only the alpha and
+  # production publishers may declare. Anywhere else it is BEDROCK_TCP_PUBLISH.
+  sed -i '/:19132\/tcp"/d' "$tree/deploy/other/compose.yaml"
   out="$(bash "$SCAN" ports "$tree/deploy/other/compose.yaml" 2>&1)"
   status=$?
-  if [ "$status" -ne 0 ] && printf '%s' "$out" | grep -qF 'required variable'; then
+  if [ "$status" -ne 0 ] && grep -qF 'required variable' <<<"$out"; then
     pass "a compose outside deploy/alpha/ gets no secret placeholder"
   else
     fail "expected a compose outside deploy/alpha/ to fail on its missing secret, exit $status"
@@ -849,8 +900,8 @@ expect_alpha_scope() {
     bash "$SCAN" ports "$tree/deploy/other/compose.yaml" 2>&1)"
   status=$?
   rm -rf "$tree"
-  if [ "$status" -eq 0 ] && ! printf '%s' "$out" | grep -qF ALPHA_ \
-    && printf '%s' "$out" | grep -qxF "0 finding(s) in $tree/deploy/other/compose.yaml"; then
+  if [ "$status" -eq 0 ] && ! grep -qF ALPHA_ <<<"$out" \
+    && grep -qxF "0 finding(s) in $tree/deploy/other/compose.yaml" <<<"$out"; then
     pass "a compose outside deploy/alpha/ is not judged by the alpha rules"
   else
     fail "expected a compose outside deploy/alpha/ to pass the port policy unjudged, exit $status"
@@ -870,9 +921,9 @@ expect_real_alpha() {
   status=$?
   rm -rf "$PLANTED_DIR"
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF 'checking ./.ci-realscan-planted/deploy/alpha/compose.yaml' \
-    && printf '%s' "$out" | grep -qF ': ALPHA_PUBLISH_XBOX_AUTH: ' \
-    && ! printf '%s' "$out" | grep -q 'ci-fixtures'; then
+    && grep -qF 'checking ./.ci-realscan-planted/deploy/alpha/compose.yaml' <<<"$out" \
+    && grep -qF ': ALPHA_PUBLISH_XBOX_AUTH: ' <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
     pass "the real ports invocation judges a planted deploy/alpha/ compose"
   else
     fail "expected the real ports invocation to reject a planted deploy/alpha/ compose, exit $status"
@@ -900,8 +951,8 @@ expect_real_alpha_file() {
   status=$?
   rm -rf "$PLANTED_DIR"
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF "checking ./.ci-realscan-planted/deploy/alpha/$name" \
-    && printf '%s' "$out" | grep -qF "$needle"; then
+    && grep -qF "checking ./.ci-realscan-planted/deploy/alpha/$name" <<<"$out" \
+    && grep -qF "$needle" <<<"$out"; then
     pass "the real ports invocation checks a planted deploy/alpha/$name and fails with '$needle'"
   else
     fail "expected the real ports invocation to check a planted deploy/alpha/$name and fail with '$needle', exit $status"
@@ -918,24 +969,38 @@ alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/ --auto-report.enabled=0//' inst
 alpha_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=true --xbox-auth=true/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=0 --auto-report.enabled=0/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=0 --enable-ipv6=0/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=raknet --transport.name=raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet --transport.name=nethernet,raknet/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/ --enable-ipv6=0//' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=1/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/ --transport.name=raknet//' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet/' instances/mines/instance.env
-alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=raknet/--transport.name=nethernet,raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/ --transport.name=nethernet,raknet//' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet,nethernet/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet,webrtc/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_DEV_BOTS sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/mines/instance.env
 alpha_case "ALPHA_PUBLISH_DEV_BOTS ALPHA_RELEASE_COMMAND" add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["--riftal-dev-bots=on"]'
 alpha_case ALPHA_PUBLISH_DEV_ENV add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
 alpha_case ALPHA_MULTIPLE_PUBLISHERS add_second_publisher
-alpha_case LOOPBACK_BIND_REQUIRED sed -i 's/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
-alpha_case BEDROCK_TCP_PUBLISH sed -i 's#19132/udp#19132#' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/udp/s/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/ALPHA_BIND:-127.0.0.1/ALPHA_BIND:-0.0.0.0/' "$ALPHA_COMPOSE"
+alpha_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/\${ALPHA_BIND:-127.0.0.1}://' "$ALPHA_COMPOSE"
+alpha_case "ALPHA_PUBLISH_PORT BEDROCK_TCP_PUBLISH" add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:19133:19132"'
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:7551:7551/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19132/udp#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:7551:7551#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19132-19133:19132-19133/udp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19132\/udp/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19132\/tcp/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i '/:19140-19160/d' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160#19140-19159#g' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160#19140-19161#g' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160:19140-19160/udp#19140-19160:19140-19160/tcp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#19140-19160:19140-19160#19150-19170:19140-19160#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/tcp#:7551:7551/tcp#' "$ALPHA_COMPOSE"
+alpha_case ALPHA_PUBLISH_PORT add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:7551:7551/udp"'
+alpha_case ALPHA_PUBLISH_PORT add_after "$ALPHA_COMPOSE" instance '19132:19132/tcp"' '      - "${ALPHA_BIND:-127.0.0.1}:19134:19134/udp"'
 
 section "alpha lint, ADR 043 items 3 and 4 on the release-image service"
 alpha_case ALPHA_RELEASE_COMMAND add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["start"]'
@@ -954,7 +1019,7 @@ alpha_case ALPHA_RELEASE_VOLUMES_FROM add_after "$ALPHA_COMPOSE" instance '^    
 alpha_case ALPHA_RELEASE_ENV_FILE_EXTRA add_second_env_file
 alpha_case ALPHA_RELEASE_ENV_ZONES add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: mine_a'
 alpha_case ALPHA_RELEASE_ENV_ZONES list_environment_with_zones
-alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=raknet'
+alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 alpha_case ALPHA_RELEASE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_RELEASE_NO_DEFINITION point_at_stray_env
 alpha_case ALPHA_OPS_ON_RELEASE_IMAGE put_backup_on_release_image
@@ -1010,6 +1075,118 @@ expect_real_alpha_file compose.override.yaml 'services:\n  instance:\n    restar
 expect_real_alpha_file notes.yaml '- not\n- a mapping\n' 'the compose file is not a mapping'
 expect_real_alpha_file quoted.yaml '"services":\n  mysql:\n    image: mysql\n' ': ALPHA_SERVICE_MISSING: '
 
+# good/production is the fixture tree for deploy/production/, which scan.sh ports
+# judges with check_port_policy.py --production and check_production_compose.py.
+PRODUCTION_GOOD="$FIXTURES/good/production"
+PRODUCTION_COMPOSE=deploy/production/compose.yaml
+
+production_case() {
+  local codes="$1"
+  shift
+  tree_case production "$PRODUCTION_GOOD" "$PRODUCTION_COMPOSE" "$codes" "$@"
+}
+
+# publish_on_mysql <ports entry> gives mysql a ports: list.
+publish_on_mysql() {
+  add_after "$PRODUCTION_COMPOSE" mysql '^    image:' "    ports:\n      - \"$1\""
+}
+
+add_extra_service() {
+  cat >> "$PRODUCTION_COMPOSE" <<'EXTRA'
+
+  extra:
+    image: riftal/pocketmine-mp:2026.11.12-a
+EXTRA
+}
+
+add_published_extra_service() {
+  add_extra_service
+  add_after "$PRODUCTION_COMPOSE" extra '^    image:' '    ports:\n      - "127.0.0.1:19133:19132/udp"'
+}
+
+add_second_production_env_file() {
+  printf 'EXTRA=1\n' > deploy/production/extra.env
+  add_after "$PRODUCTION_COMPOSE" instance '^      - ../../instances/pit/instance.env' '      - extra.env'
+}
+
+point_production_at_stray_env() {
+  cp instances/pit/instance.env deploy/production/stray.env
+  sed -i 's#../../instances/pit/instance.env#stray.env#' "$PRODUCTION_COMPOSE"
+}
+
+# The no-argument invocation ci.yml uses reaches deploy/production/ under the
+# root it scans, and judges what it finds there.
+expect_real_production() {
+  local out status
+  mkdir -p "$PLANTED_DIR"
+  cp -R "$PRODUCTION_GOOD/." "$PLANTED_DIR/"
+  sed -i 's/--xbox-auth=true/--xbox-auth=false/' "$PLANTED_DIR/instances/pit/instance.env"
+  out="$(cd "$REPO_ROOT" && bash "$SCAN" ports 2>&1)"
+  status=$?
+  rm -rf "$PLANTED_DIR"
+  if [ "$status" -ne 0 ] \
+    && grep -qF 'checking ./.ci-realscan-planted/deploy/production/compose.yaml' <<<"$out" \
+    && grep -qF ': ALPHA_PUBLISH_XBOX_AUTH: ' <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
+    pass "the real ports invocation judges a planted deploy/production/ compose"
+  else
+    fail "expected the real ports invocation to reject a planted deploy/production/ compose, exit $status"
+    printf '%s\n' "$out"
+  fi
+}
+
+section "production compose, the good tree and what only the instance may publish"
+expect_scan_ok compose "$PRODUCTION_GOOD/$PRODUCTION_COMPOSE"
+expect_scan_ok ports "$PRODUCTION_GOOD/$PRODUCTION_COMPOSE"
+expect_scan_ok limits "$PRODUCTION_GOOD/$PRODUCTION_COMPOSE"
+production_case PRODUCTION_PUBLISHER_NOT_INSTANCE publish_on_mysql '127.0.0.1:3306:3306'
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE LOOPBACK_BIND_REQUIRED" publish_on_mysql '3306:3306'
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE LOOPBACK_BIND_REQUIRED" publish_on_mysql '3306'
+production_case "PRODUCTION_SERVICE_UNEXPECTED PRODUCTION_PUBLISHER_NOT_INSTANCE" add_published_extra_service
+production_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/udp/s/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case LOOPBACK_BIND_REQUIRED sed -i '/:19132\/tcp/s/INSTANCE_BIND:-127.0.0.1/INSTANCE_BIND:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case "PRODUCTION_PUBLISHER_NOT_INSTANCE BEDROCK_TCP_PUBLISH" publish_on_mysql '127.0.0.1:19132:19132'
+production_case ALPHA_PUBLISH_PORT sed -i '/:19132\/tcp/d' "$PRODUCTION_COMPOSE"
+production_case ALPHA_PUBLISH_PORT add_after "$PRODUCTION_COMPOSE" instance '^    ports:' '      - "${INSTANCE_BIND:-127.0.0.1}:3306:3306"'
+production_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$PRODUCTION_COMPOSE"
+production_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=false/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=false/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/pit/instance.env
+production_case "ALPHA_PUBLISH_DEV_BOTS PRODUCTION_DEV_PATH" sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/pit/instance.env
+production_case "ALPHA_PUBLISH_DEV_ENV PRODUCTION_DEV_PATH" add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
+production_case PRODUCTION_DEV_PATH sed -i '1i # RIFTAL_DEV_ENV'  "$PRODUCTION_COMPOSE"
+expect_real_production
+
+section "production compose lint, images, volumes and what the release image owns"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql:latest#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql@sha256:0000#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: ${MYSQL_IMAGE:-mysql:latest}#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i '/--binlog-expire-logs-seconds=/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i 's/--binlog-expire-logs-seconds=2592000/--binlog-expire-logs-seconds=86400/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i '/--binlog-format=/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i 's/--binlog-row-image=FULL/--binlog-row-image=MINIMAL/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i 's/--binlog-expire-logs-auto-purge=ON/--binlog-expire-logs-auto-purge=OFF/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-format=ROW' '      - --skip-log-bin'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-expire-logs-seconds=' '      - --binlog_expire_logs_seconds=86400'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-format=ROW' '      - --skip_log_bin'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-expire-logs-auto-purge=' '      - --skip-binlog-expire-logs-auto-purge'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    entrypoint: ["mysqld", "--skip-log-bin"]'
+production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:latest#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_NO_DEFINITION point_production_at_stray_env
+production_case PRODUCTION_INSTANCE_ENV_FILE_EXTRA add_second_production_env_file
+production_case PRODUCTION_SERVICE_UNEXPECTED add_extra_service
+production_case PRODUCTION_SERVICE_MISSING sed -i '/^  instance:/,$d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    image:' '    command: ["start"]'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    restart:' '    healthcheck:\n      disable: true'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: pit'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
+production_case PRODUCTION_BUILD_KEY add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    build: ./mysql'
+production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-world:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"
+
 section "php lint, broken file at each position in a multi-file batch"
 expect_php_lint_clean "$FIXTURES/good/php-plugins"
 expect_php_lint_rejected "$FIXTURES/bad/php-plugins-first" a_broken.php z_valid.php
@@ -1033,8 +1210,8 @@ expect_pins_clean() {
   local file="$1" count="$2" out status
   out="$(bash "$PINS" "$file" 2>&1)"
   status=$?
-  if [ "$status" -eq 0 ] && printf '%s' "$out" | grep -qF 'found 1 ' \
-    && printf '%s' "$out" | grep -qxF "checked $count uses: line(s)"; then
+  if [ "$status" -eq 0 ] && grep -qF 'found 1 ' <<<"$out" \
+    && grep -qxF "checked $count uses: line(s)" <<<"$out"; then
     pass "$(rel "$file") passes action-pins.sh with $count uses: lines checked"
   else
     fail "expected $(rel "$file") to pass action-pins.sh with $count uses: lines checked, exit $status"
@@ -1047,7 +1224,7 @@ expect_pins_bad() {
   local file="$1" line="$2" out status
   out="$(bash "$PINS" "$file" 2>&1)"
   status=$?
-  if [ "$status" -ne 0 ] && printf '%s' "$out" | grep -qF "$file:$line: " \
+  if [ "$status" -ne 0 ] && grep -qF "$file:$line: " <<<"$out" \
     && [ "$(printf '%s\n' "$out" | grep -c ': an action not pinned')" = 1 ]; then
     pass "$(rel "$file") rejected by action-pins.sh at line $line only"
   else
@@ -1064,8 +1241,8 @@ expect_real_pins() {
   status=$?
   rm -rf "$PLANTED_DIR"
   if [ "$status" -ne 0 ] \
-    && printf '%s' "$out" | grep -qF './.ci-realscan-planted/.github/workflows/tag.yml:8: ' \
-    && ! printf '%s' "$out" | grep -q 'ci-fixtures'; then
+    && grep -qF './.ci-realscan-planted/.github/workflows/tag.yml:8: ' <<<"$out" \
+    && ! grep -q 'ci-fixtures' <<<"$out"; then
     pass "the real action-pins.sh invocation finds a planted workflow and excludes ci-fixtures"
   else
     fail "expected the real action-pins.sh invocation to flag the planted workflow and skip ci-fixtures, exit $status"
@@ -1150,5 +1327,5 @@ if [ "$FAILURES" -ne 0 ]; then
   printf '%s self-test assertion(s) failed. A check has stopped discriminating.\n' "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed, both sides for hadolint, discovery, compose, port policy, alpha compose lint, php lint, container cleanup and action pins.\n' "$PASSES"
+printf 'all %s assertions passed, both sides for hadolint, discovery, compose, port policy, resource limits, alpha and production compose lint, php lint, container cleanup and action pins.\n' "$PASSES"
 printf 'scan.sh itself is exercised end to end: discovery, every check function, the loop, and the exact no-argument invocation ci.yml uses.\n'

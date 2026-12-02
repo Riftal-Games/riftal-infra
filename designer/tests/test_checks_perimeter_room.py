@@ -2,7 +2,7 @@
 and ``build_room`` output.
 
 No builder emits a world's walkable footprint, so ``contested_walkable`` is authored into the
-index by hand here, the way ``lumber_safe_zone`` sits in ``world_index.json``. The perimeter and
+index by hand here, the way ``mine_a_safe_zone`` sits in ``world_index.json``. The perimeter and
 room specs, like ``test_checks_plot_signage.py``'s, are throwaway numbers sized only to give each
 check something to pass or fail, not a proposal for the contested world's layout.
 """

@@ -356,8 +356,19 @@ The shared database keeps its binary log for **30 days**
 The riftal-pm workspace's ADR 005 names the binlog as the only per-change
 history of a balance, and hands its retention to this repo (riftal-infra#268).
 
-These are `mysql:8`'s own defaults, and nothing in this repo sets them.
-Verified 2026-09-29 on `mysql:8` at repo digest
+The production compose, `production/compose.yaml`, sets the four that
+`mysql:8` would otherwise default, as `command:` flags on its `mysql` service:
+`--binlog-format=ROW`, `--binlog-row-image=FULL`,
+`--binlog-expire-logs-seconds=2592000` and `--binlog-expire-logs-auto-purge=ON`.
+They are flags only, so the image's entrypoint still starts `mysqld`. The log
+itself is on by default and the compose never turns it off.
+`.github/scripts/check_production_compose.py` refuses in CI a `mysql` service
+that lacks one of the four, sets one to another value or passes
+`--skip-log-bin`. The image is held by digest, so a pull moves nothing, and the
+flags keep a later digest bump from moving retention.
+
+The dev stack, `images/compose.yaml`, sets nothing and runs on `mysql:8`'s own
+defaults. Verified 2026-09-29 on `mysql:8` at repo digest
 `mysql@sha256:0744ee5ef89ce6ccfa13de3e579fe6b9e27f93dd70da9c06d2c908b1b193fb8d`,
 MySQL 8.4.11, a throwaway container started with no options:
 
@@ -366,13 +377,13 @@ log_bin=1 binlog_format=ROW binlog_row_image=FULL
 binlog_expire_logs_seconds=2592000 binlog_expire_logs_auto_purge=1
 ```
 
-`mysql:8` is a floating tag, so the default can move under us on a pull.
+`mysql:8` is a floating tag, so that default can move under us on a pull.
 `binlog-check.sh` reads those five values from a running server and fails,
 naming the setting, if any differs. Run it against a database before relying
-on its binlog as history, and against the production database definition
-when one exists, as part of bringing it up. `binlog-selftest.sh` runs it in CI
-against a default `mysql:8`, which must pass, and against one started with a
-one-day retention, which must fail.
+on its binlog as history. Against production it is step 4 of `GO-LIVE.md`,
+part of bringing it up. `binlog-selftest.sh` runs it in CI against a default
+`mysql:8`, which must pass, and against one started with a one-day retention,
+which must fail.
 
 What this means for backup and restore:
 
@@ -470,21 +481,22 @@ The check runs in `/deploy-release` stage 1, before the migrations run, and a
 refusal stops the migrations from starting.
 
 Each `<tag>=<file>` names the `grants.sql` that tag's plugins were built from.
-The operator supplies it from the riftal-game commit the tag was built at. A tag
-in use with no mapping is a refusal, never a pass.
+The operator supplies it out of that tag's ops image. A tag in use with no
+mapping is a refusal, never a pass.
 
-A release image (see Release image below) carries the sha256 of that file in the
-label `org.riftal.grants-sha256`, and the commit in `org.riftal.game-commit`. The
-check reads the sha256 with `<runtime> image inspect` for every tag in use other
-than `<release-tag>`. The label holds the hash and not the file, and the image
-holds no `grants.sql`, so a labelled tag still needs its `<tag>=<file>`: the
-check cannot derive the file locally, and fetching it from a network or a
-registry is out of scope. What the label adds is that a supplied file whose
-sha256 differs from it exits 2, so a file from another commit exits 2 even when
-it is valid. A tag whose image has no label, or cannot be inspected on the
-runtime, is checked against the supplied file alone. A label that is not 64
-lowercase hex digits exits 2. Baking `grants.sql` into the image is tracked in
-riftal-infra#1272.
+A release's two images (see Release image below) carry the sha256 of that file in
+the label `org.riftal.grants-sha256`, and the commit in `org.riftal.game-commit`.
+The check reads the sha256 with `<runtime> image inspect` of the release image
+for every tag in use other than `<release-tag>`. The file itself is in the ops
+image of that tag, `riftal/backup:<tag>`, at `/opt/riftal/sql/grants.sql`, and
+the operator takes each older tag's file out of that tag's ops image, not from a
+checkout, for the `<tag>=<file>` the check needs: it cannot derive the file
+itself, and fetching one from a network or a registry is out of scope. A
+supplied file whose sha256 differs from the label exits 2, so a file from
+another commit exits 2 even when it is valid, and a file taken from the wrong
+tag's ops image is refused the same way. A tag whose image has no label, or
+cannot be inspected on the runtime, is checked against the supplied file alone.
+A label that is not 64 lowercase hex digits exits 2.
 
 `instances/<id>/image` records the tag an instance runs: one line,
 `<INSTANCE_IMAGE>:<tag>`, with an optional final LF. The tag matches
@@ -565,15 +577,22 @@ container runtime that serves labels, and fixture files, and starts no container
 
 ## Release image
 
-`GAME_COMMIT=<sha> GRANTS_SQL=<grants.sql> release-image.sh <phars directory>`,
-run from a clean checkout of riftal-infra, builds an image on top of the pinned core
-image, `../images/core-image.sha`, which is `ubuntu:24.04` underneath and must
-already be on the daemon, since nothing here builds or pulls it. The image adds
-ten production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
-`RiftalAccounts.phar`, `contracts.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
-`RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`, `RiftalPlots.phar`
-and `RiftalAnvil.phar`, from `../images/release/Dockerfile`, and the script
-plugin `RiftalDownstreamLimit.php` from `../images/plugins`. They are
+`GAME_COMMIT=<sha> GRANTS_SQL=<grants.sql> MIGRATIONS_DIR=<migrations directory>
+release-image.sh <phars directory>`, run from a clean checkout of riftal-infra,
+builds two images under one tag (ADR 045): the ops image `riftal/backup:<tag>`
+first, described under Ops image below, then the release image
+`riftal/pocketmine-mp:<tag>`, which runs the instances. The release image is
+built on top of the pinned core image, `../images/core-image.sha`, which is
+`ubuntu:24.04` underneath and must already be on the daemon, since nothing here
+builds or pulls it. The ops image is built from `../images/backup/Dockerfile`,
+which pulls `ubuntu:24.04` and its MySQL client packages, so that build needs the
+network or a warm cache. The release image adds
+thirteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+`RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
+`RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
+`RiftalPlots.phar`, `RiftalAnvil.phar` and `RiftalLogo.phar`, from `../images/release/Dockerfile`, and the script
+plugins `RiftalDownstreamLimit.php` and `RiftalCapture.php` from `../images/plugins`. A
+build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
 the base's two VOLUMEs, so a mount or a reused volume cannot hide them there or
@@ -581,20 +600,100 @@ keep an older tag's copies. `/plugins` in the image holds no phar. The script
 uses only the local Docker daemon and pushes nowhere. A registry is a separate
 decision, because a paid one costs money.
 
+The image also carries what an instance needs to join a level (ADR 043):
+
+- `/etc/riftal/world_index.json`, byte for byte `../designer/world_index.json` at
+  the infra commit in the tag.
+- `/etc/riftal/levels/<zone>/` for every zone with a committed
+  `../designer/levels/<zone>.lock.json`, and no other. Each is copied out of the
+  daemon's `riftal_smoke_level_<zone>` build volume through the pinned core image.
+  The build is refused before `docker build`, naming the zone, when that volume is
+  missing, when its `level-manifest.json` `content_sha256` is not the lock's, when its
+  file tree does not hash to the manifest's `tree_sha256`, or when the lock's
+  `core_image` is not the pinned core image's config digest on this daemon, so every zone is built
+  and locked on the daemon that builds the release, against the pinned tag. A build
+  with no lock at all is refused too. `LEVEL_LOCKS_DIR` and `LEVEL_VOLUME_PREFIX`
+  override the locks directory and the volume prefix, which the self-tests use to
+  build from volumes of their own.
+- `/etc/riftal/pit/`: `pit_index.json`, the mine position sets and `pit.sha256`
+  from `../designer/pit` at the infra commit in the tag. The build is refused
+  before `docker build` when they differ from `pit.sha256`.
+- `/opt/riftal/boot/deliver-world-index.sh`, `deliver-pit-index.sh`,
+  `seed-levels.sh` and `level-args.sh`,
+  byte for byte the files in `../images/plugins`, so dev, CI and release run one copy,
+  and `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
+  zone's `level-manifest.json`, the record of what the tag delivers.
+- `/opt/riftal/boot/boot-gate.sh` and `raknet-ping.php`, byte for byte the files
+  in `../images/plugins/restart` (ADR 045 item 2).
+
+All of it is owned by root, files 0444, scripts 0555 and directories 0755, so
+`pocketmine` can replace none of it. Two of the labels below record them,
+`org.riftal.world-index-sha256` and `org.riftal.levels`, each zone as
+`<zone>=<content_sha256>:<tree_sha256>`, comma separated. One image carries every zone
+and `RIFTAL_LEVEL_ZONES` selects, so one tag serves every instance.
+
+On every boot `start-release.sh` runs `deliver-pit-index.sh`, after its other
+checks have passed. It checks `/etc/riftal/pit` against `pit.sha256` and copies
+the index and the sets into the data folders of RiftalMines, RiftalRanks,
+RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects, and a file that is
+missing or differs stops the boot.
+
 The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts and `RiftalDownstreamLimit.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
-`RiftalMines`, `RiftalRanks` and `RiftalEconomy`, space or comma separated, and
-a name outside those three stops the boot. The instance sets `RIFTAL_DB_HOST`
+RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php` and `RiftalCapture.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+`RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
+`RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
+separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
-dev stack uses. The password of Accounts and of each added plugin comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|MINES|RANKS|ECONOMY>`, and a missing one stops the
-boot before PocketMine starts. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
+dev stack uses, and from riftal-game's for Riots. The password of Accounts, Effects and each added plugin
+but Anvil and Logo comes from
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS>`, and a missing one stops the
+boot before PocketMine starts. Anvil and Logo have no login, so they get no
+variable, no config and no rendered file. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
-is what the label can be compared with.
+is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
+most 64 ASCII bytes: without it the plugins disable and the server stops.
+
+Before it writes anything to `/data`, the script also refuses a `/etc/riftal` that
+fails `sha256sum -c /opt/riftal/boot/etc-riftal.sha256`, so a file or volume mounted
+over the index or over a zone's `level-manifest.json` cannot change what the tag
+delivers; a `RIFTAL_LEVEL_ZONES` zone the list does not hold; and every finding of
+`../images/plugins/level-args.sh` on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`. That
+file holds the rule `instance-levels-check.sh` applies in CI to each instance
+definition, so CI and boot read one copy: each value set, non-empty and made of letters,
+digits, space and `_ . , : = / @ + -`; each zone matching `[a-z0-9_]+` and listed once;
+every `POCKETMINE_ARGS` token one long option, since core stops reading options at the
+first token that is not; no `--worlds` token; exactly one `--level-name=<zone>`, never
+a bare `--level-name`; and that zone in the list. `instance-levels-check.sh` keeps the
+checks that need every definition or the locks: a zone two definitions list and a
+zone with no lock. Then, for each listed zone already under `/data/worlds`, it logs
+`LEVEL DIFFERS <zone> seeded=<sha|none> tag=<sha>` when the folder's
+`level-manifest.json` `content_sha256` is not the tag's, and does not refuse, since a
+rollback or a relock leaves the seeded level in place until `LEVEL-REPLACE.md`
+runs. It then runs `deliver-world-index.sh` and `seed-levels.sh` from
+`/opt/riftal/boot` with no arguments, stopping if either fails, and starts
+PocketMine. No variable the script reads skips or weakens any of these steps, and
+`RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DIR` or `RIFTAL_SEED_CHOWN` set to any value
+stops the boot. An instance's `--level-name` comes from its `POCKETMINE_ARGS`. A
+release compose must set no `command:` or `entrypoint:` on a release-image service
+and mount nothing at or below `/etc/riftal` or `/opt/riftal`; a mount over
+`/opt/riftal/boot` replaces the digest list and the scripts it vouches for.
+
+Before all of that, the script runs `/opt/riftal/boot/boot-gate.sh`, the gate the
+dev stack runs (`../images/README.md`, Restarts), which counts every start, a
+refused one included, and writes only `/tmp`. Under `restart: on-failure`, three
+starts each under 120 s apart park the container Up with the gate's
+`RIFTAL BOOT LOOP:` line, so a refusal does not restart forever. The image's
+`HEALTHCHECK` runs `php /opt/riftal/boot/raknet-ping.php` every 30 s, with a
+10 s timeout, 3 retries and a 180 s start period, so a parked container reads
+`unhealthy`. `RIFTAL_BOOT_STARTS` is not passed to the gate.
+
+`RiftalCapture.php` holds one tick when a backup asks through `/capture/request`
+(ADR 015). Without a `/capture` mount it warns and the server runs on, and no
+backup of that instance succeeds.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
@@ -604,21 +703,34 @@ address. It acts only when the instance's service definition passes
 logs why. No instance sets the option today, and a downstream must publish no
 port (spec 016). `images/plugins/downstream-limit/selftest.sh` holds it.
 
+The same plugin lifts core's 5 s bad-packet block, which behind the proxy would
+silence every session on the downstream. Under the same opt-in it calls each
+RakLib interface's `unblockAddress()` every tick for each address in
+`--riftal-downstream-proxies=<ip>[,<ip>...]`, set by the instance's service
+definition and never learned from traffic. Unset or empty, it makes no call and
+logs why. RakLib logs each call at debug; core shows debug only above its
+default `debug.level: 1`, which the release image leaves alone.
+`images/plugins/proxy-unblock/selftest.sh` holds it.
+
 `GAME_COMMIT` is the full lowercase 40-character riftal-game sha the phars and
 `GRANTS_SQL` were built from, and `GRANTS_SQL` is that commit's `grants.sql`.
-The script refuses a `GAME_COMMIT` that is unset or malformed and a `GRANTS_SQL`
-that is unset, missing, a directory or empty, and records them in the labels
+`MIGRATIONS_DIR` is that commit's `lib/resources/sql/migrations/`.
+The script refuses a `GAME_COMMIT` that is unset or malformed, a `GRANTS_SQL`
+that is unset, missing, a directory or empty, and a `MIGRATIONS_DIR` that is not
+a directory holding a `.sql` file, and records them in the labels
 `org.riftal.game-commit` and `org.riftal.grants-sha256`. It is the operator's
 word that they match the phars, since nothing here builds
-riftal-game. The file itself is not put in the image.
+riftal-game. The file itself is not put in this image: the ops image holds it at
+`/opt/riftal/sql/grants.sql`, with the migrations, the host scripts and their
+`ops.sha256` (Ops image, below).
 
 The phars come from riftal-game's build. The recipes are in
 `../images/README.md` (Custody, Accounts, contracts) and in
-`../images/plugins/instance-only/README.md` (Mines, Ranks, Economy). The script
+`../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy, Effects). The script
 refuses a missing or empty one by name, and carries no dev-only plugin.
 
-Gangs, Riots, Plots and Anvil use the RiftalCustody recipe in
-`../images/README.md` with `gangs riots plots anvil contracts` added to its
+Gangs, Riots, Plots, Anvil and Logo use the RiftalCustody recipe in
+`../images/README.md` with `gangs riots plots anvil logo contracts` added to its
 `git archive` paths, so `lib` and `contracts` sit beside them for their path
 repositories. `packages.sh phar` then builds a phar named after each folder, and
 each is copied to the name the script requires:
@@ -628,11 +740,21 @@ cp "$OUT/gangs.phar" RiftalGangs.phar
 cp "$OUT/riots.phar" RiftalRiots.phar
 cp "$OUT/plots.phar" RiftalPlots.phar
 cp "$OUT/anvil.phar" RiftalAnvil.phar
+cp "$OUT/logo.phar" RiftalLogo.phar
 ```
 
-The image carries these four, but `start-release.sh` loads none of them: the
-dev stack's start scripts give them no roster entry, login or config, so
-`RIFTAL_PLUGINS` offers only Mines, Ranks and Economy.
+`RIFTAL_PLUGINS` offers all five beside Mines, Ranks, Cells and Economy.
+Gangs, Riots and Plots each have a login (ADR 008, `gangs`, `riots`, `plots`), a
+config baked into `/opt/riftal/plugin_data` and a password variable. Anvil and
+Logo have none of the three, so `start-release.sh` writes nothing into their data
+folders. The Gangs and Plots configs are the dev stack's, in
+`../images/plugins/instance-only/`, as for Mines, Ranks and Economy. The dev stack
+loads no Riots, so its config is `../images/release/config/RiftalRiots.config.yml`,
+a byte-for-byte copy of riftal-game's `riots/resources/config.yml`. A change to that
+file in riftal-game is not picked up here until the copy is replaced by hand, and
+nothing checks the two for drift. None of the five has any index handling of its
+own: the world index and the pit index reach the plugins that read them through the
+deliveries described under the world index above.
 
 The tag is
 `<UTC date>-core<7 of the pinned pmmp-core sha>-game<7 of GAME_COMMIT>-infra<7 of the riftal-infra commit>`,
@@ -652,9 +774,15 @@ commit), when git cannot report its status, or when a tracked file differs from
 not inputs and do not refuse it. Build from a committed, clean checkout of the
 commit being released.
 
-The image records what it holds in five labels: `org.riftal.core-image`,
-`org.riftal.phars` (each phar's sha256), `org.riftal.game-commit`,
-`org.riftal.infra-commit` and `org.riftal.grants-sha256`.
+The release image records what it holds in ten labels: `org.riftal.core-image`,
+`org.riftal.phars` (each phar's sha256, and that of `RiftalCapture.php`),
+`org.riftal.script-plugins` (each other script plugin's sha256), `org.riftal.game-commit`,
+`org.riftal.infra-commit`, `org.riftal.grants-sha256`,
+`org.riftal.resource-packs` (each resource pack's sha256),
+`org.riftal.world-index-sha256`, `org.riftal.levels` and
+`org.riftal.backup-image`, the id of the same tag's ops image. That id is what
+fixes the ops image's bytes, since its base is `ubuntu:24.04`, which floats, and
+the tag string alone does not.
 Recording the tag in `../instances/<id>/image` is a deploy, and an instance
 started from the image runs the image's own phars.
 
@@ -667,21 +795,233 @@ file, the absence of a `latest` tag and the refusal of an existing tag. It runs
 a committed copy of the release files in a temporary repository, from another
 repository's directory, so the commit it checks is the one read from beside the
 script. In the image it checks each phar byte for byte,
-that `/opt/riftal/plugins` holds exactly the ten, that they are owned by
+that `/opt/riftal/plugins` holds exactly those files, that they are owned by
 root and mode 444, that their directories are root-owned and mode 755, that
 `pocketmine` can write none of them, that `/plugins` holds no phar, the Ubuntu
 24.04 release file, the `pocketmine` user and the pinned core revision label. It
 refuses a malformed `GAME_COMMIT` and a `GRANTS_SQL` that is not a non-empty
 file, checks `org.riftal.game-commit`, `org.riftal.infra-commit` and
 `org.riftal.grants-sha256` against the inputs and that the image holds no
-`grants.sql`. It needs the pinned core image on the daemon.
+`grants.sql`. It checks that `RiftalCapture.php` is in the image and in
+`org.riftal.phars`, that a checkout where it is missing or empty is refused, and
+the healthcheck's command and timings. It bakes two fixture zones from volumes under its own
+`riftal_smoke_` prefix, locked against the pinned core image, never the dev
+stack's build volumes or the committed locks. In the ops image it checks that
+`ops.sha256` lists each source file byte for byte and covers every file under
+`/opt/riftal`, that it verifies, that ownership and modes are as above, that the
+three labels equal the release image's and the two others match their forms,
+that the release image's `org.riftal.backup-image` is the ops image's id, that
+its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
+`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13 and
+`wipe-lib.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
+`MIGRATIONS_DIR` without a `.sql` file or with one that cannot be copied, and an
+existing ops image tag. It refuses, naming the zone, a lock
+with no volume (and leaves none created), a manifest whose `content_sha256` is not
+the lock's, a tree that is not its manifest's and a lock built on another core
+image, and refuses a locks directory with no lock, each before a build. In the
+image it checks that the index, the pit files and the six boot files equal the
+checkout's files byte for byte, that `/etc/riftal/levels` holds exactly the locked zones and
+that each hashes to its manifest, that the two labels recording them match, that the digest
+list checks and lists the index and each manifest, that everything under
+`/etc/riftal` and `/opt/riftal/boot` is root-owned with the modes above, and that
+`pocketmine` can write none of it. A pit index that differs from `pit.sha256` is
+refused before a build. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, ten of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, thirteen of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
-own image's `org.riftal.phars` label names and enable exactly its roster at its
-tag's version. It also checks the refusals above, the rendered configs and that
-the server's user cannot add a file to `/opt/riftal/plugins`.
+own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
+tag's version. It also checks the refusals above, the rendered configs, the pit
+files delivered into the Mines, Ranks, Cells and Effects data folders, a boot without them
+refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
+zones copied from one level the core image generates into `riftal_smoke_`
+volumes of the self-test's own. The first boot, on an empty `/data`, must seed
+both with the tag's hashes and deliver the index to the six plugin folders, the
+second must seed nothing and log no `LEVEL DIFFERS`, and a third on a volume whose
+seeded zone has another `content_sha256` must boot and log it. Each boot
+refusal of the list above must stop the start command with its reason and leave
+the `/data` it was given empty: an index or a zone manifest mounted over the
+image's, a zone the image lacks, and every unset, empty or bad-character value of
+`RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`, a `--level-name` outside the list, two
+of them, none, a bare one, a `--worlds` token, a value token before it, a zone
+outside `[a-z0-9_]+` and a repeated zone. `RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DIR`
+and `RIFTAL_SEED_CHOWN` set to any value, empty included, are refused too, since
+`seed-levels.sh` reads them only for `wipe-volumes.sh`. A volume over a zone whose manifest is
+the tag's and whose tree is not is refused by `seed-levels.sh` with nothing under
+`/data/worlds`. A last boot naming Gangs, Riots, Plots, Anvil and Logo must enable
+all five, render the first three's configs with the given host and schema and no
+password, leave each of them holding the image's own `world_index.json`, with
+nothing mounted under `/etc/riftal`, and leave Anvil's and Logo's data folders
+without a file. It also checks that `RiftalCapture` is enabled on every boot and
+that a boot without it is refused, that a booted instance reads healthy, that a
+refused boot under `restart: on-failure` parks after its third start, reads
+`unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
+the gate's file there. `instance-levels-check-selftest.sh` runs unchanged against
+the shared `level-args.sh`.
+
+### Resource packs
+
+The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo (spec
+028) and `riftal_effects_RP.mcpack` holds the effects. The image carries both,
+a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
+whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
+to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every
+pack the stack names against its recorded sha256 and installs the packs and the
+yml into `/data/resource_packs`, where PocketMine reads them, so the image tag
+decides which packs a client is sent. A client that declines them is refused at
+login. The source is `images/plugins/resource_packs/`, and
+`images/resource-pack-selftest.sh` pins the list of packs, each header uuid,
+the yml and the staging, with no container engine. The dev stack's instance
+stages the same files when `RIFTAL_RESOURCE_PACK=on`. Otherwise it boots
+without them and removes any pack and `resource_packs.yml` an earlier boot with
+`on` left on the volume; `devtools/test-server/rebuild.sh` in riftal-pm sets it
+on `riftal-test-instance`. A new studio export of a listed pack replaces the
+file, copied byte for byte, and its `.sha256`.
+
+## Ops image
+
+`riftal/backup:<tag>` is built first in the same run, from the same clean
+checkout, by `build_ops_image` in `release-image.sh`: the image
+`../images/backup/Dockerfile` builds (`ubuntu:24.04` and its MySQL client) plus
+the layer `../images/release/Dockerfile.backup`. It runs as root, holds the
+client and the scripts, and its command is `backup-loop.sh`, so a one-off
+container on it never runs without an explicit command, which replaces that
+default. All of it is owned by root,
+scripts 0555, other files 0444, directories 0755.
+
+- `/opt/riftal/ops/`, which mirrors this repository's paths: the 14 scripts of
+  `HOST_SCRIPTS` (`deploy/backup.sh`, `backup-loop.sh`, `restore.sh`, `wipe.sh`,
+  `wipe-volumes.sh`, `wipe-check.sh`, `wipe-lib.sh`, `binlog-check.sh`,
+  `custody-alert-check.sh`, `grants-revoke-check.sh`, `write-latency-probe.sh`,
+  `write-latency-check.sh`, `migrations/run-migrations.sh` and
+  `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
+  `deploy/*.md` that git tracks at the commit (an untracked file is never
+  carried), `migrations/README.md`, `images/README.md` and
+  `designer/levels/<zone>.lock.json` for every lock.
+- `/opt/riftal/sql/migrations/*.sql` from `MIGRATIONS_DIR` and
+  `/opt/riftal/sql/grants.sql` from `GRANTS_SQL`.
+- `/opt/riftal/ops.sha256`, the `sha256sum` list of every file under
+  `/opt/riftal/ops` and `/opt/riftal/sql`, as `<hex>  ops/<path>` and
+  `<hex>  sql/<path>`, sorted by path in the C locale. It verifies with
+  `cd /opt/riftal && sha256sum -c ops.sha256`.
+
+The labels: `org.riftal.infra-commit`, `org.riftal.game-commit` and
+`org.riftal.grants-sha256`, each equal to the release image's, and two of its
+own.
+
+- `org.riftal.migrations-sha256` is the sha256 of the `sha256sum` list of the
+  files in `/opt/riftal/sql/migrations`, sorted by name in the C locale and named
+  without a directory. Recompute it with
+  `cd /opt/riftal/sql/migrations && find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1`.
+- `org.riftal.ops-sha256` is the sha256 of the bytes of `/opt/riftal/ops.sha256`:
+  `sha256sum /opt/riftal/ops.sha256`.
+
+Which scripts a host receives is not decided by what is in the checkout. Every
+top-level `deploy/*.sh`, `migrations/*.sh` and `images/*.sh` must be on exactly
+one of `HOST_SCRIPTS`, which the ops image carries, and `NOT_CARRIED_SCRIPTS`,
+which reaches no host: CI self-tests, the proofs, and what runs on the building
+daemon. The build fails, naming the script, on a new one that is on neither
+list, on one on both, and on a `HOST_SCRIPTS` entry the checkout lacks, so a
+script added to one of the three directories is classified in the same change.
+Scripts in deeper directories are not governed by the rule.
+
+The self-tests start no container from the ops image's own command, since it
+runs `backup.sh` at once. `release-image-selftest.sh` reads the image only
+through commands it names. `ops-image-selftest.sh` builds the ops image from
+the checkout with `build_ops_image`, the same function the release build calls,
+with a fixture migration and grants file and none of the core image or levels,
+then runs `selftest.sh`, `restore-selftest.sh` and `../migrations/selftest.sh`
+with `OPS_IMAGE` set to it. They then run `backup.sh`, `restore.sh` and
+`run-migrations.sh` from `/opt/riftal/ops` in the image, and bind-mount only the
+mutants they test over the same path. The migration runner meets the Ubuntu
+client in place of `mysql:8`'s. MySQL itself stays `mysql:8`. CI runs the three on the dev image too, so a
+script that passes in one and fails in the other shows which side differs.
+
+## Image transfer
+
+`transfer-images.sh` moves the release image (R) and the ops image (B) to a
+host with no registry. It is on the not-carried list, because it runs on the
+target before B is loaded there. MySQL is not in the archive: the compose runs
+it by digest from Docker Hub.
+
+```bash
+deploy/transfer-images.sh save <release dir> <R ref> <B ref>
+deploy/transfer-images.sh load <release dir>
+```
+
+`save` runs on the building daemon and refuses a ref that is untagged or
+`latest`, two refs with different tags, a release directory that is not empty,
+an image missing any `org.riftal.*` label its kind needs, and a pair that fails
+the pair check below. It writes three files to the directory: `images-<tag>.tar`
+holding R and B, `record`, and `meta`.
+
+`record` holds exactly three `KEY=VALUE` lines, `R_ID`, `B_ID` and
+`ARCHIVE_SHA256`, each 64 lowercase hex digits. `meta` holds `R_REF`, `B_REF`
+and `SAVE_STORE`, the building daemon's image store, which is `graphdriver-<driver>`
+or `containerd-<driver>`. The ids a daemon reports depend on its store, so the
+two daemons must run the same one. `record` is written last.
+
+`load` runs on the target from the copied directory, in this order, and stops at
+the first refusal:
+
+1. `record` and `meta` parse, and the directory holds one `.tar`;
+2. the archive's sha256 equals `ARCHIVE_SHA256`;
+3. the daemon's image store equals `SAVE_STORE`;
+4. `docker load`, then R and B each hold the recorded id;
+5. every `org.riftal.*` label is read back, and the pair check holds: R's
+   `org.riftal.backup-image` is B's id, and B's `infra-commit`, `game-commit`
+   and `grants-sha256` equal R's;
+6. with `MYSQL_IMAGE=mysql@sha256:<digest>` set to the compose's pin, the
+   daemon holds that image and its `RepoDigests` carry the digest.
+
+Steps 1 to 3 run before `docker load`, so a refused archive leaves the target
+untouched. A refusal after the load leaves the images loaded and unusable until
+the cause is found. `CONTAINER_RUNTIME` names another runtime, as for the checks
+above.
+
+`transfer-images-selftest.sh` runs both modes against a fake runtime that keeps
+each daemon as a directory, so it needs no daemon and runs before any container
+step in CI. It checks each refusal above, and that dropping a pair label from
+the script fails it.
+
+## Production compose
+
+`production/compose.yaml` is the launch topology: `mysql` and one release-image
+`instance`, no proxy. Only the instance publishes, `19132/udp` (RakNet),
+`19132/tcp` (NetherNet signaling) and `19140-19160/udp` (WebRTC media), each on
+`${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
+as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
+go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet`;
+the rest of the NetherNet policy, WebRTC media settings included, is
+riftal-infra#1364's.
+
+- `mysql` runs as `mysql@sha256:<digest>`, the same value `MYSQL_IMAGE` takes in
+  `transfer-images.sh load`, never a moving tag.
+- `instance` runs the tag recorded in `instances/alpha/image`, which the lint
+  compares with the compose, and takes its flags and zones only from
+  `instances/alpha/instance.env`, with `--xbox-auth=true`.
+- `riftal-mysql` and `riftal-world` are external: create each once with
+  `docker volume create`, and `docker compose down -v` cannot remove them.
+- Secrets come from an env file kept outside the repository and named with
+  `--env-file`: `MYSQL_ROOT_PASSWORD` and one `RIFTAL_DB_PASSWORD_<NAME>` for
+  each login the instance's roster names, plus `RIFTAL_DB_PASSWORD_ACCOUNTS` and
+  `RIFTAL_DB_PASSWORD_EFFECTS`. An unset one stops `docker compose` with its
+  name. The schema and the logins come from the migration runner, not from this
+  file.
+
+```bash
+docker compose --env-file <secrets file> -f deploy/production/compose.yaml up -d
+```
+
+CI scans the file with `scan.sh compose`, `ports` and `limits`. `ports` applies
+`check_port_policy.py --production`, which refuses a publish on any service but
+`instance` and holds the instance to the alpha publisher rules (xbox-auth on,
+crash upload off, no dev path, the three publishes on a loopback default), and
+`check_production_compose.py`, which refuses a service other than the two, a
+`mysql` image that is not a digest, an instance image that is `latest` or differs
+from its definition's, `command:` or flags set on the instance, a data volume
+that is not external, and any dev-only name. `selftest.sh` runs each rule against
+the fixture tree `.github/ci-fixtures/good/production/` with one mutation.
 
 ## Environment
 

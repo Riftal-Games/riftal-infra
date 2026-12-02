@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from designer import __version__
 from designer import checks as checks_mod
 from designer import config
 from designer import level_engine
+from designer import phar as phar_mod
 from designer import snapshot as snapshots
 from designer import stack as stack_mod
 from designer import terrain as terrain_mod
@@ -128,6 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     console_cmd.add_argument("line", help="The command to send, e.g. 'say hello'.")
     stacks.add_parser("build-image", help="Build the local-pocketmine-mp image from the pmmp-core sibling repo.")
     stacks.add_parser("build-devtools", help="Build DevTools.phar from pmmp-core's DevTools plugin.")
+    stacks.add_parser("build-designbridge", help="Build stack/plugins/DesignBridge.phar with pharynx from the riftal-game sibling's designbridge and lib folders. Restart the stack to load it.")
 
     level = commands.add_parser("level", help="Build zone levels from their committed recipes in levels/.")
     levels = level.add_subparsers(dest="level")
@@ -135,8 +138,9 @@ def build_parser() -> argparse.ArgumentParser:
     level_build = levels.add_parser("build", help="Build ZONE on a fresh riftal_smoke_levelbuild_<zone> volume, publish it to riftal_smoke_level_<zone> and write levels/<zone>.lock.json.")
     level_build.add_argument("zone")
     default_bridge = stack_mod.STACK_DIR.parent.parent.parent / "riftal-game" / "designbridge"
-    level_build.add_argument("--designbridge", type=Path, default=default_bridge, metavar="PATH", help="DesignBridge source folder.")
-    level_build.add_argument("--plugins", type=Path, default=stack_mod.STACK_DIR / "plugins", metavar="PATH", help="Folder holding DevTools.phar.")
+    level_build.add_argument("--designbridge", type=Path, default=default_bridge, metavar="PATH", help="DesignBridge source folder; its sibling lib and contracts folders are built into the phar with it.")
+    level_build.add_argument("--plugins", type=Path, default=None, metavar="PATH", help="Folder only this build mounts at /plugins, with no DesignBridge.phar in it; default a temporary folder. The build writes its own DesignBridge.phar there and removes it afterwards.")
+    level_build.add_argument("--structures", type=Path, default=None, metavar="PATH", help="Empty folder the structure step's cell files are written to and the build server mounts read-only; default a temporary folder.")
     level_build.add_argument("--bridge-port", type=int, default=level_engine.DEFAULT_BRIDGE_PORT, metavar="PORT", help="Loopback port the build's bridge publishes on.")
     limits = level_engine.Limits()
     level_build.add_argument("--memory", default=limits.memory, metavar="SIZE", help="Memory cap of the build server; 0 for none.")
@@ -170,8 +174,9 @@ def _render(bridge: Bridge, options: argparse.Namespace) -> str:
 def _fetch_slice(bridge: Bridge, world: str, bounds: Bounds) -> Region:
     """``bounds`` is the slice layer and the one beneath it; at the world's floor, only the slice layer.
 
-    The toolkit holds no world height range, so the bridge's ``OUT_OF_WORLD`` is what marks the
-    floor. A slice layer that is itself outside the world is refused by the second fetch.
+    The bridge's ``OUT_OF_WORLD`` marks the floor, so the layer beneath is requested without
+    clamping to ``WORLD_MIN_Y``. A slice layer that is itself outside the world is refused by the
+    second fetch.
     """
     try:
         return fetch_region(bridge, world, bounds)
@@ -339,6 +344,8 @@ def _stack(options: argparse.Namespace) -> str:
     if options.stack == "build-image":
         stack_mod.build_image(runtime)
         return f"built {stack_mod.IMAGE}"
+    if options.stack == "build-designbridge":
+        return f"built {stack_mod.build_designbridge(runtime)}"
     stack_mod.build_devtools(runtime)
     return "built DevTools.phar"
 
@@ -347,11 +354,21 @@ def _level(options: argparse.Namespace) -> str:
     refuse_name(options.zone)
     if not options.designbridge.is_dir():
         raise LevelError(f"no DesignBridge source at {options.designbridge}; pass --designbridge")
-    if not (options.plugins / "DevTools.phar").is_file():
-        raise LevelError(f"{options.plugins} holds no DevTools.phar, which loads DesignBridge from source; run 'designer stack build-devtools'")
-    sources = level_engine.Sources(options.designbridge.resolve(), options.plugins.resolve(), options.bridge_port)
+    if not (options.designbridge.parent / "lib").is_dir():
+        raise LevelError(f"no lib at {options.designbridge.parent / 'lib'}; the phar shades the sibling lib folder in")
+    if options.plugins is not None and options.plugins.resolve() == (stack_mod.STACK_DIR / "plugins").resolve():
+        raise LevelError("--plugins is the stack's own plugins folder; a build never replaces the phar the stack loads")
     limits = level_engine.Limits(options.memory, options.cpus, options.tool_memory, options.tool_cpus)
-    lock = level_engine.build(options.zone, stack_mod.runtime_name(), sources, limits=limits)
+    try:
+        tools = phar_mod.fetch_tools()
+    except (phar_mod.PharError, OSError) as exc:
+        raise LevelError(f"cannot fetch the phar build tools: {exc}") from exc
+    with tempfile.TemporaryDirectory(prefix="riftal-structures-", ignore_cleanup_errors=True) as scratch:
+        structures = options.structures if options.structures is not None else Path(scratch) / "cells"
+        plugins = options.plugins if options.plugins is not None else Path(scratch) / "plugins"
+        plugins.mkdir(parents=True, exist_ok=True)
+        sources = level_engine.Sources(options.designbridge.resolve(), plugins.resolve(), tools.resolve(), options.bridge_port, structures.resolve())
+        lock = level_engine.build(options.zone, stack_mod.runtime_name(), sources, limits=limits)
     return f"{lock}\ncontent_sha256={json.loads(lock.read_text(encoding='utf-8'))['content_sha256']}"
 
 

@@ -18,15 +18,20 @@ from pathlib import Path
 
 import yaml
 
+from designer import phar
 from designer.config import ENV_FILE, PROJECT_ROOT, read_env_file
 
 STACK_DIR = PROJECT_ROOT / "stack"
 COMPOSE_FILE = STACK_DIR / "compose.yaml"
 SERVICE = "designer"
 CONTAINER_NAME = "designer"
-IMAGE = "local-pocketmine-mp"
+# DESIGNER_CORE_IMAGE names one exact tag where the bare tag, whatever was built last, is not wanted.
+IMAGE = os.environ.get("DESIGNER_CORE_IMAGE") or "local-pocketmine-mp"
 TOOL_MEMORY = "1G"
 TOOL_CPUS = "1"
+PHAR_MEMORY = "2G"
+PHAR_CPUS = "2"
+PHAR_BUILD_NAME = "riftal_smoke_designbridge_build"
 CHECKOUTS_DIR = STACK_DIR.parent.parent.parent
 CORE_DIR_NAMES = ("PocketMine-MP", "pmmp-core")
 
@@ -253,3 +258,24 @@ def build_devtools(runtime: str, core_dir: Path | None = None, plugins_dir: Path
         "--relative", "/src", "--stub", "stub.php", "--out", "/out/DevTools.phar",
     ]
     _exec(argv, timeout=DEVTOOLS_TIMEOUT)
+
+
+def build_designbridge(runtime: str, game_dir: Path | None = None, plugins_dir: Path | None = None, tools_dir: Path | None = None) -> Path:
+    """Build ``DesignBridge.phar`` from the riftal-game tree into the stack's ``plugins/`` and answer its path.
+
+    A change under ``designbridge/`` or ``lib/`` takes effect when the stack is restarted over a rebuilt phar.
+    """
+    game_dir = game_dir or (CHECKOUTS_DIR / "riftal-game")
+    plugins_dir = plugins_dir or (STACK_DIR / "plugins")
+    if not (game_dir / "designbridge").is_dir():
+        raise StackError(f"no DesignBridge source at {game_dir / 'designbridge'}; is riftal-game a sibling of riftal-infra?")
+    try:
+        tools = tools_dir or phar.fetch_tools()
+        args = phar.run_args(runtime, IMAGE, PHAR_BUILD_NAME, game_dir, tools, plugins_dir, ["--memory", PHAR_MEMORY, "--cpus", PHAR_CPUS])
+    except phar.PharError as exc:
+        raise StackError(str(exc)) from exc
+    _exec([_binary(runtime), *args], timeout=phar.TIMEOUT)
+    built = plugins_dir / phar.PHAR
+    if not built.is_file():
+        raise StackError(f"the build container exited cleanly but {built} does not exist")
+    return built

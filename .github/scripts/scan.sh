@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs one scan over the real tree: `dockerfiles`, `compose` or `ports`.
+# Runs one scan over the real tree: `dockerfiles`, `compose`, `ports` or `limits`.
 #
 # The self-test drives this exact script, with no root or prune argument, the
 # same way ci.yml calls it below, so discovery, dispatch, every check_
@@ -7,7 +7,7 @@
 # copy of them.
 set -euo pipefail
 
-kind="${1:?usage: scan.sh <dockerfiles|compose|ports> [root] [prune-path]}"
+kind="${1:?usage: scan.sh <dockerfiles|compose|ports|limits> [root] [prune-path]}"
 root="${2:-.}"
 prune="${3:-$root/.github/ci-fixtures}"
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,14 +25,24 @@ alpha_root() {
   esac
 }
 
-# The alpha compose refuses a secret that is missing or empty with ${NAME:?...},
-# so config needs a value for each one it names. A placeholder, never a real
-# value: nothing here reads a secret, and one in the environment is overridden.
-# Every other file gets the caller's environment, unchanged.
+# The same for deploy/production/.
+production_root() {
+  local file="$1"
+  case "$file" in /* | ./*) ;; *) file="./$file" ;; esac
+  case "$file" in
+    */deploy/production/*) printf '%s' "${file%%/deploy/production/*}" ;;
+  esac
+}
+
+# The alpha and production composes refuse a secret that is missing or empty
+# with ${NAME:?...}, so config needs a value for each one they name. A
+# placeholder, never a real value: nothing here reads a secret, and one in the
+# environment is overridden. Every other file gets the caller's environment,
+# unchanged.
 docker_compose() {
   local file="$1" placeholders=()
   shift
-  if [ -n "$(alpha_root "$file")" ]; then
+  if [ -n "$(alpha_root "$file")$(production_root "$file")" ]; then
     mapfile -t placeholders < <(
       grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*:?\?' "$file" |
         sed -E 's/^\$\{([A-Za-z0-9_]+).*/\1=placeholder-not-a-secret/' | sort -u
@@ -47,8 +57,17 @@ check_compose() { docker_compose "$1" -f "$1" config --quiet; }
 # asked for, and a publish nobody reads passes. A file under deploy/alpha/ also
 # gets the alpha port policy and the alpha compose lint, both from this one
 # step; the lint reads the file as written, so it runs even when config fails.
+# A file under deploy/production/ gets the port policy's production rules and the
+# production lint the same way.
 check_ports() {
   local root status=0
+  root="$(production_root "$1")"
+  if [ -n "$root" ]; then
+    docker_compose "$1" --profile '*' -f "$1" config --format json |
+      python3 "$scripts/check_port_policy.py" --production "$1" || status=1
+    python3 "$scripts/check_production_compose.py" --root "$root" "$1" || status=1
+    return "$status"
+  fi
   root="$(alpha_root "$1")"
   if [ -z "$root" ]; then
     docker_compose "$1" --profile '*' -f "$1" config --format json |
@@ -59,6 +78,13 @@ check_ports() {
     python3 "$scripts/check_port_policy.py" --alpha "$1" || status=1
   python3 "$scripts/check_alpha_compose.py" --alpha-root "$root" "$1" || status=1
   return "$status"
+}
+
+# Every profile for the same reason: a service behind one runs unbounded the day
+# someone enables it.
+check_limits() {
+  docker_compose "$1" --profile '*' -f "$1" config --format json |
+    python3 "$scripts/check_resource_limits.py" "$1"
 }
 
 # Command substitution puts discovery's exit status under `set -e`, so a
@@ -80,7 +106,7 @@ case "$kind" in
         -o -iname '*.Dockerfile' -o -iname Containerfile \
         -o -iname 'Containerfile.*' -o -iname '*.Containerfile' \) -print0 |
       LC_ALL=C sort -z | tr '\0' '\n')" ;;
-  compose|ports) label='compose file(s)'
+  compose|ports|limits) label='compose file(s)'
     found="$(bash "${LISTER:-$scripts/list_compose.sh}" "$root" "$prune")" ;;
   *) printf 'unknown scan: %s\n' "$kind" >&2; exit 2 ;;
 esac

@@ -1,0 +1,6 @@
+{
+  "world": "pit",
+  "bounds": {"min": [20, 68, 98], "max": [20, 69, 102]},
+  "replace": "minecraft:air",
+  "block": "minecraft:bookshelf"
+}
