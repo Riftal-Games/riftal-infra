@@ -2,6 +2,9 @@
 # access live in the deployment secret store, not in git.
 *.env
 .env
+# A copy, a backup or a renamed secrets file is not a template.
+*.env.*
+!*.env.example
 # A fixture definition carries flags and zone names, never a credential.
 !.github/ci-fixtures/good/alpha/instances/*/instance.env
 !.github/ci-fixtures/good/production/instances/*/instance.env
