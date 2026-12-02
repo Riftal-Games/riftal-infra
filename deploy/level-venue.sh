@@ -167,7 +167,7 @@ release() {
   name_phars
   GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$GAME_DIR/lib/resources/sql/grants.sql" \
     MIGRATIONS_DIR="$GAME_DIR/lib/resources/sql/migrations" \
-    "$RELEASE_SCRIPT" "$PHARS_DIR/named" | tee "$out"
+    bash "$RELEASE_SCRIPT" "$PHARS_DIR/named" | tee "$out"
   tag="$(sed -n 's/^release image \([^ ]*\) (\(sha256:[0-9a-f]*\)) built from .*$/\1/p' "$out")"
   id="$(sed -n 's/^release image \([^ ]*\) (\(sha256:[0-9a-f]*\)) built from .*$/\2/p' "$out")"
   bid="$(sed -n 's/^ops image \([^ ]*\) (\(sha256:[0-9a-f]*\))$/\2/p' "$out")"

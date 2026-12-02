@@ -56,7 +56,9 @@ printf 'release %s %s\n' "$GAME_COMMIT" "$(ls "$1")" >> "$STUB_LOG"
 printf 'ops image riftal/backup:t1 (sha256:%064d)\n' 2
 printf 'release image riftal/pocketmine-mp:t1 (sha256:%064d) built from local-pocketmine-mp:x\n' 1
 STUB
-chmod +x "$TMP/bin/docker" "$TMP/designer" "$TMP/release"
+chmod +x "$TMP/bin/docker" "$TMP/designer"
+# release-image.sh is committed without its exec bit, so the stub is too.
+chmod -x "$TMP/release"
 
 # $1 a case name, the rest the arguments of level-venue.sh. Fresh locks, an
 # empty log, and the output in $TMP/out. Sets STATUS.
@@ -103,6 +105,11 @@ BUILT="$OLD" run_venue x release "$PIN" "$ID"
 expect "release builds when every level matches its lock" 0 "tag riftal/pocketmine-mp:t1"
 grep -q "^R sha256:0*1$" "$TMP/out" && grep -q "^B sha256:0*2$" "$TMP/out" && grep -q "^runner runner-7$" "$TMP/out" && grep -q "org.riftal.game-commit=x" "$TMP/out" && pass "release prints R, B, labels and the runner" || fail "release output is incomplete"
 logged "^release $GAME RiftalCustody.phar" && pass "release gets the game commit and the phars named for their plugins" || fail "release script not called as expected"
+# A filesystem that ignores modes cannot prove the stub is non-executable, so
+# the call form is checked in the script as well.
+[ -x "$TMP/release" ] && printf 'NOTE this filesystem keeps the exec bit, so only the call form proves the bash call
+'
+grep -q '^    bash "\$RELEASE_SCRIPT" ' "$SCRIPT" && pass "the release script is run through bash, not by its exec bit" || fail "the release script is called directly"
 
 run_venue x release "$PIN" "$ID"
 expect "release refuses a zone whose level differs from its lock" 1 "zone lumber rebuilt"
