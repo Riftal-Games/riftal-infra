@@ -275,6 +275,17 @@ wslc run -d -i --name riftal-instance --network riftal-dev \
 wslc logs riftal-instance
 ```
 
+Compose's `restart: on-failure` has no `wslc run` flag. A crashed instance stays
+down until it is started again by hand with `wslc start riftal-instance`.
+`boot-gate.sh` sees that start, and three starts each under 120 s apart park the
+container, which never reaches PocketMine. Space hand starts out.
+`dev-stack.ps1 -Engine docker` passes `--restart on-failure` itself.
+
+The `--health-*` flags above match compose's `instance` healthcheck, but nothing
+shows wslc honouring them: `wslc inspect` carries a null `Healthcheck` (riftal-pm
+`devtools/instance-shape.js`). The healthcheck is unverified on wslc, so judge
+the boot by the log checks below.
+
 - [ ] The log reaches the line starting `Done (`. Its absence is the failure,
       because a boot that dies still exits 0.
 - [ ] No line matches `/(EMERGENCY|ALERT|CRITICAL|ERROR)]`. PocketMine's log

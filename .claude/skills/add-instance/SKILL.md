@@ -27,6 +27,7 @@ Instances are containers from one shared image. There is no host to build and no
   Leave the moving zone out of `RIFTAL_LEVEL_ZONES` until step 2 has put its level folder
   on the new volume.
 - [ ] Run the core image **at the same tag every other instance runs**. Mixed core versions behind one proxy is a protocol mismatch waiting to happen, and with containers there is no excuse for it, because the tag is right there.
+- [ ] Run it with `restart: on-failure` (`--restart on-failure` on docker), with no retry cap, because Docker counts `on-failure:<N>` over the container's whole life. That is the only policy the operator sets. The release image already runs the boot gate first, so a bad deploy cannot restart forever, and it carries the RakNet healthcheck itself (`images/release/Dockerfile`, `images/release/start-release.sh`, `deploy/README.md`). Set no `command:`, `entrypoint:` or healthcheck override on the instance.
 - [ ] Mount the plugin phars for this instance's worlds. An instance loads only the plugins it needs, but the shared library version must match everywhere, because they share a schema.
 - [ ] Mount the world directory on a volume. Never in the container layer. A world in a container layer is a world that a redeploy destroys.
 - [ ] Mount that volume read-only in `backup` too, as `/worlds/<volume>` beside the others in `images/compose.yaml`. `backup.sh` captures whatever it finds under `/worlds`, so a volume left off that list is never backed up (ADR 015).
@@ -81,6 +82,7 @@ Do not skip any of these. Each one catches a different failure.
 - [ ] An auction listing created on another instance is visible and purchasable from this one.
 - [ ] World state writes carry the right `instance_id` in the database.
 - [ ] Latency and tick rate on the new instance are healthy under a real join.
+- [ ] The container reports `healthy` once the start period is over, and its restart policy is `on-failure` (`docker inspect --format '{{.HostConfig.RestartPolicy.Name}} {{.State.Health.Status}}'`).
 
 ## 6. Cut over and clean up
 
