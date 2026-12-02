@@ -71,7 +71,13 @@ section() { printf '\n== %s\n' "$1"; }
 check() {
   local name="$1" out
   shift
-  if out="$("$@" 2>&1)"; then ok "$name"; else printf '%s\n' "$out"; die "$name"; fi
+  if out="$("$@" 2>&1)"; then
+    ok "$name"
+    [ -z "$out" ] || printf '        %s\n' "$out"
+  else
+    printf '%s\n' "$out"
+    die "$name"
+  fi
 }
 
 work="$(mktemp -d)"
@@ -296,6 +302,8 @@ await_healthy "$alpha" 240
 ok "the instance reads healthy by R's HEALTHCHECK"
 check "the instance image is R's recorded id" id_matches "the instance" "$(docker inspect --format '{{.Image}}' "$alpha")" "$R_ID"
 check "backup runs B's recorded id" id_matches "backup" "$(docker inspect --format '{{.Image}}' "$backup")" "$B_ID"
+printf '        recorded R %s, B %s; instance %s, backup %s\n' "$R_ID" "$B_ID" \
+  "$(docker inspect --format '{{.Image}}' "$alpha")" "$(docker inspect --format '{{.Image}}' "$backup")"
 check "the instance takes online mode and no dev path from its definition" \
   instance_env_check "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$alpha")"
 check "the publishes are the three of ADR 056, on 127.0.0.1" \
@@ -320,8 +328,9 @@ dc exec -T backup bash /opt/riftal/ops/deploy/backup.sh >"$work/backup-a.log" 2>
 set_dir="$(sed -n 's|.*complete at /backups/\([^ ]*\)$|\1|p' "$work/backup-a.log" | tail -n1)"
 [ -n "$set_dir" ] || die "backup.sh did not report a complete set: $(tail -10 "$work/backup-a.log")"
 grep -qF 'volume riftal-alpha-data is held for request' "$work/backup-a.log" || die "backup.sh did not hold the running instance: $(cat "$work/backup-a.log")"
-check "the set's manifest holds the volume and carries a capture_fence line" \
-  manifest_check "$(dc exec -T backup cat "/backups/$set_dir/manifest.txt")" riftal-alpha-data
+manifest="$(dc exec -T backup cat "/backups/$set_dir/manifest.txt")"
+check "the set's manifest holds the volume and carries a capture_fence line" manifest_check "$manifest" riftal-alpha-data
+printf '        %s\n' "$(grep -E '^capture_(mode|fence)' <<<"$manifest")"
 
 stop_instance "$alpha" "$work/stop-a.log"
 ok "the instance stopped on stop and exited 0"
@@ -347,6 +356,7 @@ fi
 grep -qF 'the manifest has no capture_fence line' "$work/restore-unfenced.log" \
   || die "restore.sh refused the unfenced set without naming its fence: $(tail -5 "$work/restore-unfenced.log")"
 ok "restore.sh refuses a copy of the set that has no capture_fence line, with no override set"
+printf '        %s\n' "$(grep -F 'no capture_fence line' "$work/restore-unfenced.log")"
 docker run --rm -m 1g --cpus 1 --network none -v "$ALPHA_SETS_VOLUME:/backups" --entrypoint rm "$B_COMMITTED" -rf "/backups/$set_dir-unfenced"
 
 restore_set "$set_dir" >"$work/restore.log" 2>&1 || die "restore.sh failed: $(tail -10 "$work/restore.log")"
