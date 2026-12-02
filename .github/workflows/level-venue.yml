@@ -77,15 +77,16 @@ jobs:
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
-      # DevTools, which loads DesignBridge from source, lives only in
-      # pmmp-core's tests/plugins. Pinned by commit like every action here.
-      - name: pmmp-core DevTools source
+      # DevTools loads DesignBridge from source. pmmp-core e83eb5d4 holds it
+      # at tests/plugins/DevTools as a submodule, and the ref below is the
+      # gitlink that commit pins, so a checkout of pmmp-core alone would leave
+      # the folder empty.
+      - name: DevTools source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: Riftal-Games/PocketMine-MP
-          ref: e83eb5d407782cd6bb6b279e3e5deaf9787ed33a
-          path: .pmmp-core
-          sparse-checkout: tests/plugins/DevTools
+          repository: pmmp/DevTools
+          ref: 37a4db84df23f26f26fa4d1431abc279e99c0540
+          path: .pmmp-core/tests/plugins/DevTools
           persist-credentials: false
 
       - name: Stage the trees
