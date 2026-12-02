@@ -125,6 +125,7 @@ NOT_CARRIED_SCRIPTS=(
   images/core-image.sh images/core-image-selftest.sh
   images/custody-selftest.sh images/devtools-image.sh images/dump-login-selftest.sh
   images/refresh-riftal-game-snapshot.sh images/resource-pack-selftest.sh
+  deploy/alpha-selftest.sh deploy/alpha-selftest-lib.sh deploy/alpha-selftest-lib-selftest.sh
 )
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game
