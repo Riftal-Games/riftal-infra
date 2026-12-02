@@ -13,8 +13,8 @@
   },
   "chunks": 328,
   "content_sha256": "ebdcc52ffe9ba97d7bc9169c3f11eb839dcd912fab7565292f30f31be90fbc0c",
-  "core_image": "sha256:1b7d1b309c3cdfaafb187397eeda2515c79ea51dd8ef1b791dc06f1383feea1b",
-  "designbridge_commit": "b054e528b99fd1df32100e46094ca70961080066",
+  "core_image": "sha256:8672c80a865d90a69e3a85df30b6dadaeec142dfd8cdb91390fd102e7fc10ae3",
+  "designbridge_commit": "3d6e5ac61fad4d87646c04566c4e52c178324fdc",
   "generator": "normal",
   "inputs": {
     "levels/quarry.json": "8363467eecc72b0c41dda755effeb24d2104e33f5a8741ffe200c20cbe15fdbb",
@@ -24,7 +24,7 @@
     "specs/quarry_access_south.json": "a45ce80171adfe58964838cd248adddbd5dab9fc13fd560f1e22855a1e9d3019"
   },
   "seed": 23,
-  "size_bytes": 488960,
-  "toolkit_commit": "8f2f93ca037c7ae77b94d4ab5da51ce13e085bf7",
+  "size_bytes": 484212,
+  "toolkit_commit": "01f884db6f06df589bd0d74f1db1fdfbadf1ddbe",
   "zone": "quarry"
 }
