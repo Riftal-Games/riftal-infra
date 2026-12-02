@@ -11,7 +11,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=92
+EXPECTED_ASSERTIONS=96
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -42,7 +42,7 @@ expect() {
 
 # A sidecar's kernel tables as ADR 052 item 2a reads them: eth0 on 172.18.0.2/16
 # behind 172.18.0.1, one daemon bridge, a down fallback tunnel, loopback
-# sockets only and the daemon API on 0.0.0.0:2376 as uid 0.
+# sockets only and the daemon API on 0.0.0.0:2376 and [::]:2376 as uid 0.
 PROC="$work/proc" SYS="$work/sys"
 UDP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops'
 TCP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
@@ -65,7 +65,7 @@ proc_fixture() {
   printf '%s\n  1: 0B00007F:A1B2 %s\n' "$UDP_HEAD" "$ROW" > "$PROC/net/udp"
   printf '%s\n' "$UDP_HEAD" > "$PROC/net/udp6"
   printf '%s\n   0: 00000000:0948 %s     0        0 11 1 0\n   1: 0100007F:1F90 %s  1001        0 12 1 0\n' "$TCP_HEAD" "$LISTEN" "$LISTEN" > "$PROC/net/tcp"
-  printf '%s\n' "$TCP_HEAD" > "$PROC/net/tcp6"
+  printf '%s\n   0: 00000000000000000000000000000000:0948 %s     0        0 14 1 0\n' "$TCP_HEAD" "$LISTEN" > "$PROC/net/tcp6"
   printf 'sk RefCnt Type Proto Iface R Rmem User Inode\n' > "$PROC/net/packet"
   printf '  sl  local_address rem_address\n' > "$PROC/net/raw"
   printf '  sl  local_address rem_address\n' > "$PROC/net/raw6"
@@ -185,10 +185,18 @@ proc_fixture; printf '  2: 0200000A:1234 %s\n' "$ROW" >> "$PROC/net/udp"
 expect "a UDP socket on a private address" refused "socket off loopback in /proc/net/udp" sidecar_baseline_listing
 proc_fixture; printf '   2: 00000000:4A7C %s     0        0 13 1 0\n' "$LISTEN" >> "$PROC/net/tcp"
 expect "a TCP listener on another port" refused "tcp LISTEN 00000000:4A7C" sidecar_baseline_listing
-broken net/tcp '/:0948 /d'
-expect "no daemon API listener" refused "0 TCP listeners on 0.0.0.0:2376" sidecar_baseline_listing
+broken net/tcp '/:0948 /d'; sed -i '/:0948 /d' "$PROC/net/tcp6"
+expect "no daemon API listener" refused "0 TCP listeners on the wildcard address" sidecar_baseline_listing
 broken net/tcp 's/\(00000000:0948 .*00000000     \)0 /\11001 /'
 expect "a daemon API listener owned by another uid" refused "tcp LISTEN 00000000:0948" sidecar_baseline_listing
+broken net/tcp '/:0948 /d'
+expect "the daemon API on the IPv6 wildcard alone" ok "no socket off loopback but the daemon API" sidecar_baseline_listing
+proc_fixture; printf '   2: 00000000000000000000000000000000:4A7C %s     0        0 15 1 0\n' "$LISTEN" >> "$PROC/net/tcp6"
+expect "a TCP listener on another port of the IPv6 wildcard" refused "tcp LISTEN 00000000000000000000000000000000:4A7C" sidecar_baseline_listing
+broken net/tcp6 's/\(00000000:0948 .*00000000     \)0 /\11001 /'
+expect "an IPv6 daemon API listener owned by another uid" refused "tcp LISTEN 00000000000000000000000000000000:0948" sidecar_baseline_listing
+proc_fixture; printf '   2: 00000000000000000000000000000000:0948 %s     0        0 15 1 0\n' "$LISTEN" >> "$PROC/net/tcp6"
+expect "two daemon API listeners on the IPv6 wildcard" refused "once per address family" sidecar_baseline_listing
 proc_fixture; printf '  1: 00000000:0001 00000000:0000 07\n' >> "$PROC/net/raw"
 expect "a raw socket" refused "a socket in /proc/net/raw" sidecar_baseline_listing
 proc_fixture; printf '1 2 3 4 5 6 7 8 9\n' >> "$PROC/net/packet"

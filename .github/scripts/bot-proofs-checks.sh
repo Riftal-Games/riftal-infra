@@ -272,9 +272,9 @@ sidecar_routes() {
 }
 
 # No UDP socket and no TCP listener off loopback, but the daemon's API: one
-# TCP LISTEN on 0.0.0.0:2376 owned by uid 0. No socket in raw, raw6 or packet.
+# TCP LISTEN on 0.0.0.0:2376 or [::]:2376 owned by uid 0. No socket in raw, raw6 or packet.
 sidecar_baseline_listing() {
-  local table text bad api=0 found
+  local table text bad api=0 over=0 n found
   for table in udp udp6 tcp tcp6; do
     proc_into text "net/$table" || return 1
     found="$(awk -v table="$table" -v api="$SIDECAR_API_PORT_HEX" '
@@ -283,13 +283,14 @@ sidecar_baseline_listing() {
         a = toupper(a)
         return a == "00000000000000000000000001000000" || (substr(a, 1, 24) == "0000000000000000FFFF0000" && substr(a, 31, 2) == "7F")
       }
+      BEGIN { wild["tcp"] = "00000000"; wild["tcp6"] = "00000000000000000000000000000000" }
       NR == 1 { next }
       {
         split($2, l, ":")
         if (loopback(l[1])) next
         if (table ~ /^udp/) print "udp " $2
         else if ($4 == "0A") {
-          if (table == "tcp" && $2 == "00000000:" api && $8 == 0) apis++
+          if (table ~ /^tcp6?$/ && $2 == wild[table] ":" api && $8 == 0) apis++
           else print "tcp LISTEN " $2
         }
       }
@@ -299,10 +300,12 @@ sidecar_baseline_listing() {
       printf '::error::a socket off loopback in /proc/net/%s:\n%s\n' "$table" "$bad"
       return 1
     fi
-    api=$((api + $(sed -n 's/^api //p' <<<"$found")))
+    n="$(sed -n 's/^api //p' <<<"$found")"
+    [ "$n" -le 1 ] || over=1
+    api=$((api + n))
   done
-  if [ "$api" -ne 1 ]; then
-    printf '::error::%s TCP listeners on 0.0.0.0:%d owned by uid 0, wanted exactly one, the sidecar daemon API\n' "$api" "$((16#$SIDECAR_API_PORT_HEX))"
+  if [ "$api" -lt 1 ] || [ "$over" -ne 0 ]; then
+    printf '::error::%s TCP listeners on the wildcard address, port %d, owned by uid 0, wanted the daemon API once per address family\n' "$api" "$((16#$SIDECAR_API_PORT_HEX))"
     return 1
   fi
   for table in raw raw6 packet; do
