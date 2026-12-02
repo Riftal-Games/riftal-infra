@@ -209,7 +209,8 @@ proc_fixture
 expect "every proof of item 2a in a sidecar" ok "sidecar daemon: empty" sidecar_proofs
 broken self/status 's/^Uid:.*/Uid:\t0\t0\t0\t0/'
 FAKE_CONTAINERS=abc123 expect "the first refusal ends the proofs" refused "runs as uid 0" sidecar_proofs
-if ! FAKE_CONTAINERS=abc123 sidecar_proofs 2>&1 | grep -qF "holds containers"; then
+out="$(FAKE_CONTAINERS=abc123 sidecar_proofs 2>&1)" || true
+if ! grep -qF "holds containers" <<<"$out"; then
   pass "the first refusal stops the proofs before the daemon is read"
 else
   fail "a later proof ran after the first refusal"
