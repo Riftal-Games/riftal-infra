@@ -47,7 +47,20 @@ jobs:
     steps:
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
       # what runs with this job's token.
+      # The history check reads every commit, so the clone is not shallow, and
+      # no step here pushes, so no token stays in .git/config.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Throwaway git repositories in a temporary directory, so no container
+      # is involved and no engine fault can mask it.
+      - name: Self-test, prove the history credential check can fail
+        run: bash deploy/history-credential-selftest.sh
+
+      - name: No credential was ever committed to this repository
+        run: bash deploy/history-credential-check.sh
 
       # Reads fixtures only, so it runs before any step that starts a
       # container and no engine fault can mask it.
@@ -85,6 +98,19 @@ jobs:
         run: |
           bash deploy/instance-levels-check-selftest.sh
           bash deploy/instance-levels-check.sh
+
+      # A fake docker and fixture files only, so it also runs before any
+      # container step.
+      - name: Self-test, prove the secrets example check can fail
+        run: bash deploy/secrets-selftest.sh
+
+      # docker compose config only, so no container starts. The alpha compose
+      # names its refusals; the production one does not, and docker names the
+      # variable in either.
+      - name: Secrets examples name every secret their composes read, and compose refuses each one missing
+        run: |
+          bash deploy/secrets-check.sh --named-message deploy/alpha/compose.yaml deploy/alpha/secrets.env.example
+          bash deploy/secrets-check.sh deploy/production/compose.yaml deploy/production/secrets.env.example
 
       # Synthetic timings and fixture configs only, so it also runs before any
       # container step.
