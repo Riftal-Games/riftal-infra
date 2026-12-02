@@ -37,6 +37,8 @@ SYS="${SYS:-/sys}"
 SIDECAR_API_PORT_HEX=0948
 SIDECAR_MIN_SERVER=29.1.3
 # The kernel creates these in every namespace. They are admitted only down.
+# This is the kernel's generic list, standing in until it is replaced by what a
+# real sidecar run of these reads prints.
 SIDECAR_FALLBACK_DEVICES=" tunl0 sit0 ip6tnl0 ip6_vti0 ip_vti0 ip6gre0 gre0 gretap0 erspan0 "
 
 # The kernel prints an IPv4 address in /proc/net as eight hex digits, its
@@ -89,27 +91,44 @@ eth0_subnet() {
 }
 
 # Prints the one IPv4 address on eth0, which every socket listing of the run
-# is judged against. It is the one local address inside eth0's connected
-# subnet, since fib_trie names no interface.
+# is judged against. fib_trie names no interface, so every LOCAL /32 is judged:
+# loopback, the one address in eth0's connected subnet, or a daemon bridge's
+# gateway inside that bridge's route. An address anywhere else belongs to
+# eth0 or to a fallback device, and refuses.
 eth0_address() {
-  local subnet trie addr
+  local subnet route trie bridges out stray
   subnet="$(eth0_subnet)" || { printf '%s\n' "$subnet"; return 1; }
+  proc_into route net/route || return 1
   proc_into trie net/fib_trie || return 1
-  addr="$(awk -v subnet="$subnet" '
-    BEGIN { split(subnet, s, " ") }
+  bridges="$(awk "$SIDECAR_AWK"'
+    NR > 1 && ($1 == "docker0" || $1 ~ /^br-[0-9a-f]+$/) && $3 == "00000000" && addr($8) != 0 { printf "%.0f %.0f;", addr($2), addr($8) }' <<<"$route")"
+  out="$(awk -v subnet="$subnet" -v bridges="$bridges" '
+    BEGIN { split(subnet, s, " "); nb = split(bridges, b, ";") - 1 }
+    function within(n, net, mask) { return n >= net && n <= net + 4294967295 - mask }
     $1 == "|--" { last = $2; next }
     $1 == "/32" && $2 == "host" && $3 == "LOCAL" {
       split(last, o, ".")
       n = o[1] * 16777216 + o[2] * 65536 + o[3] * 256 + o[4]
-      if (last != "" && !(last in seen) && n >= s[1] && n <= s[1] + 4294967295 - s[2]) { seen[last] = 1; count++; found = last }
+      if (last == "" || (last in seen)) next
+      seen[last] = 1
+      if (within(n, 2130706432, 4278190080)) next
+      if (within(n, s[1], s[2])) { count++; found = last; next }
+      ok = 0
+      for (i = 1; i <= nb; i++) { split(b[i], r, " "); if (within(n, r[1], r[2])) ok = 1 }
+      if (!ok) print "stray " last
     }
     /^[ \t]*\// { last = "" }
-    END { if (count == 1) print found }' <<<"$trie")"
-  if ! [[ "$addr" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    END { print "count " count + 0; if (count == 1) print "address " found }' <<<"$trie")"
+  stray="$(sed -n 's/^stray //p' <<<"$out" | tr '\n' ' ')"
+  if [ -n "$stray" ]; then
+    printf '::error::a local address that is not loopback, in eth0'"'"'s subnet or in a daemon bridge'"'"'s route, so it is on eth0 or a fallback device: %s\n' "$stray"
+    return 1
+  fi
+  if [ "$(sed -n 's/^count //p' <<<"$out")" != 1 ]; then
     printf '::error::eth0 does not hold exactly one IPv4 address in its subnet\n'
     return 1
   fi
-  printf '%s\n' "$addr"
+  sed -n 's/^address //p' <<<"$out"
 }
 
 # The namespace holds lo, eth0 on one RFC 1918 address, no global IPv6 address
@@ -156,15 +175,29 @@ sidecar_namespace() {
 }
 
 # IPv4: the default route through eth0, eth0's subnet, and one per daemon
-# bridge. IPv6: no gateway route and none to a global prefix, the kernel's
-# reject entries aside.
+# bridge for the subnet of a network the daemon holds. IPv6: no gateway route
+# and none to a global prefix, the kernel's reject entries aside.
 sidecar_routes() {
-  local subnet route routes6 bad
+  local subnet route routes6 bad names subnets
   subnet="$(eth0_subnet)" || { printf '%s\n' "$subnet"; return 1; }
   proc_into route net/route || return 1
   proc_into routes6 net/ipv6_route || return 1
-  bad="$(awk -v subnet="$subnet" "$SIDECAR_AWK"'
-    BEGIN { split(subnet, s, " ") }
+  if ! names="$(timeout 30 docker network ls --format '{{.Name}}' 2>&1)" || [ -z "$names" ] \
+      || ! subnets="$(timeout 30 docker network inspect --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' $names 2>&1)"; then
+    printf '::error::cannot read the subnets of the sidecar daemon'"'"'s networks: %s\n' "${subnets:-$names}"
+    return 1
+  fi
+  subnets="$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' <<<"$subnets" | tr '\n' ';' || true)"
+  bad="$(awk -v subnet="$subnet" -v subnets="$subnets" "$SIDECAR_AWK"'
+    BEGIN {
+      split(subnet, s, " ")
+      nb = split(subnets, c, ";") - 1
+      for (i = 1; i <= nb; i++) {
+        split(c[i], p, "/"); split(p[1], o, ".")
+        bnet[i] = o[1] * 16777216 + o[2] * 65536 + o[3] * 256 + o[4]
+        bmask[i] = 4294967295 - (2 ^ (32 - p[2]) - 1)
+      }
+    }
     NR == 1 { next }
     {
       d = addr($2); m = addr($8)
@@ -173,11 +206,15 @@ sidecar_routes() {
         if ($1 != "eth0" || $3 == "00000000" || addr($3) < s[1] || addr($3) > s[1] + 4294967295 - s[2]) print
       } else if ($1 == "eth0") {
         if ($3 != "00000000" || d != s[1] || m != s[2]) print
-      } else if (!($1 == "docker0" || $1 ~ /^br-[0-9a-f]+$/) || $3 != "00000000") print
+      } else {
+        ok = 0
+        for (i = 1; i <= nb; i++) if (d == bnet[i] && m == bmask[i]) ok = 1
+        if (!($1 == "docker0" || $1 ~ /^br-[0-9a-f]+$/) || $3 != "00000000" || !ok) print
+      }
     }
     END { if (defaults != 1) print "default routes: " defaults + 0 }' <<<"$route")"
   if [ -n "$bad" ]; then
-    printf '::error::an IPv4 route is not the default through eth0, eth0'"'"'s subnet or a daemon bridge:\n%s\n' "$bad"
+    printf '::error::an IPv4 route is not the default through eth0, eth0'"'"'s subnet or a daemon bridge for one of its networks'"'"' subnets:\n%s\n' "$bad"
     return 1
   fi
   bad="$(awk "$SIDECAR_AWK"'
@@ -187,7 +224,7 @@ sidecar_routes() {
     printf '::error::an IPv6 route has a gateway or a global prefix:\n%s\n' "$bad"
     return 1
   fi
-  printf 'routes: one default through eth0, eth0 subnet, bridges only; no IPv6 gateway or global route\n'
+  printf 'routes: one default through eth0, eth0 subnet, bridges for the daemon networks only; no IPv6 gateway or global route\n'
 }
 
 # No UDP socket and no TCP listener off loopback, but the daemon's API: one
@@ -267,6 +304,16 @@ sidecar_daemon() {
     return 1
   fi
   printf 'sidecar daemon: empty, networks bridge host none, server %s, firewall backend %s\n' "$version" "$backend"
+}
+
+# $1 the shape line `docker inspect` printed for an instance, $2 its job
+# network. One port key and one published binding under it, no privilege, no
+# added capability, no device, no host PID mode, and only that network.
+instance_shape() {
+  if ! grep -qE " Shape=Privileged=false,PublishAll=false,CapAdd=null,Devices=(null|\[\]),PidMode=,Bindings=1,Published=1,NetMode=$2,Networks=1$" <<<"$1"; then
+    printf '::error::the instance is not one binding on 19132/udp with no privilege, capability, device or host PID mode on only %s: %s\n' "$2" "$1"
+    return 1
+  fi
 }
 
 # Every proof of ADR 052 item 2a that precedes the first container, in order.

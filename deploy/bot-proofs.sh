@@ -215,7 +215,7 @@ chmod -R a+rX "$work"
 # before any bot connects to it. Sets NH, its host port, and NC, its address on the job network.
 up() {
   local -n pid=$5
-  local log=$3 fifo="$work/in$4" label=${1##*_} inspect port='(index (index .NetworkSettings.Ports "19132/udp") 0)'
+  local log=$3 fifo="$work/in$4" label=${1##*_} inspect ports='(index .NetworkSettings.Ports "19132/udp")' port='(index (index .NetworkSettings.Ports "19132/udp") 0)'
   label=${label^^}
   [ -p "$fifo" ] || mkfifo "$fifo"
   docker run --rm -i --name "$1" -m 2g --cpus 2 --network "$NET" -p 127.0.0.1::19132/udp \
@@ -228,7 +228,7 @@ up() {
     'timeout 120 bash -c "until grep -qF \"Done (\" $log; do sleep 0.2; done" && grep -q "Enabling RiftalCapture" "$log" && grep -q "Enabling RiftalDevBots" "$log" &&
      ! grep -qE "$SEVERE" "$log"'
   [ "$FAILURES" -eq 0 ] || { tail -n 40 "$log"; exit 1; }
-  inspect="$(docker inspect -f "HostIp={{$port.HostIp}} HostPort={{$port.HostPort}} Memory={{.HostConfig.Memory}} NanoCpus={{.HostConfig.NanoCpus}} Cmd={{json .Config.Cmd}} Env={{json .Config.Env}} Shape=Privileged={{.HostConfig.Privileged}},PublishAll={{.HostConfig.PublishAllPorts}},CapAdd={{json .HostConfig.CapAdd}},Devices={{json .HostConfig.Devices}},PidMode={{.HostConfig.PidMode}},Bindings={{len .HostConfig.PortBindings}},NetMode={{.HostConfig.NetworkMode}},Networks={{len .NetworkSettings.Networks}}" "$1")"
+  inspect="$(docker inspect -f "HostIp={{$port.HostIp}} HostPort={{$port.HostPort}} Memory={{.HostConfig.Memory}} NanoCpus={{.HostConfig.NanoCpus}} Cmd={{json .Config.Cmd}} Env={{json .Config.Env}} Shape=Privileged={{.HostConfig.Privileged}},PublishAll={{.HostConfig.PublishAllPorts}},CapAdd={{json .HostConfig.CapAdd}},Devices={{json .HostConfig.Devices}},PidMode={{.HostConfig.PidMode}},Bindings={{len .HostConfig.PortBindings}},Published={{len $ports}},NetMode={{.HostConfig.NetworkMode}},Networks={{len .NetworkSettings.Networks}}" "$1")"
   printf '%s: %s\n' "$label" "$inspect"
   NH="$(sed -E 's/.* HostPort=([0-9]+) .*/\1/' <<<"$inspect")"
   NC="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$1")"
@@ -242,7 +242,7 @@ up() {
   check "$label: route_localnet=0 on all, eth0 and $BR" \
     '[ "$(cat /proc/sys/net/ipv4/conf/{all,eth0,$BR}/route_localnet | tr -d "\n")" = 000 ]'
   check "$label: one binding, no privilege, no added capability, no device, no host PID mode, only $NET" \
-    'grep -qE " Shape=Privileged=false,PublishAll=false,CapAdd=null,Devices=(null|\[\]),PidMode=,Bindings=1,NetMode=$NET,Networks=1$" <<<"$inspect"'
+    'instance_shape "$inspect" "$NET"'
   check "$label: a ping of 127.0.0.1:$NH answers" 'DT="$DT" "$NODE" "$work/probe.js" ping "$NH"'
   [ "$FAILURES" -eq 0 ] || exit 1
 }

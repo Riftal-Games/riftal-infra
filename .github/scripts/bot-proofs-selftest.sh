@@ -11,7 +11,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=64
+EXPECTED_ASSERTIONS=78
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -73,6 +73,20 @@ proc_fixture() {
 # $1 file under $PROC, $2 a sed expression applied to a fresh fixture.
 broken() { proc_fixture; sed -i "$2" "$PROC/$1"; }
 
+fake docker <<'EOF'
+[ "${FAKE_DOCKER_FAIL:-}" = "$1" ] && exit 1
+[ "${FAKE_DOCKER_FAIL:-}" = "$1 $2" ] && exit 1
+case "$1" in
+  ps) printf '%s' "${FAKE_CONTAINERS:-}" ;;
+  network)
+    case "$2" in
+      ls) printf 'bridge\nhost\nnone\n%s' "${FAKE_NETWORK:-}" ;;
+      inspect) printf '%s\n' "${FAKE_SUBNETS-172.17.0.0/16}" ;;
+    esac ;;
+  info) printf '%s\n' "${FAKE_INFO:-29.1.3 iptables}" ;;
+esac
+EOF
+
 proc_fixture
 expect "a job with no capability and a non-zero uid" ok "Uid: 1001 1001 1001 1001 CapEff: 0000000000000000" sidecar_job_identity
 broken self/status 's/^Uid:.*/Uid:\t1001\t0\t1001\t1001/'
@@ -86,10 +100,16 @@ proc_fixture
 expect "one eth0 address" ok "172.18.0.2" eth0_address
 proc_fixture; printf '        |-- 172.18.0.3\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
 expect "two eth0 addresses" refused "exactly one IPv4 address" eth0_address
-broken net/fib_trie 's/172\.18\.0\.2/172.19.0.2/'
+broken net/fib_trie 's/172\.18\.0\.2/172.17.0.9/'
 expect "no address in eth0's subnet" refused "exactly one IPv4 address" eth0_address
 broken net/route '/^eth0\t000012AC/d'
 expect "no connected route on eth0" refused "no single connected IPv4 route" eth0_address
+proc_fixture; printf '        |-- 127.0.0.2\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
+expect "another loopback address" ok "172.18.0.2" eth0_address
+proc_fixture; printf '        |-- 172.17.0.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
+expect "a second address inside a daemon bridge's route" ok "172.18.0.2" eth0_address
+proc_fixture; printf '        |-- 192.0.2.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
+expect "an address on neither eth0 nor a bridge" refused "a local address that is not loopback, in eth0's subnet or in a daemon bridge's route" eth0_address
 
 proc_fixture
 expect "a sidecar namespace" ok "eth0 172.18.0.2" sidecar_namespace
@@ -101,6 +121,8 @@ proc_fixture; printf '0x81\n' > "$SYS/class/net/sit0/flags"
 expect "a fallback tunnel that is up" refused "fallback device sit0 is up" sidecar_namespace
 proc_fixture; sed -i 's/010012AC/016433C6/; s/000012AC/006433C6/; s/0000FFFF/00FFFFFF/' "$PROC/net/route"; sed -i 's/172\.18\.0\.2/198.51.100.7/' "$PROC/net/fib_trie"
 expect "eth0 on a public address" refused "198.51.100.7, which is not RFC 1918" sidecar_namespace
+proc_fixture; printf '        |-- 192.0.2.5\n           /32 host LOCAL\n' >> "$PROC/net/fib_trie"
+expect "an address on a fallback device" refused "so it is on eth0 or a fallback device: 192.0.2.5" sidecar_namespace
 proc_fixture; printf '20010db8000000000000000000000001 02 40 00 80     eth0\n' >> "$PROC/net/if_inet6"
 expect "a global IPv6 address" refused "global IPv6 address" sidecar_namespace
 proc_fixture; : > "$PROC/net/if_inet6"
@@ -112,6 +134,14 @@ proc_fixture; printf 'eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0
 expect "a second default route" refused "default routes: 2" sidecar_routes
 proc_fixture; printf 'enp3s0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n' >> "$PROC/net/route"
 expect "a route on another interface" refused "enp3s0" sidecar_routes
+proc_fixture; printf 'br-0123456789ab\t000013AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+FAKE_SUBNETS=$'172.17.0.0/16\n172.19.0.0/16' expect "a second bridge for a network the daemon holds" ok "routes: one default through eth0" sidecar_routes
+proc_fixture; printf 'docker0\t0000A8C0\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n' >> "$PROC/net/route"
+expect "a bridge route to a destination no network holds" refused "docker0	0000A8C0" sidecar_routes
+broken net/route 's/^docker0\t000011AC\t\(.*\)0000FFFF/docker0\t000011AC\t\100FFFFFF/'
+expect "a bridge route to a network's address with another mask" refused "docker0	000011AC" sidecar_routes
+proc_fixture
+FAKE_DOCKER_FAIL="network inspect" expect "unreadable network subnets" refused "cannot read the subnets of the sidecar daemon's networks" sidecar_routes
 broken net/route 's/^eth0\t00000000\t010012AC/enp3s0\t00000000\t010012AC/'
 expect "the default through another interface" refused "enp3s0" sidecar_routes
 proc_fixture; printf '%s fe800000000000000000000000000001 00000100 00000001 00000000 00000003     eth0\n' "$v6_head" >> "$PROC/net/ipv6_route"
@@ -136,14 +166,6 @@ expect "a packet socket" refused "a socket in /proc/net/packet" sidecar_baseline
 proc_fixture; : > "$PROC/net/tcp"
 expect "an unreadable TCP table" refused "cannot read $PROC/net/tcp" sidecar_baseline_listing
 
-fake docker <<'EOF'
-[ "${FAKE_DOCKER_FAIL:-}" = "$1" ] && exit 1
-case "$1" in
-  ps) printf '%s' "${FAKE_CONTAINERS:-}" ;;
-  network) printf 'bridge\nhost\nnone\n%s' "${FAKE_NETWORK:-}" ;;
-  info) printf '%s\n' "${FAKE_INFO:-29.1.3 iptables}" ;;
-esac
-EOF
 expect "an empty daemon of a supported version" ok "server 29.1.3, firewall backend iptables" sidecar_daemon
 FAKE_CONTAINERS=abc123 expect "a container on the daemon" refused "holds containers" sidecar_daemon
 FAKE_NETWORK=riftal_smoke_old_net expect "a leftover network" refused "not exactly bridge, host and none" sidecar_daemon
@@ -157,6 +179,15 @@ expect "every proof of item 2a in a sidecar" ok "sidecar daemon: empty" sidecar_
 broken self/status 's/^Uid:.*/Uid:\t0\t0\t0\t0/'
 FAKE_CONTAINERS=abc123 expect "the first refusal ends the proofs" refused "runs as uid 0" sidecar_proofs
 
+
+net=riftal_smoke_ci_1_1_net
+shape() { printf 'HostIp=127.0.0.1 HostPort=40001 Memory=2147483648 Env=[] Shape=Privileged=false,PublishAll=false,CapAdd=null,Devices=null,PidMode=,Bindings=%s,Published=%s,NetMode=%s,Networks=1' "$1" "$2" "${3:-$net}"; }
+expect "an instance with one binding on 19132/udp" ok "" instance_shape "$(shape 1 1)" "$net"
+expect "an instance with two port keys" refused "is not one binding on 19132/udp" instance_shape "$(shape 2 1)" "$net"
+expect "an instance with two bindings under 19132/udp" refused "is not one binding on 19132/udp" instance_shape "$(shape 1 2)" "$net"
+expect "an instance with no binding under 19132/udp" refused "is not one binding on 19132/udp" instance_shape "$(shape 1 0)" "$net"
+expect "an instance on the host network" refused "is not one binding on 19132/udp" instance_shape "$(shape 1 1 host)" "$net"
+expect "an instance privileged" refused "is not one binding on 19132/udp" instance_shape "$(shape 1 1 | sed 's/Privileged=false/Privileged=true/')" "$net"
 
 tools="$work/tools"
 mkdir "$tools" "$tools/a-directory"
