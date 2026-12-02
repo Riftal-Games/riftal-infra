@@ -146,8 +146,14 @@ logged "run --rm -m 1g --cpus 1 -v $TMP/devtools:/src:ro .* local-pocketmine-mp:
 
 sha="$(bash "$SCRIPT" game-commit "$WORKFLOW")"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && pass "the workflow pins one riftal-game commit" || fail "workflow game commit is \"$sha\""
-printf '      uses: Riftal-Games/riftal-game/.github/actions/source@main\n' > "$TMP/unpinned.yml"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: main\n' > "$TMP/unpinned.yml"
 [ -z "$(bash "$SCRIPT" game-commit "$TMP/unpinned.yml")" ] && pass "a branch is not read as a commit" || fail "a branch was read as a commit"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/PocketMine-MP\n          ref: %s\n' "$sha" > "$TMP/other.yml"
+[ -z "$(bash "$SCRIPT" game-commit "$TMP/other.yml")" ] && pass "another repository's pin is not read as riftal-game's" || fail "another repository's pin was read"
+printf '      - uses: actions/checkout@x\n        with:\n          ref: %s\n          repository: Riftal-Games/riftal-game\n' "$sha" > "$TMP/reordered.yml"
+[ "$(bash "$SCRIPT" game-commit "$TMP/reordered.yml")" = "$sha" ] && pass "the pin is read whichever order ref and repository come in" || fail "a reordered step was not read"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: %s\n' "${sha^^}" > "$TMP/upper.yml"
+[ -z "$(bash "$SCRIPT" game-commit "$TMP/upper.yml")" ] && pass "an uppercase sha is not read as a commit" || fail "an uppercase sha was read"
 
 if grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|--pid\|ports:\|upload-artifact\|docker login\|docker push' "$WORKFLOW" "$SCRIPT"; then
   fail "the workflow or script names a flag the sidecar rule forbids"

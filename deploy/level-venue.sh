@@ -221,10 +221,26 @@ main() {
   release
 }
 
-# $1 a workflow. Prints the riftal-game sha its source action is pinned to,
-# which is the commit of the tree that action hands the job.
+# $1 a workflow. Prints the ref of each step whose repository is
+# Riftal-Games/riftal-game, when that ref is a full lowercase sha. A branch or
+# tag prints nothing.
 workflow_game_commit() {
-  sed -n 's|^ *uses: Riftal-Games/riftal-game/\.github/actions/source@\([0-9a-f]\{40\}\)\( .*\)\{0,1\}$|\1|p' "$1"
+  awk '
+    function flush() {
+      if (repo == "Riftal-Games/riftal-game" && length(ref) == 40 && ref ~ /^[0-9a-f]+$/) print ref
+      repo = ""; ref = ""
+    }
+    /^ *- / { flush() }
+    {
+      line = $0
+      sub(/^[ -]*/, "", line)
+      sub(/ +#.*$/, "", line)
+      sub(/ +$/, "", line)
+      if (line ~ /^repository: /) { repo = line; sub(/^repository: */, "", repo) }
+      if (line ~ /^ref: /) { ref = line; sub(/^ref: */, "", ref) }
+    }
+    END { flush() }
+  ' "$1"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
