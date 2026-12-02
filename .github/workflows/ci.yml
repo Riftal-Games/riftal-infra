@@ -441,7 +441,7 @@ jobs:
           . .github/scripts/bot-proofs-scope.sh
           scope_run "$EVENT" "$BASE" "$HEAD" "$GITHUB_OUTPUT"
 
-  # ADR 024. The job holds a read token, starts two servers and their bots, and every
+  # ADR 024 and ADR 052. The job holds a read token, starts two servers and their bots, and every
   # check before a container refuses with ::error:: and ends the job.
   bot-proofs:
     name: bot proofs
@@ -482,10 +482,12 @@ jobs:
         id: exposure
         run: printf 'exposure=no-bots\n' >> "$GITHUB_OUTPUT"
 
-      - name: networkingMode=bridged in .wslconfig
+      # ADR 052 item 2a: the namespace this job shares with its runner's sidecar
+      # holds only the sidecar, and its daemon holds nothing.
+      - name: The namespace is a sidecar's and its daemon is empty
         run: |
           . .github/scripts/bot-proofs-checks.sh
-          wslconfig_bridged
+          sidecar_proofs
 
       - name: No open bots-stopped issue
         env:
@@ -505,9 +507,16 @@ jobs:
           printf 'eth0 address %s\n' "$address"
           printf 'address=%s\n' "$address" >> "$GITHUB_OUTPUT"
 
+      # The item 2c sidecar listing is not in a pinned devtools and item 2b is not
+      # complete, so nothing past this step may start a bot or a root hold.
+      - name: Refuse bots until the sidecar listing is pinned
+        run: |
+          printf '::error::ADR 052 items 2b, 2c and 6b are not in place, so no bot or root listing container starts on a sidecar\n'
+          exit 1
+
       # The lock is held until the release step at the end of the job, so no
-      # container of this job runs beside an in-distro rig.
-      - name: Take the machine-wide rig lock
+      # container of this job runs beside a rig on this runner's own daemon.
+      - name: Take this runner's rig lock
         run: bash .github/scripts/rig-lock.sh take
 
       - name: No rig is left up on docker
@@ -559,7 +568,7 @@ jobs:
         if: always()
         run: bash .github/scripts/ci-container-sweep.sh
 
-      - name: Release the machine-wide rig lock
+      - name: Release this runner's rig lock
         if: always()
         run: bash .github/scripts/rig-lock.sh release
 

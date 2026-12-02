@@ -64,7 +64,7 @@ def selftest(workflow, script, harness):
     def swap(old, new, text):
         assert old in text, f"edit target missing: {old!r}"
         return text.replace(old, new, 1)
-    take_step = f"      - name: Take the machine-wide rig lock\n        run: {TAKE}\n\n"
+    take_step = f"      - name: Take this runner's rig lock\n        run: {TAKE}\n\n"
     label = "rig-lock.sh rig-up-check\n\n      - name: Label this job's containers\n        run: bash .github/scripts/ci-docker-label.sh\n\n"
     sweep_note = "      # Every step from here may start a bot."
     release_if = f"        if: always()\n        run: {RELEASE}\n"
