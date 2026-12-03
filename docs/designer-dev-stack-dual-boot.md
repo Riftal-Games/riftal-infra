@@ -11,11 +11,17 @@ each answer its own pong. This is that boot, run once wslc's `ERROR_SHARING_VIOL
 
 Three PocketMine containers, one Docker daemon, one boot:
 
-| Container | Compose service | Published port | World | MOTD |
+| Container | Compose service | Port a copy publishes | World | MOTD |
 |---|---|---|---|---|
-| `riftal-instance` | `images/compose.yaml` `instance` | `0.0.0.0:19132/udp` | `mine_a` | `riftal-dev` |
-| `riftal-instance-b` | `images/compose.yaml` `instance-b` | `0.0.0.0:19133/udp` | `plots_b` | `riftal-dev-b` |
+| `riftal-instance` | `images/compose.yaml` `instance` | `127.0.0.1:19132/udp` | `mine_a` | `riftal-dev` |
+| `riftal-instance-b` | `images/compose.yaml` `instance-b` | `127.0.0.1:19133/udp` | `plots_b` | `riftal-dev-b` |
 | `designer` | `designer/stack/compose.yaml` `designer` | `127.0.0.1:19134/udp` | `design` | `riftal-designer` |
+
+All three run `--xbox-auth=false`, so they publish on `127.0.0.1` only, and no flag or
+variable widens that for an agent (riftal-pm#491). Those are the compose defaults:
+leave `INSTANCE_BIND` and `INSTANCE_B_BIND` at `127.0.0.1`. The recorded run published
+`riftal-instance` and `riftal-instance-b` on `0.0.0.0`, as its output below shows. Do
+not repeat that.
 
 `riftal-instance` and `riftal-mysql` already existed under the Docker fallback engine
 from earlier work in this environment, both `Exited (0)` when this session started
@@ -68,10 +74,13 @@ that doc, adapted to the Docker fallback engine instead of `wslc`:
 
 A copy of this command must append `--auto-report.enabled=0` to `POCKETMINE_ARGS`, or a crash uploads its dump; only `0` disables it, since `(bool) "false"` is `true` (riftal-infra#232).
 
+The command below publishes on `127.0.0.1`. The one that ran published on `0.0.0.0`,
+so this is not the verbatim command.
+
 ```
 $ docker volume create riftal-world-b
 $ docker run -d -i --name riftal-instance-b --network riftal-dev \
-    -p 0.0.0.0:19133:19132/udp \
+    -p 127.0.0.1:19133:19132/udp \
     -v riftal-world-b:/data -v .../riftal-infra/images/plugins:/plugins \
     -e INSTANCE_ID=dev-2 -e RIFTAL_DEV_ENV=1 \
     -e "POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-dev-b --riftal-dev-bots=on" \
@@ -129,7 +138,7 @@ settle and PR #161 could only argue from the compose file.
 ## 4. The pong, from each of the three
 
 The Docker fallback engine is the Docker inside the bridged `Ubuntu-26.04` WSL distro
-(`dev-stack.ps1:44-46`), so `0.0.0.0`-bound publishes answer on that distro's own
+(`dev-stack.ps1:44-46`), so the recorded `0.0.0.0` publishes answered on that distro's own
 network namespace at `127.0.0.1` as well as at its bridged LAN address. The designer
 stack's `127.0.0.1`-only publish only ever answers inside that same namespace, so all
 three pings below were run from inside `Ubuntu-26.04`, against `127.0.0.1`, for one
@@ -158,10 +167,12 @@ cross-talk: `riftal-instance` never answered on `19133` or `19134`, and neither
 
 ## Supplementary: the same two regular-stack ports from the Windows host
 
+A record, not a step to follow: the LAN address answered only because the recorded run
+published on `0.0.0.0`.
+
 Not required by riftal-infra#162 (the pings above already prove the three ports don't
-collide, from a single consistent vantage point), but cheap to add and closer to the
-path a real client or `devtools/relay.js` actually takes: from Windows, through the
-bridged distro address `dev-stack.ps1` itself discovered
+collide, from a single consistent vantage point), but cheap to add: from Windows,
+through the bridged distro address `dev-stack.ps1` itself discovered
 (`relay ready on 127.0.0.1:19142 -> 192.168.0.123:19132`, above), using
 `devtools/node_modules/bedrock-protocol`'s `ping()`:
 
