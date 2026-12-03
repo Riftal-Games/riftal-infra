@@ -36,7 +36,9 @@ USER pocketmine
 
 # The values images/compose.yaml gives the dev stack's instances, carried by
 # the image so a release service needs no healthcheck of its own. A container
-# boot-gate.sh has parked answers no ping and reads unhealthy.
+# boot-gate.sh has parked answers no ping and reads unhealthy. A hung main
+# thread still answers the ping, from RakLib's thread, but stops the heartbeat
+# RiftalHeartbeat.php writes, and reads unhealthy too.
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=180s \
  CMD ["php", "/opt/riftal/boot/raknet-ping.php"]
 

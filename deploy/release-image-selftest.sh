@@ -87,7 +87,8 @@ copy_release_files() {
   cp "$DIR"/../migrations/*.sh "$DIR/../migrations/README.md" "$1/migrations/"
   cp "$DIR"/../images/*.sh "$DIR/../images/README.md" "$1/images/"
   cp "$DIR/../images/backup/Dockerfile" "$1/images/backup/"
-  cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" "$1/images/plugins/"
+  cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" \
+    "$DIR/../images/plugins/RiftalHeartbeat.php" "$1/images/plugins/"
   cp -R "$DIR/../images/plugins/resource_packs" "$1/images/plugins/"
   cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$1/images/plugins/instance-only/"
   cp -R "$DIR/../images/release/config" "$1/images/release/"

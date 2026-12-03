@@ -591,7 +591,7 @@ thirteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar` and `RiftalLogo.phar`, from `../images/release/Dockerfile`, and the script
-plugins `RiftalDownstreamLimit.php` and `RiftalCapture.php` from `../images/plugins`. A
+plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php` and `RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
@@ -642,7 +642,7 @@ The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php` and `RiftalCapture.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCapture.php` and `RiftalHeartbeat.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
 separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
@@ -690,6 +690,14 @@ starts each under 120 s apart park the container Up with the gate's
 `HEALTHCHECK` runs `php /opt/riftal/boot/raknet-ping.php` every 30 s, with a
 10 s timeout, 3 retries and a 180 s start period, so a parked container reads
 `unhealthy`. `RIFTAL_BOOT_STARTS` is not passed to the gate.
+
+The ping passes only when the RakNet pong answers and
+`/tmp/riftal-main-thread-heartbeat` is at most 60 s old. RakLib answers pings on
+its own thread, so the pong alone reads a hung main thread as healthy.
+`RiftalHeartbeat.php` touches the file every second from a scheduler task, which
+runs only while the main thread ticks, so a hung main thread reads `unhealthy`
+after the retries (riftal-infra#1106). `restart: on-failure` does not act on
+`unhealthy`: the container stays up and the status is for whoever reads it.
 
 `RiftalCapture.php` holds one tick when a backup asks through `/capture/request`
 (ADR 015). Without a `/capture` mount it warns and the server runs on, and no
