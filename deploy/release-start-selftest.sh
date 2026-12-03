@@ -7,7 +7,8 @@
 # file equals its entry in the image's labels, the log enables exactly the
 # roster's plugins at the tag's version, and no stale copy is touched. Also
 # checks the refusals that stop a boot before PocketMine, the rendered configs,
-# the resource packs and the yml that forces them staged into /data, the pit
+# the warning for a file under /data that pocketmine does not own, the resource
+# packs and the yml that forces them staged into /data, the pit
 # index and mine sets delivered into the Mines, Ranks, Cells and Effects data folders, a
 # boot without them refused, and that /opt/riftal/plugins cannot be written by
 # the server's user. RiftalCapture is on every roster and enabled, and a boot
@@ -28,7 +29,8 @@
 # on an empty /data must seed both zones and deliver the index to the six plugin
 # folders, the second must seed nothing and log no LEVEL DIFFERS, and a third on
 # a volume whose seeded zone has another content_sha256 must boot and log it.
-# Each of the boot refusals of ADR 043 item 3 must stop the start command with
+# A baked config without exactly one host line or one schema line, mounted over
+# the image's, and each of the boot refusals of ADR 043 item 3 must stop the start command with
 # its reason and leave a /data it was given empty: an index or a zone manifest
 # mounted over the image's, a zone the image lacks, and every bad value of
 # RIFTAL_LEVEL_ZONES and POCKETMINE_ARGS. A level folder whose manifest is the
@@ -44,7 +46,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=81
+EXPECTED_ASSERTIONS=87
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -66,7 +68,7 @@ level_vols=("${level_prefix}smoke_a" "${level_prefix}smoke_b" "${level_prefix}ta
 work="$(mktemp -d)"
 chmod 0777 "$work"
 cleanup() {
-  exec 3>&- 2>/dev/null || true
+  exec 3>&- || true
   docker stop -t 60 "$cname" >/dev/null 2>&1 || true
   docker rm -v "$cname" >/dev/null 2>&1 || true
   docker stop -t 10 "$park" >/dev/null 2>&1 || true
@@ -232,8 +234,11 @@ for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:Riftal
     "RIFTAL_PLUGINS=${pair##*:}" "RIFTAL_DB_PASSWORD_${pair%%:*}="
 done
 expect_refusal "an unknown plugin" DesignBridge RIFTAL_PLUGINS=DesignBridge
+expect_refusal "a glob for a plugin name" "RIFTAL_PLUGINS names *; the choices are" 'RIFTAL_PLUGINS=*'
 expect_refusal "a plugins path in the arguments" --plugins=/plugins POCKETMINE_ARGS=--plugins=/plugins
-expect_refusal "an unset database host" RIFTAL_DB_HOST RIFTAL_DB_HOST=
+expect_refusal "a data path in the arguments" "POCKETMINE_ARGS carries --data=/elsewhere" POCKETMINE_ARGS=--data=/elsewhere
+expect_refusal "an unset database host" "RIFTAL_DB_HOST is unset" RIFTAL_DB_HOST=
+expect_refusal "an unset database schema" "RIFTAL_DB_SCHEMA is unset" RIFTAL_DB_SCHEMA=
 
 # An empty mount over /etc/riftal/pit stands for an image without the pit files.
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
@@ -302,6 +307,15 @@ expect_level_refusal "a volume with another manifest over a zone's level" "/etc/
 REFUSAL_DATA="$tree_vol" REFUSAL_ABSENT=/data/worlds expect_level_refusal \
   "a volume with the tag's manifest and another tree over a zone's level" "seed-levels: smoke_a: the file tree of" \
   -- -v "${level_prefix}badtree:/etc/riftal/levels/smoke_a:ro"
+sed 's/^  host: /    host: /' "$DIR/../images/plugins/RiftalAccounts.config.yml" >"$work/indented-host.yml"
+expect_level_refusal "an Accounts config whose host line is indented further" \
+  '/opt/riftal/plugin_data/RiftalAccounts/config.yml has 0 "  host: " lines' \
+  -- -v "$work/indented-host.yml:/opt/riftal/plugin_data/RiftalAccounts/config.yml:ro"
+sed '/^  schema: /p' "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml" >"$work/two-schemas.yml"
+expect_level_refusal "an added plugin's config with two schema lines" \
+  '/opt/riftal/plugin_data/RiftalRanks/config.yml has 2 "  schema: " lines' \
+  RIFTAL_PLUGINS=RiftalRanks RIFTAL_DB_PASSWORD_RANKS=x \
+  -- -v "$work/two-schemas.yml:/opt/riftal/plugin_data/RiftalRanks/config.yml:ro"
 expect_level_refusal "a listed zone the image lacks" "this image carries no level smoke_c" "RIFTAL_LEVEL_ZONES=smoke_a smoke_c"
 expect_level_refusal "an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" -RIFTAL_LEVEL_ZONES
 expect_level_refusal "an empty RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" RIFTAL_LEVEL_ZONES=
@@ -422,7 +436,7 @@ index_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal
 log_n="$work/boot-$tag_n-$$.log"
 log_m="$work/boot-$tag_m-$$.log"
 
-HEALTH_FILE="$work/health" check_boot "$tag_n" "RiftalMines RiftalRanks RiftalCells RiftalEconomy" 1.0.0
+HEALTH_FILE="$work/health" check_boot "$tag_n" "RiftalMines,RiftalRanks, RiftalCells RiftalEconomy" 1.0.0
 if [ "$(cat "$work/health" 2>/dev/null)" = healthy ]; then
   pass "the booted instance reads healthy by the image's healthcheck"
 else
@@ -449,14 +463,16 @@ else
 fi
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
   /data/plugin_data/RiftalMines/config.yml /data/plugin_data/RiftalAccounts/config.yml \
-  /data/plugin_data/RiftalCells/config.yml /data/plugin_data/RiftalEffects/config.yml)"
-if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 4 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 4 ] \
-  && grep -q '^  username: "cells"' <<<"$cfg" && grep -q '^  username: "effects"' <<<"$cfg"; then
-  pass "the Mines, Accounts, Cells and Effects configs carry the given host and schema, Cells and Effects their own logins"
+  /data/plugin_data/RiftalCells/config.yml /data/plugin_data/RiftalEffects/config.yml \
+  /data/plugin_data/RiftalRanks/config.yml /data/plugin_data/RiftalEconomy/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 6 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 6 ] \
+  && grep -q '^  username: "cells"' <<<"$cfg" && grep -q '^  username: "effects"' <<<"$cfg" \
+  && grep -q '^  username: "ranks"' <<<"$cfg" && grep -q '^  username: "economy"' <<<"$cfg"; then
+  pass "the Mines, Accounts, Cells, Effects, Ranks and Economy configs carry the given host and schema, the last four their own logins"
 else
-  fail "the rendered configs lack the given host or schema, or the cells or effects login: $cfg"
+  fail "the rendered configs lack the given host or schema, or a login: $cfg"
 fi
-if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 4 ]; then
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 6 ]; then
   pass "the rendered configs hold no password"
 else
   fail "a rendered config holds a password: $cfg"
@@ -491,7 +507,14 @@ else
 fi
 docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sed "$image:$tag_n" \
   -i "s/\"content_sha256\": \"[0-9a-f]*\"/\"content_sha256\": \"$content_other\"/" /data/worlds/smoke_b/level-manifest.json
+docker run --rm -m 1g --cpus 1 --user root -v "$data_vol:/data" --entrypoint touch "$image:$tag_n" /data/owned_by_root
 check_boot "$tag_n" "" 1.0.0
+if grep -qF 'Detected 1 files in /data not owned by the user "pocketmine"' "$log_n" && grep -qxF /data/owned_by_root "$log_n" \
+  && ! grep -qF 'not owned by the user' "$log_m"; then
+  pass "a boot over a file another user owns names it in a warning, and the boot before it warned of none"
+else
+  fail "the warnings were: third boot $(grep -A3 'WARNING ===' "$log_n"), second boot $(grep -A3 'WARNING ===' "$log_m")"
+fi
 want_differs="LEVEL DIFFERS smoke_b seeded=$content_other tag=$content_b"
 if [ "$(grep -c 'LEVEL DIFFERS' "$log_n")" -eq 1 ] && grep -qxF "$want_differs" "$log_n"; then
   pass "a volume whose seeded zone has another content_sha256 booted and logged: $want_differs"

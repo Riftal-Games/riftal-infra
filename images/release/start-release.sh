@@ -11,12 +11,14 @@
 # RiftalLogo by naming them in RIFTAL_PLUGINS, separated by spaces or commas.
 # Each plugin with a database login has its config go to /data/plugin_data on
 # every boot with the database host and schema from RIFTAL_DB_HOST and
-# RIFTAL_DB_SCHEMA. The password of each plugin's
+# RIFTAL_DB_SCHEMA, and an image config without exactly one host line and one
+# schema line to rewrite stops the boot. The password of each plugin's
 # login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
 # stops the boot here, because a plugin that fails to enable takes the whole
 # server down. RiftalAnvil and RiftalLogo have no login, so they get no
 # password, no config and no file from this script. /data is untouched until
-# every check has passed.
+# every check has passed. A file under /data that pocketmine does not own is
+# named in a warning and the boot goes on.
 #
 # deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
 # its manifest and copies the pit index and mine position sets into the data
@@ -112,6 +114,18 @@ for name in "${with_login[@]}"; do
 	fi
 done
 
+# The sed that renders a config passes over a line it does not match, which
+# would leave the image's own host or schema in force.
+for name in "${with_login[@]}"; do
+	config=$ROOT/plugin_data/$name/config.yml
+	for key in host schema; do
+		found="$(grep -c "^  $key: " "$config")" || true
+		if [ "$found" != 1 ]; then
+			refuse "$config has ${found:-0} \"  $key: \" lines and needs exactly one"
+		fi
+	done
+done
+
 read -ra pm_args <<<"${POCKETMINE_ARGS:-}"
 for arg in "${pm_args[@]}"; do
 	case "$arg" in
@@ -166,6 +180,19 @@ fi
 if [ ! -s "$ROOT/boot/deliver-pit-index.sh" ]; then
 	refuse "$ROOT/boot/deliver-pit-index.sh is missing from this image"
 fi
+
+# Not a refusal: the server may never need to write such a file.
+mapfile -t unowned < <(find /data ! -user pocketmine)
+if [ "${#unowned[@]}" -gt 0 ]; then
+	echo "=== WARNING ==="
+	echo "Detected ${#unowned[@]} files in /data not owned by the user \"pocketmine\"!"
+	echo "For example:"
+	printf '%s\n' "${unowned[@]:0:10}"
+	echo "This may cause problems when running the server."
+	echo "Consider running \`chown -R 1000:1000\` on what is mounted at /data."
+	echo "==============="
+fi
+
 bash "$ROOT/resource_packs/stage-resource-pack.sh" /data/resource_packs
 # The script execs its arguments once the files are in place.
 bash "$ROOT/boot/deliver-pit-index.sh" true
