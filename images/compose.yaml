@@ -110,7 +110,10 @@ services:
     # which exits 0. boot-gate.sh, first in the command, stops a bad deploy
     # from restarting forever.
     restart: on-failure
-    # start_period covers a first boot generating spawn terrain.
+    # start_period covers a first boot generating spawn terrain. RakLib answers
+    # the ping on its own thread, so the ping also requires the main thread
+    # heartbeat plugins/RiftalHeartbeat.php writes; a hung main thread reads
+    # unhealthy, which on-failure does not restart.
     healthcheck: &raknet-health
       test: ["CMD", "php", "/plugins/restart/raknet-ping.php"]
       interval: 30s
@@ -197,6 +200,16 @@ services:
       # is 240 blocks wide and 16 chunks reach across it from a layer 1 cell,
       # with 12 and 8 as the fallbacks. max-players is the pit's cell count,
       # the most a join can always find a cell for (plan section 8.1).
+      #
+      # memory.global-limit, in MiB, is where PocketMine unloads chunks and
+      # collects garbage, so it acts before mem_limit's OOM kill halts the
+      # server mid-write (riftal-infra#1109). It compares the process's RSS,
+      # which leaves the other 512 MiB of the 2G cap for the page cache the
+      # cgroup also charges and for growth between checks a second apart. It
+      # sits above the 969 MiB normal play peaked at, since below that the
+      # instance would stay in low memory with its view distance capped at 4.
+      # instance-b sets the same value under the same cap, and
+      # selftest.sh in plugins/instance-only holds both to that headroom.
       POCKETMINE_ARGS: >-
         --level-name=pit
         --level-type=normal
@@ -204,6 +217,7 @@ services:
         --motd=riftal-dev
         --riftal-dev-bots=on
         --auto-report.enabled=0
+        --memory.global-limit=1536
         --view-distance=16
         --max-players=1869
     # Rollout order, the same one /deploy-release uses: database, then
@@ -267,8 +281,8 @@ services:
       RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS}
       # A different level-name and level-type than `instance`, above, so the
       # split is exercised against two genuinely different worlds rather than
-      # one world cloned onto a second port. auto-report.enabled=0 as on
-      # `instance`, above.
+      # one world cloned onto a second port. auto-report.enabled=0 and
+      # memory.global-limit=1536 as on `instance`, above.
       POCKETMINE_ARGS: >-
         --level-name=plots_b
         --level-type=flat
@@ -276,6 +290,7 @@ services:
         --motd=riftal-dev-b
         --riftal-dev-bots=on
         --auto-report.enabled=0
+        --memory.global-limit=1536
     depends_on:
       mysql:
         condition: service_healthy
