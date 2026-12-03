@@ -284,17 +284,41 @@ with the same `<id>`.
 
 ### Restore
 
-Stop the instance, then `backup` between two runs, exactly as "The alpha host"
-step 7 does, reading `A="$(dc ps -q instance)"`. Only when `riftal-world` was
-just created, on a replacement host or volume, give it the instance's owner
-first, and start `mysql` and wait until it is healthy:
+Run the set and the restore once on the chosen host before it takes anyone,
+while it holds no player's data. Stop the instance, then `backup` between two
+runs, exactly as "The alpha host" step 7 does, reading
+`A="$(dc ps -q instance)"`.
+
+With both stopped, mark the instance's volume, take the set to be restored, and
+mark the volume again. This sets `SET` anew: the set restored is this one, not
+the one taken above while the instance ran.
+
+```sh
+docker run --rm -m 1g --cpus 1 --network none -v riftal-world:/data "riftal/backup:$TAG" \
+  bash -c 'date -u +%Y-%m-%dT%H:%M:%SZ | tee /data/riftal-restore-before'
+dc run --rm backup /opt/riftal/ops/deploy/backup.sh
+SET=<the <ts> of the line "backup <ts>: complete at /backups/<ts>">
+docker run --rm -m 1g --cpus 1 --network none -v riftal-sets:/backups:ro "riftal/backup:$TAG" \
+  grep -E '^capture_(mode|fence)' "/backups/$SET/manifest.txt"
+docker run --rm -m 1g --cpus 1 --network none -v riftal-world:/data "riftal/backup:$TAG" \
+  bash -c 'date -u +%Y-%m-%dT%H:%M:%SZ >/data/riftal-restore-after'
+```
+
+The manifest must print `capture_mode.riftal-world: stopped` and a
+`capture_fence: <id>` line. A set without either is not restored.
+
+The next block is conditional, both of its commands. Run it only when
+`riftal-world` was just created, on a replacement host or volume: the first
+command gives the empty volume the instance's owner, the second starts `mysql`,
+which must be healthy before going on. On the host that just took the set above,
+run neither.
 
 ```sh
 docker run --rm --network none -v riftal-world:/data --entrypoint true "riftal/pocketmine-mp:$TAG"
 dc up -d mysql
 ```
 
-Then restore, migrate and start:
+Then restore:
 
 ```sh
 NET="$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(dc ps -q mysql)")"
@@ -303,13 +327,51 @@ MYSQL_PASSWORD="$(sed -n 's/^MYSQL_ROOT_PASSWORD=//p' "$SECRETS")" \
   -v riftal-sets:/backups:ro -v riftal-world:/worlds/riftal-world \
   -e MYSQL_HOST=mysql -e MYSQL_USER=root -e MYSQL_PASSWORD -e MYSQL_DATABASE=riftal_alpha \
   -e "BACKUP_SET=/backups/$SET" "riftal/backup:$TAG" bash /opt/riftal/ops/deploy/restore.sh
-dc run --rm migrate
-dc up -d
 ```
 
-The pass is `restore /backups/<ts>: complete, database riftal_alpha and 1 world
-volume(s) rebuilt`, then `migrate` exiting 0 and LOADS. Run the set and the
-restore once on the chosen host before it takes anyone.
+It must print `restore /backups/<ts>: complete, database riftal_alpha and 1
+world volume(s) rebuilt`. Read the state back, then run `migrate` and start the
+stack:
+
+```sh
+docker run --rm -m 1g --cpus 1 --network none -v riftal-world:/data:ro "riftal/backup:$TAG" \
+  bash -c 'cat /data/riftal-restore-before; test ! -e /data/riftal-restore-after && echo after-marker absent'
+dc run --rm migrate
+T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+dc up -d
+docker inspect --format '{{.State.Health.Status}}' "$(dc ps -q instance)"
+```
+
+Repeat the `inspect` until it prints `healthy`, and only then read the boot log:
+
+```sh
+dc logs --no-color --since "$T" instance | grep -E 'seed-levels: .*(present at|seeded at)|LEVEL DIFFERS'
+```
+
+The pass is all of:
+
+- the `restore ... complete` line above;
+- the read prints the time `tee` printed before the set was taken, and
+  `after-marker absent`: the volume holds what it held at backup time and
+  nothing written after;
+- `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
+  already applied` with the same `<n>` the bring-up's `migrate` applied, and the
+  seven `provisioned login` lines ("The alpha host" step 4): the database rows
+  of its migration history came back;
+- the instance reads `healthy`, and LOADS passes over the instance's log since
+  `$T` ("The alpha host" step 6, with `instance` for `alpha`);
+- the boot log holds one `<zone> present at /data/worlds/<zone>; nothing
+  seeded` line for each zone `RIFTAL_LEVEL_ZONES` names in
+  `instances/alpha/instance.env`, which the production compose reads, and no
+  `seeded at` or `LEVEL DIFFERS` line.
+
+Any other result is a stop, and the host takes nobody. The two marker files stay
+on the volume; the server reads neither.
+
+A later restore, such as onto a replacement host or volume, restores a set that
+already exists: set `SET` to it, take no set and write no marker. The pass is
+the list above without the marker read, with `<n>` the count of migrations the
+set's release applied.
 
 ### Rehearsal
 
