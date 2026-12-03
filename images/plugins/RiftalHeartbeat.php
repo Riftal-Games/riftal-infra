@@ -5,9 +5,13 @@
  * @main riftal\infra\heartbeat\Main
  * @version 0.1.0
  * @api 5.0.0
+ * @softdepend RiftalCustody
  * @description Touches a file from the main thread every second, so the instance's healthcheck can tell a hung main thread from a running one.
  */
 
+// The softdepend keeps RiftalCustody enabled until this plugin has disabled
+// (ADR 013, item 2).
+//
 // RakLib answers unconnected pings on its own thread, so a pong alone reads a
 // hung main thread as healthy. restart/raknet-ping.php also requires this
 // file to be fresh, and only a scheduler task, which runs only while the main
