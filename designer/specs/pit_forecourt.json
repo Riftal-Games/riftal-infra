@@ -1,0 +1,6 @@
+{
+  "world": "pit",
+  "bounds": {"min": [-30, 64, 156], "max": [30, 64, 184]},
+  "replace": "minecraft:air",
+  "block": "minecraft:stone_bricks"
+}

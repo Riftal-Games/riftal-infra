@@ -12,8 +12,8 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "6ab0f3caf401815fc1436ced89a73d22eda727fc0a8499899117344e9ebfb8c4",
-  "core_image": "sha256:679fc6aadb7cd30710a192af0d6bf4d9e71f9b1443fd89e2d0b0b5b0106dc1be",
+  "content_sha256": "93fb1b7b8abc4ce422a70a72e84b6576ec6e34948975345143720e1f292f6e16",
+  "core_image": "sha256:8672c80a865d90a69e3a85df30b6dadaeec142dfd8cdb91390fd102e7fc10ae3",
   "counts": {
     "pit_matches_handoff": {
       "01_read_back": {
@@ -75,14 +75,12 @@
         "ladders_ok": 94
       },
       "08_standable": {
-        "accepted_deviations": 1,
         "points": 248,
-        "points_ok": 247
+        "points_ok": 248
       },
       "09_walkable": {
-        "accepted_deviations": 1,
         "legs": 35,
-        "legs_ok": 34
+        "legs_ok": 35
       },
       "10_samples": {
         "samples": 5,
@@ -107,18 +105,25 @@
       }
     }
   },
-  "designbridge_commit": "54776eafb05ea6a174ceade12f52140f7a68deb8",
+  "designbridge_commit": "3d6e5ac61fad4d87646c04566c4e52c178324fdc",
   "generator": "void",
   "inputs": {
-    "levels/pit.json": "34d802d6e8a74383ee02a0a6974025f0ddaddc2699bdf7251178c91b8a46f8c3",
-    "pit/pit.sha256": "57d322e58a36198d3b9903e01e9d4f4a64e0d776042fe9a4e01ac41a6d9b2384",
+    "levels/pit.json": "784911380f9a710e8cc8322f88c9765785786fd1203c2b24a736763d9da08cbd",
+    "pit/pit.sha256": "ecde450f1b2d510c1eadac27a97348b35a4f58ff1d920727f8bdd510adbf4ea9",
     "sources/rift_prison/pins.json": "655a5dd5bf462173bfee2259e001480d0b3c25fef7ba0368be51faa6ffe11569",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
+    "specs/pit_forecourt.json": "4170b8494db19d449e34d083f590d7fbd4377a918a5422d0a3af40dc32b8f18f",
+    "specs/pit_station_anvil.json": "d8b4fa0e6a8d07df853f223055a0656ea32ed3eb6ef91d1337586ded0face9e8",
+    "specs/pit_station_furnace.json": "15b4fca1c3b4dc9d823d323e52dfdae7b577b661b449cc5647bc562909988441",
+    "specs/pit_station_shelves_back.json": "64fe19119e802e2c39ff878b39f698f9b8d73c96ee4ec6e63a91928e518657d5",
+    "specs/pit_station_shelves_north.json": "4a774ef1142d6124a98f70953c576b0d0373a8233906ff6b6307f49b2556c743",
+    "specs/pit_station_shelves_south.json": "15ef4c44ce068212113d0533920960d1997c5c2b6a9cf38058a9804764476f66",
+    "specs/pit_station_table.json": "6ece779005137a0339e29540f130492729892286201d72bf3df9fc3e4cde22a6",
     "specs/pit_stone.json": "4837da57428e5dafc435f8a358d14726e84b9fe94584afaba0c02f1ae8df205f",
     "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28"
   },
   "seed": 0,
-  "size_bytes": 13437313,
+  "size_bytes": 12735539,
   "structure": {
     "cells": 4255,
     "cells_sha256": "456e7d1079074dd8c7f9bf6628e73bc9d5f42b295cbdd5745084fcc980506739",
@@ -141,6 +146,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "563d02c5030d1d8e3634cbff2f1de7a7f9205010",
+  "toolkit_commit": "01f884db6f06df589bd0d74f1db1fdfbadf1ddbe",
   "zone": "pit"
 }

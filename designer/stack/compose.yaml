@@ -24,8 +24,9 @@ services:
       - "127.0.0.1:19140:19140/tcp"
     volumes:
       - designer-world:/data
+      # Holds DesignBridge.phar, built by `designer stack build-designbridge`.
+      # No DesignBridge source folder is mounted: it loads only as a phar.
       - ./plugins:/plugins
-      - ${DESIGNBRIDGE_SRC:-../../../riftal-game/designbridge}:/plugins/DesignBridge:ro
       # The one copy the dev stack loads too, so the two stacks can never
       # admit bots under different rules.
       - ../../images/plugins/RiftalDevBots.php:/plugins/RiftalDevBots.php:ro

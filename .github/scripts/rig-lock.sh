@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# The machine-wide rig lock the bot-proofs job shares with devtools/rig.js
-# (riftal-infra#1358). One in-distro rig or bot-proofs run holds it at a time,
-# because both start containers on the one docker engine of this distro. The
-# lock is flock(1) on one file; the kernel frees it when its holder exits, so no
-# crash leaves it stale.
+# This runner's own rig lock, which the bot-proofs job shares with devtools/rig.js
+# (riftal-infra#1358). It excludes only jobs of the runner container whose /tmp
+# holds the lock file, which run one at a time anyway, so it bounds nothing
+# across runners; each runner's sidecar has a daemon of its own (ADR 052 item 5).
+# A wait on it means a holder outlived its job in a persisting runner
+# container. The lock is flock(1) on one file; the kernel frees it when its
+# holder exits, so no crash leaves it stale.
 #
 # A flock lasts only as long as the process holding it, and each Actions step is
 # its own shell. The holder is therefore a detached process that the take verb
@@ -64,7 +66,7 @@ take_rig_lock() {
       wait "$pid" || code=$?
       rm -f "$dir/pid"
       if [ "$code" -eq "$RIG_LOCK_BUSY" ]; then
-        printf '::error::the rig lock %s stayed held by %s for %ss, so bot-proofs did not start; only one in-distro rig or bot-proofs run holds it at a time\n' \
+        printf '::error::the rig lock %s stayed held by %s for %ss, so bot-proofs did not start; a holder outlived its job in the runner container\n' \
           "$RIG_LOCK" "$(head -n 1 "$RIG_LOCK" 2>/dev/null)" "$seconds"
       else
         printf '::error::taking the rig lock %s failed: flock exited %s: %s\n' "$RIG_LOCK" "$code" "$(cat "$dir/err")"
@@ -77,8 +79,8 @@ take_rig_lock() {
 }
 
 # Refuses while a rig other than this job's has running containers on the
-# distro's docker. A rig left by `rig.js up` holds no lock, so the lock alone
-# does not exclude it. The same names rig.js checks.
+# runner's sidecar daemon. A rig left by `rig.js up` holds no lock, so the lock
+# alone does not exclude it. The same names rig.js checks.
 no_rig_up() {
   local out line rig
   if ! out="$(timeout 30 docker ps --filter name=riftal_smoke_ --format '{{.Names}}')"; then
@@ -88,7 +90,7 @@ no_rig_up() {
   while IFS= read -r line; do
     if [[ "$line" =~ ^riftal_smoke_([a-z0-9][a-z0-9-]*)(_mysql)?$ ]]; then
       rig="${BASH_REMATCH[1]}"
-      printf '::error::rig %s is up on docker, and only one in-distro rig runs at a time, so bot-proofs did not start; run `node devtools/rig.js down %s --engine docker` to clear it\n' "$rig" "$rig"
+      printf '::error::rig %s is up on this daemon, so bot-proofs did not start; run `node devtools/rig.js down %s --engine docker` to clear it\n' "$rig" "$rig"
       return 1
     fi
   done <<<"$out"

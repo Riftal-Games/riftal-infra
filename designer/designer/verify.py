@@ -686,3 +686,42 @@ def region_inside(inner: Bounds, outer: Bounds) -> Check:
     if outside:
         return Check(False, f"corner {outside[0]} is outside {outer.min}..{outer.max}", outside)
     return Check(True, "inside")
+
+
+def _chunk_span(box: Bounds) -> tuple[int, int] | str:
+    """The chunk count along x and z, or why ``box`` is not whole chunks on those axes; y is ignored."""
+    for axis, name in ((0, "x"), (2, "z")):
+        if box.min[axis] % 16 or (box.max[axis] + 1) % 16:
+            return f"{name} {box.min[axis]}..{box.max[axis]} is not chunk-aligned"
+    return (box.size[0] // 16, box.size[2] // 16)
+
+
+def _middle_chunk(box: Bounds) -> tuple[int, int]:
+    return ((box.min[0] >> 4) + (box.max[0] >> 4)) // 2, ((box.min[2] >> 4) + (box.max[2] >> 4)) // 2
+
+
+def plot_grid_valid(grid: Bounds, edge: Bounds) -> Check:
+    """The plots level's cell grid and its edge as the plots plugin reads them (spec 017, Plots level).
+
+    Each is whole chunks, square and an odd number of chunks per side, so it has a middle chunk. The grid lies
+    inside the edge on x and z and shares the edge's middle chunk. Y is ignored.
+    """
+    problems = []
+    for label, box in (("grid", grid), ("edge", edge)):
+        span = _chunk_span(box)
+        if isinstance(span, str):
+            problems.append(f"{label} {span}")
+        elif span[0] != span[1]:
+            problems.append(f"{label} is {span[0]} x {span[1]} chunks, not square")
+        elif span[0] % 2 == 0:
+            problems.append(f"{label} is {span[0]} chunks a side, which has no middle chunk")
+    if problems:
+        return Check(False, "; ".join(problems))
+    if any(grid.min[a] < edge.min[a] or grid.max[a] > edge.max[a] for a in (0, 2)):
+        return Check(
+            False,
+            f"grid {grid.min[0]},{grid.min[2]}..{grid.max[0]},{grid.max[2]} is not inside edge {edge.min[0]},{edge.min[2]}..{edge.max[0]},{edge.max[2]}",
+        )
+    if (centre := _middle_chunk(grid)) != (other := _middle_chunk(edge)):
+        return Check(False, f"grid centre chunk {centre} is not the edge's {other}")
+    return Check(True, f"{grid.size[0] // 16} chunks a side inside {edge.size[0] // 16}, centre chunk {centre}")

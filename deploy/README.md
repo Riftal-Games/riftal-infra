@@ -356,8 +356,19 @@ The shared database keeps its binary log for **30 days**
 The riftal-pm workspace's ADR 005 names the binlog as the only per-change
 history of a balance, and hands its retention to this repo (riftal-infra#268).
 
-These are `mysql:8`'s own defaults, and nothing in this repo sets them.
-Verified 2026-09-29 on `mysql:8` at repo digest
+The production compose, `production/compose.yaml`, sets the four that
+`mysql:8` would otherwise default, as `command:` flags on its `mysql` service:
+`--binlog-format=ROW`, `--binlog-row-image=FULL`,
+`--binlog-expire-logs-seconds=2592000` and `--binlog-expire-logs-auto-purge=ON`.
+They are flags only, so the image's entrypoint still starts `mysqld`. The log
+itself is on by default and the compose never turns it off.
+`.github/scripts/check_production_compose.py` refuses in CI a `mysql` service
+that lacks one of the four, sets one to another value or passes
+`--skip-log-bin`. The image is held by digest, so a pull moves nothing, and the
+flags keep a later digest bump from moving retention.
+
+The dev stack, `images/compose.yaml`, sets nothing and runs on `mysql:8`'s own
+defaults. Verified 2026-09-29 on `mysql:8` at repo digest
 `mysql@sha256:0744ee5ef89ce6ccfa13de3e579fe6b9e27f93dd70da9c06d2c908b1b193fb8d`,
 MySQL 8.4.11, a throwaway container started with no options:
 
@@ -366,13 +377,13 @@ log_bin=1 binlog_format=ROW binlog_row_image=FULL
 binlog_expire_logs_seconds=2592000 binlog_expire_logs_auto_purge=1
 ```
 
-`mysql:8` is a floating tag, so the default can move under us on a pull.
+`mysql:8` is a floating tag, so that default can move under us on a pull.
 `binlog-check.sh` reads those five values from a running server and fails,
 naming the setting, if any differs. Run it against a database before relying
-on its binlog as history, and against the production database definition
-when one exists, as part of bringing it up. `binlog-selftest.sh` runs it in CI
-against a default `mysql:8`, which must pass, and against one started with a
-one-day retention, which must fail.
+on its binlog as history. Against production it is step 4 of `GO-LIVE.md`,
+part of bringing it up. `binlog-selftest.sh` runs it in CI against a default
+`mysql:8`, which must pass, and against one started with a one-day retention,
+which must fail.
 
 What this means for backup and restore:
 
@@ -466,9 +477,8 @@ takes a privilege that instance still needs: every statement that uses it
 fails with ERROR 1142 or 1143. The check reads files and lists containers. It
 stops, starts and removes nothing.
 
-The check belongs in `/deploy-release` stage 1, before the migrations run. The
-skill does not run it yet; until the skill's wiring lands, whoever runs stage 1
-runs the check by hand and does not start the migrations on a refusal.
+The check runs in `/deploy-release` stage 1, before the migrations run, and a
+refusal stops the migrations from starting.
 
 Each `<tag>=<file>` names the `grants.sql` that tag's plugins were built from.
 The operator supplies it out of that tag's ops image. A tag in use with no
@@ -600,7 +610,7 @@ The image also carries what an instance needs to join a level (ADR 043):
   The build is refused before `docker build`, naming the zone, when that volume is
   missing, when its `level-manifest.json` `content_sha256` is not the lock's, when its
   file tree does not hash to the manifest's `tree_sha256`, or when the lock's
-  `core_image` is not the pinned core image's id on this daemon, so every zone is built
+  `core_image` is not the pinned core image's config digest on this daemon, so every zone is built
   and locked on the daemon that builds the release, against the pinned tag. A build
   with no lock at all is refused too. `LEVEL_LOCKS_DIR` and `LEVEL_VOLUME_PREFIX`
   override the locks directory and the volume prefix, which the self-tests use to
@@ -1012,6 +1022,35 @@ crash upload off, no dev path, the three publishes on a loopback default), and
 from its definition's, `command:` or flags set on the instance, a data volume
 that is not external, and any dev-only name. `selftest.sh` runs each rule against
 the fixture tree `.github/ci-fixtures/good/production/` with one mutation.
+
+## Secrets outside the repository
+
+`deploy/alpha/secrets.env.example` and `deploy/production/secrets.env.example`
+name every secret their compose reads, each as `NAME=` with nothing after it, and
+say where to put the real file before the first boot: outside any checkout, at
+`/etc/riftal/<alpha|production>/secrets.env`, mode 0600, passed with
+`docker compose --env-file`. A compose refuses an unset or empty secret with its
+name, and `.gitignore` ignores every `*.env` and `*.env.*` except `*.env.example`.
+
+`secrets-check.sh <compose> <example>` holds the two to each other: the example
+names exactly the compose's `${NAME:?}` secrets and no value, and a key such as
+`*_PASSWORD` or `*_TOKEN` takes only a required interpolation. With
+`--named-message` the refusal text must read `NAME is not set`, which the alpha
+compose follows. Where `docker compose` is present it also renders the compose
+once per secret with that secret unset and once empty, and requires each
+refusal to name it. `secrets-selftest.sh` runs the check against fixtures and
+against a fake docker that accepts, or refuses without a name.
+
+`history-credential-check.sh` searches every line ever added on every ref, not
+the working tree, for a private key, an AWS key id, a GitHub or Slack token, a
+URL with a password, and a credential name assigned a literal of 16 or more
+characters. It prints the commit and file and never the line. A value with a
+throwaway marker (`selftest`, `smoke`, `fake`, `fixture`, `sentinel`,
+`placeholder`, `example`, `hunter2`) passes, and so does a line holding a string
+from `credential-history-allow.txt`, which gives a reason for each. CI runs it in
+the `checks` job on a full clone, after `history-credential-selftest.sh` builds
+repositories with a planted, later removed credential and requires each to be
+found. A hit means the credential is rotated at its source first.
 
 ## Environment
 

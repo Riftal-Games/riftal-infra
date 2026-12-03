@@ -25,7 +25,7 @@ import numpy as np
 
 from designer.blocks import encode_rle, format_name, parse_name
 from designer.edits import MAX_LINE_BYTES, MAX_SET_BLOCKS
-from designer.region import MAX_EDGE, Bounds, Bounds2D
+from designer.region import EMPTY_Y, MAX_EDGE, Bounds, Bounds2D
 
 ALLOWED_BLOCKS = frozenset({
     "minecraft:air", "minecraft:stone", "minecraft:grass_block", "minecraft:dirt",
@@ -97,14 +97,14 @@ class FakeWorld:
         return np.broadcast_to(np.clip(15 - depth, 0, 15) << 4, bounds.shape).astype(np.uint8)
 
     def heightmap(self, bounds: Bounds2D) -> tuple[np.ndarray, np.ndarray]:
-        """DesignBridge's wire form: ``-1`` for an empty column, which a surface at y -1 shares, told apart by an air top."""
+        """DesignBridge's wire form: ``EMPTY_Y`` for an empty column, with an air top."""
         (x0, z0), (x1, z1) = bounds.min, bounds.max
         hi = max([self.HEIGHT - 1, *(y for _, y, _ in self.edits)])
         blocks = self.blocks(Bounds((x0, self.MIN_Y, z0), (x1, hi, z1)))
         solid = blocks != self.palette.index("minecraft:air")
         iy = solid.shape[0] - 1 - solid[::-1].argmax(axis=0)
         found = solid.any(axis=0)
-        return np.where(found, iy + self.MIN_Y, -1), np.where(found, np.take_along_axis(blocks, iy[None], axis=0)[0], 2)
+        return np.where(found, iy + self.MIN_Y, EMPTY_Y), np.where(found, np.take_along_axis(blocks, iy[None], axis=0)[0], 2)
 
 
 class FakeBridge:
@@ -372,9 +372,9 @@ class FakeBridge:
         entity = self.entities.get(args["entity_id"])
         if entity is None:
             raise FakeOpError("ENTITY_NOT_FOUND", f"no entity {args['entity_id']!r}")
+        if "world" in args and args["world"] != entity["world"]:
+            raise FakeOpError("BAD_ARGS", f"entity {args['entity_id']!r} is in {entity['world']!r}, not {args['world']!r}")
         entity["pos"] = list(args["pos"])
-        if "world" in args:
-            entity["world"] = args["world"]
         if "yaw" in args:
             entity["yaw"] = args["yaw"]
         return {}

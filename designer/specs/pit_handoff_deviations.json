@@ -17,11 +17,5 @@
     "layer 1 ladder at x 118 z -24: 1 of 20 blocks are not a ladder facing west, first minecraft:andesite at (118, 227, -24)": "The ladder ends one block under the rim walkway the hand-off lists as its top.",
     "layer 11 ladder at x 43 z 42: 14 of 20 blocks are not a ladder facing west, first minecraft:air at (43, 8, 42)": "The lower 14 blocks of the column are air.",
     "layer 13 ladder at x -38 z -30: 3 of 20 blocks are not a ladder facing east, first minecraft:iron_bars[minecraft:connection_east=false,minecraft:connection_north=true,minecraft:connection_south=true,minecraft:connection_west=false] at (-38, -25, -30)": "Three blocks of the column in the middle are iron bars."
-  },
-  "08_standable": {
-    "warp gate_outside at (0, 65, 162): minecraft:air below, minecraft:air to stand in, minecraft:air above": "The forecourt under the gate_outside warp is natural terrain, which the hand-off's structure does not carry."
-  },
-  "09_walkable": {
-    "gate_outside to gate_hall: start not standable, from (0, 65, 162) to (0, 68, 96)": "The forecourt under the gate_outside warp is natural terrain, which the hand-off's structure does not carry."
   }
 }

@@ -8,8 +8,12 @@ PyYAML.
 
 import importlib.util
 import pathlib
+import re
+import subprocess
 import sys
 import tempfile
+
+import yaml
 
 sys.dont_write_bytecode = True
 here = pathlib.Path(__file__).resolve().parent
@@ -174,7 +178,8 @@ cases = [
     ("no-job", rep("  bot-proofs:", "  other:"), "no job bot-proofs"),
     ("crlf", lambda text: text.replace("\n", "\r\n"), PASS),
     ("good-fixture", None, PASS),
-    ("ci.yml", None, "=10 step(s) ahead of step 11 (id pending) writing exposure=pending, all on the allowlist"),
+    ("ci.yml", None, "=11 step(s) ahead of step 12 (id pending) writing exposure=pending, all on the allowlist"),
+    ("ci.yml-refusal-line-extended", rep("so no bot or root listing container", "so no bot or root listing container; node devtools/bot.js"), "the run line 'printf '::error::ADR 052"),
 ]
 sources = [here.parent / "ci-fixtures/good/exposure-pending/pending-first.yml", here.parent / "workflows/ci.yml"]
 
@@ -191,6 +196,49 @@ for name, edit, want in cases:
     got = summary if accepts else "\n".join(errors)
     ok = bool(errors) != accepts and want.lstrip("=") in got
     print(f"  ok    {name}" if ok else f"::error::{name}: wanted '{want}', got: {got}")
+    failures += not ok
+
+
+REFUSAL = "Refuse bots until the sidecar listing is pinned"
+TAKE_LOCK = "Take this runner's rig lock"
+
+
+def refusal_problems(text):
+    """The step must carry no key but name and run, sit ahead of the rig lock,
+    and end the job with an ::error:: and status 1 when its run is executed."""
+    steps = yaml.safe_load(text)["jobs"]["bot-proofs"]["steps"]
+    names = [step.get("name") for step in steps]
+    if REFUSAL not in names:
+        return ["the refusal step is absent"]
+    at = names.index(REFUSAL)
+    step = steps[at]
+    problems = []
+    if set(step) != {"name", "run"}:
+        problems.append(f"the refusal step has keys {sorted(set(step) - {'name', 'run'})} beyond name and run")
+    if TAKE_LOCK not in names or at > names.index(TAKE_LOCK):
+        problems.append("the refusal step is not ahead of the rig lock")
+    ran = subprocess.run(["sh", "-c", str(step.get("run", ""))], capture_output=True, text=True, check=False)
+    if ran.returncode != 1 or "::error::" not in ran.stdout:
+        problems.append(f"the refusal step exits {ran.returncode} and prints {ran.stdout!r}, not an ::error:: and status 1")
+    return problems
+
+
+ci_text = (here.parent / "workflows/ci.yml").read_text(encoding="utf-8")
+STEP_HEAD = f"      - name: {REFUSAL}\n"
+STEP = re.search(re.escape(STEP_HEAD) + r"        run: \|\n.*?          exit 1\n\n", ci_text, re.S)[0]
+refusal_cases = [
+    ("refusal-step-as-committed", ci_text, None),
+    ("refusal-step-removed", ci_text.replace(STEP, "", 1), "the refusal step is absent"),
+    ("refusal-step-exits-zero", ci_text.replace(STEP, STEP.replace("exit 1", "exit 0"), 1), "not an ::error:: and status 1"),
+    ("refusal-step-silent", ci_text.replace("::error::ADR 052", "ADR 052", 1), "not an ::error:: and status 1"),
+    ("refusal-step-conditional", ci_text.replace(STEP_HEAD, STEP_HEAD + "        if: false\n", 1), "keys ['if'] beyond name and run"),
+    ("refusal-step-after-the-lock", ci_text.replace(STEP, "", 1).replace("      - name: No rig is left up on docker\n", STEP + "      - name: No rig is left up on docker\n", 1), "not ahead of the rig lock"),
+]
+for name, text, want in refusal_cases:
+    assert want is None or text != ci_text, f"{name}: the edit changed nothing"
+    got = "; ".join(refusal_problems(text))
+    ok = (not got) if want is None else want in got
+    print(f"  ok    {name}" if ok else f"::error::{name}: wanted {want!r}, got: {got or 'no problem'}")
     failures += not ok
 errors, _ = order.check(str(here / "absent.yml"))
 failures += not any("cannot read" in error for error in errors)

@@ -1,0 +1,123 @@
+# The closed alpha: mysql, one instance on the release image, backup and
+# migrate on the backup image under the same tag (spec 025, ADR 045).
+# Every secret is a ${NAME:?} so an unset or empty one stops `up` by name.
+# Data volumes are external and named by variables, so a self-test can point
+# the same file at throwaway volumes without editing it.
+volumes:
+  riftal-alpha-mysql:
+    external: true
+    name: ${ALPHA_MYSQL_VOLUME:-riftal-alpha-mysql}
+  riftal-alpha-data:
+    external: true
+    name: ${ALPHA_DATA_VOLUME:-riftal-alpha-data}
+  riftal-alpha-sets:
+    external: true
+    name: ${ALPHA_SETS_VOLUME:-riftal-alpha-sets}
+  riftal-capture:
+    name: ${ALPHA_CAPTURE_VOLUME:-riftal-alpha-capture}
+
+networks:
+  riftal-alpha: {}
+
+services:
+  mysql:
+    image: mysql@sha256:0744ee5ef89ce6ccfa13de3e579fe6b9e27f93dd70da9c06d2c908b1b193fb8d
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is not set}
+      MYSQL_DATABASE: riftal_alpha
+    volumes:
+      - riftal-alpha-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    mem_limit: 1G
+    cpus: 1
+    networks:
+      - riftal-alpha
+
+  alpha:
+    image: riftal/pocketmine-mp:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
+    env_file:
+      - ../../instances/alpha/instance.env
+    environment:
+      RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?RIFTAL_DB_PASSWORD_ACCOUNTS is not set}
+      RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?RIFTAL_DB_PASSWORD_MINES is not set}
+      RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?RIFTAL_DB_PASSWORD_RANKS is not set}
+      RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?RIFTAL_DB_PASSWORD_ECONOMY is not set}
+      RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?RIFTAL_DB_PASSWORD_CELLS is not set}
+      RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS:?RIFTAL_DB_PASSWORD_EFFECTS is not set}
+    ports:
+      - "${ALPHA_BIND:-127.0.0.1}:19132:19132/udp"
+      - "${ALPHA_BIND:-127.0.0.1}:19132:19132/tcp"
+      - "${ALPHA_BIND:-127.0.0.1}:19140-19160:19140-19160/udp"
+    restart: on-failure
+    stdin_open: true
+    depends_on:
+      mysql:
+        condition: service_healthy
+      backup:
+        condition: service_started
+    volumes:
+      - riftal-alpha-data:/data
+      - riftal-capture:/capture:ro
+    mem_limit: 4G
+    cpus: 4
+    networks:
+      - riftal-alpha
+
+  backup:
+    image: riftal/backup:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: backup
+      MYSQL_PASSWORD: ${RIFTAL_DB_PASSWORD_BACKUP:?RIFTAL_DB_PASSWORD_BACKUP is not set}
+      MYSQL_DATABASE: riftal_alpha
+      BACKUP_RETENTION: ${BACKUP_RETENTION:-10}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
+      PARTIAL_MAX_AGE_MINUTES: ${PARTIAL_MAX_AGE_MINUTES:-360}
+      LOCK_MAX_AGE_MINUTES: ${LOCK_MAX_AGE_MINUTES:-90}
+      CAPTURE_ACK_TIMEOUT_SECONDS: ${CAPTURE_ACK_TIMEOUT_SECONDS:-60}
+      CAPTURE_HOLD_MAX_SECONDS: ${CAPTURE_HOLD_MAX_SECONDS:-900}
+      CAPTURE_FENCE_MAX_SECONDS: ${CAPTURE_FENCE_MAX_SECONDS:-1800}
+      FENCE_TEST_STALL_SECONDS: ${FENCE_TEST_STALL_SECONDS:-0}
+    volumes:
+      - riftal-alpha-sets:/backups
+      - riftal-capture:/capture
+      - riftal-alpha-data:/worlds/riftal-alpha-data:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 1G
+    cpus: 1
+    networks:
+      - riftal-alpha
+
+  migrate:
+    image: riftal/backup:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
+    profiles: [ops]
+    command: ["bash", "-c", "/opt/riftal/ops/deploy/binlog-check.sh && exec /opt/riftal/ops/migrations/run-migrations.sh"]
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is not set}
+      MYSQL_DATABASE: riftal_alpha
+      MIGRATIONS_DIR: /opt/riftal/sql/migrations
+      GRANTS_FILE: /opt/riftal/sql/grants.sql
+      RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?RIFTAL_DB_PASSWORD_ACCOUNTS is not set}
+      RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?RIFTAL_DB_PASSWORD_MINES is not set}
+      RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?RIFTAL_DB_PASSWORD_RANKS is not set}
+      RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?RIFTAL_DB_PASSWORD_ECONOMY is not set}
+      RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?RIFTAL_DB_PASSWORD_CELLS is not set}
+      RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS:?RIFTAL_DB_PASSWORD_EFFECTS is not set}
+      RIFTAL_DB_PASSWORD_BACKUP: ${RIFTAL_DB_PASSWORD_BACKUP:?RIFTAL_DB_PASSWORD_BACKUP is not set}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 1G
+    cpus: 1
+    networks:
+      - riftal-alpha

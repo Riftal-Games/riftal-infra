@@ -33,3 +33,68 @@ fixture_tree() {
 fixture_lock() {
   printf '{"zone": "%s", "content_sha256": "%s", "core_image": "%s"}\n' "$2" "$3" "$4" >"$1/$2.lock.json"
 }
+
+# $1 a file to write. A PHP script, run as `php stub.php <out dir> <version>`,
+# that writes one stub phar for each plugin of the release roster. RiftalCustody
+# loads at STARTUP so images/loads-check.sh finds it enabled before any level is
+# prepared, as the real plugin is.
+fixture_stub_php() {
+  cat >"$1" <<'PHP'
+<?php
+[, $out, $version] = $argv;
+$files = [
+  'RiftalCustody.phar' => ['RiftalCustody', null],
+  'RiftalAccounts.phar' => ['RiftalAccounts', 'RiftalContracts'],
+  'contracts.phar' => ['RiftalContracts', null],
+  'RiftalEffects.phar' => ['RiftalEffects', 'RiftalContracts, RiftalAccounts'],
+  'RiftalMines.phar' => ['RiftalMines', 'RiftalContracts'],
+  'RiftalRanks.phar' => ['RiftalRanks', 'RiftalContracts'],
+  'RiftalCells.phar' => ['RiftalCells', 'RiftalContracts'],
+  'RiftalEconomy.phar' => ['RiftalEconomy', 'RiftalContracts'],
+  'RiftalGangs.phar' => ['RiftalGangs', 'RiftalContracts'],
+  'RiftalRiots.phar' => ['RiftalRiots', 'RiftalContracts'],
+  'RiftalPlots.phar' => ['RiftalPlots', 'RiftalContracts'],
+  'RiftalAnvil.phar' => ['RiftalAnvil', 'RiftalContracts'],
+  'RiftalLogo.phar' => ['RiftalLogo', 'RiftalContracts'],
+];
+foreach ($files as $file => [$name, $depend]) {
+  $phar = new Phar("$out/$file");
+  $yml = "name: $name\nversion: $version\nmain: Stub\\$name\\Main\napi: 5.0.0\n";
+  if ($name === 'RiftalCustody') {
+    $yml .= "load: STARTUP\n";
+  }
+  $phar->addFromString('plugin.yml', $depend === null ? $yml : $yml . "depend: [$depend]\n");
+  $phar->addFromString('src/Stub/' . $name . '/Main.php',
+    "<?php\nnamespace Stub\\$name;\nclass Main extends \\pocketmine\\plugin\\PluginBase {}\n");
+}
+PHP
+}
+
+# $1 an empty volume, $2 a zone, $3 a scratch directory. Boots the core image
+# once with --level-name=$2 on a flat level, stops it and leaves the level in
+# the volume's worlds/$2. The container has no network.
+fixture_generate_level() {
+  local vol="$1" zone="$2" scratch="$3" log="$3/gen-$2.log" fifo="$3/gen-$2.stdin" pid i
+  mkfifo "$fifo"
+  docker run -i --rm --name "riftal_smoke_gen_$$_$zone" -m 2g --cpus 2 --network none -v "$vol:/data" \
+    -e "POCKETMINE_ARGS=--level-name=$zone --level-type=flat --xbox-auth=false --auto-report.enabled=0" \
+    "$CORE_IMAGE" <"$fifo" >"$log" 2>&1 &
+  pid=$!
+  exec 4>"$fifo"
+  for i in $(seq 1 120); do
+    grep -q 'Done (' "$log" && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  { echo stop >&4; } 2>/dev/null || true
+  exec 4>&-
+  for i in $(seq 1 90); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  wait "$pid" || true
+  if ! grep -q 'Stopping other threads' "$log"; then
+    printf '::error::generating level %s did not reach its shutdown line: %s\n' "$zone" "$(tail -5 "$log")"
+    return 1
+  fi
+}

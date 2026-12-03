@@ -5,9 +5,9 @@
 # names the binlog as the only per-change history of a balance, so a server
 # that quietly keeps less is a lost audit trail, found only when it is needed.
 #
-# The values are mysql:8's own defaults. Nothing sets them, which is why this
-# check exists: `mysql:8` is a floating tag, and a new release that moves a
-# default would move ours with it and say nothing.
+# The production compose sets four of them as flags. The dev stack sets none and
+# runs on mysql:8's own defaults, a floating tag whose new release could move a
+# default and say nothing, so a running server is read, never assumed.
 set -euo pipefail
 
 MYSQL_HOST="${MYSQL_HOST:?MYSQL_HOST is required}"

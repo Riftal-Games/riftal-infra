@@ -107,7 +107,7 @@ RUN_LINES = frozenset(
     r"""
 . .github/scripts/bot-proofs-checks.sh
 runner_tools_present
-wslconfig_bridged
+sidecar_proofs
 bots_stopped_clear
 printf 'exposure=no-bots\n' >> "$GITHUB_OUTPUT"
 if ! address="$(eth0_address)"; then
@@ -116,6 +116,7 @@ exit 1
 fi
 printf 'eth0 address %s\n' "$address"
 printf 'address=%s\n' "$address" >> "$GITHUB_OUTPUT"
+printf '::error::ADR 052 items 2b, 2c and 6b are not in place, so no bot or root listing container starts on a sidecar\n'
 bash .github/scripts/ci-docker-label.sh
 . images/devtools-image.sh
 devtools_extract "$RUNNER_TEMP/riftal-devtools"

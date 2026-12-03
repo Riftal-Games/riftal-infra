@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=362
+EXPECTED_ASSERTIONS=372
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1163,6 +1163,16 @@ production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.
 production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql@sha256:0000#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: ${MYSQL_IMAGE:-mysql:latest}#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i '/--binlog-expire-logs-seconds=/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i 's/--binlog-expire-logs-seconds=2592000/--binlog-expire-logs-seconds=86400/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i '/--binlog-format=/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i 's/--binlog-row-image=FULL/--binlog-row-image=MINIMAL/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG sed -i 's/--binlog-expire-logs-auto-purge=ON/--binlog-expire-logs-auto-purge=OFF/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-format=ROW' '      - --skip-log-bin'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-expire-logs-seconds=' '      - --binlog_expire_logs_seconds=86400'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-format=ROW' '      - --skip_log_bin'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-expire-logs-auto-purge=' '      - --skip-binlog-expire-logs-auto-purge'
+production_case PRODUCTION_MYSQL_BINLOG add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    entrypoint: ["mysqld", "--skip-log-bin"]'
 production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:latest#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_INSTANCE_UNPINNED sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp#' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_INSTANCE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$PRODUCTION_COMPOSE"

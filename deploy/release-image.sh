@@ -35,7 +35,7 @@
 # is refused, naming the zone, before docker build when the volume is missing,
 # its manifest's content_sha256 differs from the lock's, its tree does not hash
 # to its manifest's tree_sha256, or the lock's core_image is not the pinned
-# image's id on this daemon. The labels org.riftal.world-index-sha256 and
+# image's config digest on this daemon. The labels org.riftal.world-index-sha256 and
 # org.riftal.levels (<zone>=<content_sha256>:<tree_sha256>, comma separated)
 # record them.
 #
@@ -120,10 +120,14 @@ NOT_CARRIED_SCRIPTS=(
   deploy/wipe-selftest.sh deploy/wipe-volumes-selftest.sh
   deploy/write-latency-probe-selftest.sh deploy/write-latency-selftest.sh
   deploy/transfer-images.sh deploy/transfer-images-selftest.sh deploy/level-venue.sh
-  deploy/level-venue-selftest.sh
-  migrations/selftest.sh images/core-image.sh images/core-image-selftest.sh
+  deploy/level-venue-selftest.sh deploy/image-config-digest-selftest.sh
+  deploy/rollback-check.sh deploy/rollback-selftest.sh migrations/selftest.sh
+  images/core-image.sh images/core-image-selftest.sh
   images/custody-selftest.sh images/devtools-image.sh images/dump-login-selftest.sh
   images/refresh-riftal-game-snapshot.sh images/resource-pack-selftest.sh
+  deploy/alpha-selftest.sh deploy/alpha-selftest-lib.sh deploy/alpha-selftest-lib-selftest.sh
+  deploy/secrets-check.sh deploy/secrets-selftest.sh
+  deploy/history-credential-check.sh deploy/history-credential-selftest.sh
 )
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game
@@ -200,6 +204,29 @@ manifest_digest() {
   fi
 }
 
+# $1 an image reference. Prints sha256:<hex> of the image's config blob, read
+# from a docker save. .Id is that digest on a classic graphdriver and the
+# manifest digest on a containerd store, and a level lock records the config
+# digest (ADR 009 item 11), so ids are never compared as the daemon reports them.
+image_config_digest() {
+  local tmp cfg sum
+  tmp="$(mktemp -d)" || return 1
+  if ! docker image save -o "$tmp/image.tar" "$1"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  cfg="$(tar -xOf "$tmp/image.tar" manifest.json | jq -r 'if type == "array" and length == 1 then .[0].Config else empty end')" || cfg=""
+  if [ -z "$cfg" ] || ! sum="$(tar -xOf "$tmp/image.tar" "$cfg" | sha256sum | cut -d' ' -f1)" || ! [[ "$sum" =~ ^[0-9a-f]{64}$ ]]; then
+    rm -rf "$tmp"
+    printf '::error::image %s: no config blob can be read from its docker save
+' "$1" >&2
+    return 1
+  fi
+  rm -rf "$tmp"
+  printf 'sha256:%s
+' "$sum"
+}
+
 # $1 a level folder. Prints the tree hash seed-levels.sh checks it against.
 tree_sha256() {
   (
@@ -226,7 +253,7 @@ bake_level() {
     printf '::error::zone %s: %s is not one lock object naming this zone with a 64-digit content_sha256 and a core_image\n' "$zone" "$lock"
     return 1
   fi
-  core_id="$(docker image inspect --format '{{.Id}}' "$CORE_IMAGE")" || return 1
+  core_id="$(image_config_digest "$CORE_IMAGE")" || return 1
   if [ "$want_core" != "$core_id" ]; then
     printf '::error::zone %s: its lock was built on core image %s, and the pinned %s is %s on this daemon; build and lock the zone against the pin\n' \
       "$zone" "$want_core" "$CORE_IMAGE" "$core_id"

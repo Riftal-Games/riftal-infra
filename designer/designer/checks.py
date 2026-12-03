@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,16 +13,18 @@ from typing import Any
 import numpy as np
 import yaml
 
+from designer import fills
 from designer.bridge import Bridge, BridgeOpError, JobError
 from designer.builders.mine_spec import MineSpec
 from designer.config import PROJECT_ROOT, REPORTS_DIR
 from designer.coords import int_coord, whole_int
 from designer.custody import offdisk_clear
 from designer.pit_handoff import Handoff, build_box, pit_matches_handoff, source_cells
+from designer.plot_gate import plot_gate_valid
 from designer.region import Bounds, LightRegion, Region, fetch_light, fetch_region
 from designer.structure import StructureSpec
 from designer.verify import MARGIN_Y, WALK_SPEED, Check, Pos, entity_clear, light_ok, mine_valid, no_holes, path_exists
-from designer.verify import region_inside, travel_time, warp_safe
+from designer.verify import plot_grid_valid, region_inside, travel_time, warp_safe
 from designer.world_index import NAME_RE, NamedRegion, WorldIndex, resolve_at
 
 VERSION = 1
@@ -39,11 +41,13 @@ KINDS: dict[str, tuple[tuple[str, ...], dict[str, str], tuple[str, ...]]] = {
     "warp_safe": (("at",), {}, ()),
     "entity_clear": (("at",), {}, ()),
     "region_inside": (("inner", "outer"), {}, ()),
+    "plot_grid_valid": (("grid", "edge"), {}, ()),
     "light_ok": (("region", "min_level"), {}, ("kind",)),
     "no_holes": (("region", "floor_y"), {}, ("inset",)),
     "mine_valid": (("region", "spec"), {}, ()),
     "offdisk_clear": (("world",), {}, ()),
-    "pit_matches_handoff": (("world", "spec"), {}, ("deviations",)),
+    "pit_matches_handoff": (("world", "spec"), {}, ("deviations", "additions")),
+    "plot_gate_valid": (("world", "location", "max_plot_side_chunks", "border_chunks"), {}, ()),
 }
 TOP_LEVEL = ("version", "defaults", "checks")
 DEFAULT_KEYS = sorted({source for _, optional, _ in KINDS.values() for source in optional.values()})
@@ -190,7 +194,7 @@ def _needs(index: WorldIndex, spec: CheckSpec) -> tuple[str, Bounds, bool] | Non
     if spec.kind in ("warp_safe", "entity_clear"):
         world, pos = _at(index, spec.args["at"])
         return world, Bounds.from_center(pos, SAFETY_SIZE), False
-    if spec.kind in ("region_inside", "offdisk_clear"):
+    if spec.kind in ("region_inside", "plot_grid_valid", "offdisk_clear", "plot_gate_valid"):
         return None
     if spec.kind == "pit_matches_handoff":
         return index.world(str(spec.args["world"])).name, build_box(_pit_spec(spec.args), PROJECT_ROOT), False
@@ -207,9 +211,9 @@ def check_world(index: WorldIndex, spec: CheckSpec) -> str | None:
         need = _needs(index, spec)
         if need is not None:
             return need[0]
-        if spec.kind == "offdisk_clear":
+        if spec.kind in ("offdisk_clear", "plot_gate_valid"):
             return index.world(str(spec.args["world"])).name
-        return _region(index, spec.args["inner"]).world
+        return _region(index, spec.args["grid" if spec.kind == "plot_grid_valid" else "inner"]).world
     except (KeyError, ValueError):
         return None
 
@@ -320,6 +324,18 @@ def _run_inside(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Che
     return region_inside(_region(index, args["inner"]).bounds, _region(index, args["outer"]).bounds)
 
 
+def _run_plot_grid(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
+    """The plots plugin finds each region by its tag in the level and refuses zero or several, so the tags are part of the check."""
+    grid, edge = _region(index, args["grid"]), _region(index, args["edge"])
+    if grid.world != edge.world:
+        return Check(False, f"grid {grid.name!r} is in {grid.world!r} but edge {edge.name!r} is in {edge.world!r}")
+    for tag, named in (("plot_grid", grid), ("world_edge", edge)):
+        tagged = sorted(r.name for r in index.regions_tagged(tag) if r.world == named.world)
+        if tagged != [named.name]:
+            return Check(False, f"{named.world!r} must hold exactly one region tagged {tag!r}, {named.name!r}; it holds {tagged}")
+    return plot_grid_valid(grid.bounds, edge.bounds)
+
+
 def _run_light(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
     named = _region(index, args["region"])
     view = ctx.region(named.world, named.bounds)
@@ -359,16 +375,24 @@ def _run_pit(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
     spec, zone = _pit_spec(args), index.world(str(args["world"])).name
     if spec.world != zone:
         raise ValueError(f"{args['spec']} builds {spec.world!r}, not {zone!r}")
-    ref = Handoff.load(spec, PROJECT_ROOT)
+    paths = [PROJECT_ROOT / str(name) for name in args.get("additions", [])]
+    if missing := [p for p in paths if not p.is_file()]:
+        raise ValueError(f"addition {missing[0]} does not exist")
+    ref = replace(Handoff.load(spec, PROJECT_ROOT), additions=fills.additions([json.loads(p.read_text(encoding="utf-8")) for p in paths]))
     docs = source_cells(PROJECT_ROOT / spec.source / spec.file, spec)
     return pit_matches_handoff(ctx.region(zone, ref.box), ref, docs, _accepted(args))
 
 
+def _run_gate(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
+    sides = (whole_int(args[k], f"{k} must be an integer") for k in ("max_plot_side_chunks", "border_chunks"))
+    return plot_gate_valid(index, index.world(str(args["world"])).name, str(args["location"]), *sides)
+
+
 CHECK_RUNNERS: dict[str, Callable[[RunContext, WorldIndex, dict[str, Any]], Check]] = {
     "path_exists": _run_path, "travel_time": _run_travel, "warp_safe": _run_safety(warp_safe),
-    "entity_clear": _run_safety(entity_clear), "region_inside": _run_inside, "light_ok": _run_light,
+    "entity_clear": _run_safety(entity_clear), "region_inside": _run_inside, "plot_grid_valid": _run_plot_grid, "light_ok": _run_light,
     "no_holes": _run_holes, "mine_valid": _run_mine, "offdisk_clear": _run_offdisk,
-    "pit_matches_handoff": _run_pit,
+    "pit_matches_handoff": _run_pit, "plot_gate_valid": _run_gate,
 }
 
 

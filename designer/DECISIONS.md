@@ -1141,3 +1141,44 @@ text is counted under `accepted_deviations` in the lock and does not fail the bu
 longer finds fails it, and a defect of the same ladder that reads differently, say one more missing block, is
 not the listed text and fails. So the list can only shrink toward a fixed hand-off. The builder fixes these
 (plan section 14.1) and the pins and the list are refreshed together.
+
+## 2026-12-01 The plots level is a bedrock floor under the generator, and `plot_grid_valid` gates its two regions (#352)
+
+Spec 017 puts the plots level's bounds at the grid's 63 x 63 chunks, but terrain the generator populates differs
+between two builds of one seed, so a hash over its surface would never reproduce. The recipe's bounds are the
+bottom layer, y -64, which one `fill_box` of bedrock writes in full, so `content_sha256` covers a floor the build
+owns and says nothing of the terrain above it. `plots_grid` and `plots_edge` are committed index entries and no
+step builds them. `plot_grid_valid` reads both from the built index and fails on a second region of either tag in
+the level, a box that is not whole chunks, not square or even-sided, a grid outside its edge on x or z, and a
+middle chunk that differs. Y is not compared, because the plots plugin ignores it.
+
+## 2026-12-01 The committed index holds the builder's `lumber` region, not a hand-defined yard (#312)
+
+The committed index carries `lumber`, the region `build_mine` emits for `specs/lumber.json`: the outer box
+`-10,38,-10` to `10,52,10`, tags `mine` and `safe_zone`, meta `reset_percent` 60. It replaces
+`lumber_safe_zone`, whose box was wider than the mine. A level build refuses a committed entry it does not
+reproduce exactly, so a test holds the committed entry to the builder's output. RiftalRiots makes a world
+safe from any region of it tagged `safe_zone` and reads the tag and the world, never the name or the box, so
+the smaller box changes no riot. No check names the box.
+
+## 2026-12-01 The plots gate stands above the recipe's bounds, and `plot_gate_valid` owns the gate (#1524)
+
+Spec 032. The recipe's `arch` step runs after the bedrock floor and writes the gate column, y 50 to 77 over the
+sea bed at x 56..72, z -12..6, well above the bounds' y -64. The bounds stay the floor plane. A box that held the
+column too would span the generator's terrain, which differs between two builds of one seed (the entry above), so
+`content_sha256` could never be reproduced. The gate is held instead by its spec and the `mine_stone` palette in
+the lock's `inputs`, and by the zone's checks: `warp_safe` at `prison_gate`, `path_exists` from it into the opening,
+`offdisk_clear` and `plot_gate_valid`. The pregen margin covers the column, because it lies inside the grid's chunks.
+
+`plot_gate_valid` reads the gate and nothing else. `plot_grid_valid` already
+refuses a grid or edge that is not whole chunks, square, odd-sided, nested and concentric, and a second region of
+either tag, so the gate check takes those as valid. It refuses a `plot_gate` region that is not the only one, meets
+a reserved cell square (the maths of riftal-game's `PlotGrid`), meets a `pvp_zone`, leaves the edge or lacks
+`prison_gate`. Both run on every plots build.
+
+The seed puts open water five blocks deep at the gate's site, so the pad stands one block over the sea surface
+(`floor_y` 63) on the sea bed. A change of seed or site moves `specs/plots_gate.json` and nothing else.
+
+The pit's forecourt floor (`specs/pit_forecourt.json`) replaces air only. The read-back (check 01) takes it as
+`additions` and expects its block where the source has air, which closes the two deviations the `gate_outside`
+warp needed.

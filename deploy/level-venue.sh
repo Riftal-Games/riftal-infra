@@ -167,7 +167,7 @@ release() {
   name_phars
   GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$GAME_DIR/lib/resources/sql/grants.sql" \
     MIGRATIONS_DIR="$GAME_DIR/lib/resources/sql/migrations" \
-    "$RELEASE_SCRIPT" "$PHARS_DIR/named" | tee "$out"
+    bash "$RELEASE_SCRIPT" "$PHARS_DIR/named" | tee "$out"
   tag="$(sed -n 's/^release image \([^ ]*\) (\(sha256:[0-9a-f]*\)) built from .*$/\1/p' "$out")"
   id="$(sed -n 's/^release image \([^ ]*\) (\(sha256:[0-9a-f]*\)) built from .*$/\2/p' "$out")"
   bid="$(sed -n 's/^ops image \([^ ]*\) (\(sha256:[0-9a-f]*\))$/\2/p' "$out")"
@@ -221,10 +221,26 @@ main() {
   release
 }
 
-# $1 a workflow. Prints the riftal-game sha its source action is pinned to,
-# which is the commit of the tree that action hands the job.
+# $1 a workflow. Prints the ref of each step whose repository is
+# Riftal-Games/riftal-game, when that ref is a full lowercase sha. A branch or
+# tag prints nothing.
 workflow_game_commit() {
-  sed -n 's|^ *uses: Riftal-Games/riftal-game/\.github/actions/source@\([0-9a-f]\{40\}\)\( .*\)\{0,1\}$|\1|p' "$1"
+  awk '
+    function flush() {
+      if (repo == "Riftal-Games/riftal-game" && length(ref) == 40 && ref ~ /^[0-9a-f]+$/) print ref
+      repo = ""; ref = ""
+    }
+    /^ *- / { flush() }
+    {
+      line = $0
+      sub(/^[ -]*/, "", line)
+      sub(/ +#.*$/, "", line)
+      sub(/ +$/, "", line)
+      if (line ~ /^repository: /) { repo = line; sub(/^repository: */, "", repo) }
+      if (line ~ /^ref: /) { ref = line; sub(/^ref: */, "", ref) }
+    }
+    END { flush() }
+  ' "$1"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

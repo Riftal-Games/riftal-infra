@@ -39,12 +39,28 @@ jobs:
     # covers twice the idle time of the whole job, not 2.6 times. A concurrency
     # group cannot serialise this job: it queues one pending run and cancels
     # the others, and it cannot see another repo's builds.
-    timeout-minutes: 60
+    #
+    # The alpha compose self-test is bounded at 20 minutes by its own step and
+    # runs inside this job, so the job allows 75.
+    timeout-minutes: 75
 
     steps:
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
       # what runs with this job's token.
+      # The history check reads every commit, so the clone is not shallow, and
+      # no step here pushes, so no token stays in .git/config.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Throwaway git repositories in a temporary directory, so no container
+      # is involved and no engine fault can mask it.
+      - name: Self-test, prove the history credential check can fail
+        run: bash deploy/history-credential-selftest.sh
+
+      - name: No credential was ever committed to this repository
+        run: bash deploy/history-credential-check.sh
 
       # Reads fixtures only, so it runs before any step that starts a
       # container and no engine fault can mask it.
@@ -83,6 +99,19 @@ jobs:
           bash deploy/instance-levels-check-selftest.sh
           bash deploy/instance-levels-check.sh
 
+      # A fake docker and fixture files only, so it also runs before any
+      # container step.
+      - name: Self-test, prove the secrets example check can fail
+        run: bash deploy/secrets-selftest.sh
+
+      # docker compose config only, so no container starts. The alpha compose
+      # names its refusals; the production one does not, and docker names the
+      # variable in either.
+      - name: Secrets examples name every secret their composes read, and compose refuses each one missing
+        run: |
+          bash deploy/secrets-check.sh --named-message deploy/alpha/compose.yaml deploy/alpha/secrets.env.example
+          bash deploy/secrets-check.sh deploy/production/compose.yaml deploy/production/secrets.env.example
+
       # Synthetic timings and fixture configs only, so it also runs before any
       # container step.
       - name: Write latency check self-test
@@ -92,6 +121,19 @@ jobs:
       # and it also runs before any container step.
       - name: Image transfer self-test
         run: bash deploy/transfer-images-selftest.sh
+
+      # A fake runtime that keeps containers as files, so no daemon is involved.
+      - name: Image rollback check self-test
+        run: bash deploy/rollback-selftest.sh
+
+      # A fake docker that writes saves, so no daemon is involved.
+      - name: Image config digest self-test
+        run: bash deploy/image-config-digest-selftest.sh
+
+      # Fixture text and /usr/bin/jq only, so it also runs before any container
+      # step.
+      - name: Alpha compose self-test checks, prove each can fail
+        run: bash deploy/alpha-selftest-lib-selftest.sh
 
       # Before any step that starts a container, so every one of them carries
       # this job's label for the sweep at the end.
@@ -308,6 +350,13 @@ jobs:
         timeout-minutes: 25
         run: bash deploy/ops-image-selftest.sh
 
+      # spec 025 criterion 8. Runs deploy/alpha/compose.yaml itself: two builds,
+      # a save and a load, four MySQL starts and two instance boots. Its
+      # publishes bind this runner's sidecar on 127.0.0.1 and nothing connects.
+      - name: Alpha compose runs from the loaded images and restores its own backup
+        timeout-minutes: 20
+        run: bash deploy/alpha-selftest.sh
+
       # Each scenario has its own mysql:8, and they run seven at a time. The bound
       # stops one wedged container spending the job's 60 minutes.
       - name: Level replace runbook script exits self-test
@@ -385,6 +434,11 @@ jobs:
       - name: bot-proofs takes the rig lock before a container and releases it last
         run: uv run --frozen --project designer python .github/scripts/rig_lock_job.py
 
+      # GitHub refuses to load a workflow that is not valid YAML, and the only
+      # sign is a failed run with no jobs.
+      - name: Every workflow file parses as YAML
+        run: uv run --frozen --project designer python -I .github/scripts/workflows_parse.py
+
       # Riots treats a world as safe once any region in it carries safe_zone, so
       # a ranked mine without one is open PvP and a contested world with one is
       # not contested. Standard library only; uv run supplies the interpreter.
@@ -394,14 +448,21 @@ jobs:
       - name: Every ranked world has a safe_zone region and contested has none
         run: uv run --frozen --project designer python -I .github/scripts/safe_zones.py
 
+      # Compose's containers carry no job label, so the sweep below does not
+      # find them.
+      - name: Remove the alpha compose self-test's project
+        if: always()
+        run: bash deploy/alpha-selftest.sh --reap
+
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
       - name: Remove this job's containers
         if: always()
         run: bash .github/scripts/ci-container-sweep.sh
 
-  # Decides whether bot-proofs has a bot to stop. It starts nothing, and a
-  # failure or an empty output leaves bot-proofs running.
+  # Decides whether bot-proofs has a bot to stop. It starts nothing. While
+  # bot-proofs is switched off its output gates nothing. riftal-infra#1595
+  # gates bot-proofs on this job's serves output.
   bot-proofs-scope:
     name: bot proofs scope
     runs-on: [self-hosted, linux, riftal]
@@ -428,13 +489,15 @@ jobs:
           . .github/scripts/bot-proofs-scope.sh
           scope_run "$EVENT" "$BASE" "$HEAD" "$GITHUB_OUTPUT"
 
-  # ADR 024. The job holds a read token, starts two servers and their bots, and every
+  # ADR 024 and ADR 052. The job holds a read token, starts two servers and their bots, and every
   # check before a container refuses with ::error:: and ends the job.
   bot-proofs:
     name: bot proofs
     needs: bot-proofs-scope
-    # always() so a scope job that failed or wrote nothing still runs this one.
-    if: always() && needs.bot-proofs-scope.outputs.serves != 'false'
+    # Off until the sidecar listing is pinned, because the step "Refuse bots
+    # until the sidecar listing is pinned" refuses by design. riftal-infra#1595
+    # removes that step and gates this job on bot-proofs-scope.
+    if: false
     runs-on: [self-hosted, linux, riftal]
     # Under ci-sweep-selftest.sh's reap_after, like every job here. 78 minutes
     # of this are the longest wait for the rig lock (rig-lock.sh), 39 the body,
@@ -469,10 +532,12 @@ jobs:
         id: exposure
         run: printf 'exposure=no-bots\n' >> "$GITHUB_OUTPUT"
 
-      - name: networkingMode=bridged in .wslconfig
+      # ADR 052 item 2a: the namespace this job shares with its runner's sidecar
+      # holds only the sidecar, and its daemon holds nothing.
+      - name: The namespace is a sidecar's and its daemon is empty
         run: |
           . .github/scripts/bot-proofs-checks.sh
-          wslconfig_bridged
+          sidecar_proofs
 
       - name: No open bots-stopped issue
         env:
@@ -492,9 +557,16 @@ jobs:
           printf 'eth0 address %s\n' "$address"
           printf 'address=%s\n' "$address" >> "$GITHUB_OUTPUT"
 
+      # The item 2c sidecar listing is not in a pinned devtools and item 2b is not
+      # complete, so nothing past this step may start a bot or a root hold.
+      - name: Refuse bots until the sidecar listing is pinned
+        run: |
+          printf '::error::ADR 052 items 2b, 2c and 6b are not in place, so no bot or root listing container starts on a sidecar\n'
+          exit 1
+
       # The lock is held until the release step at the end of the job, so no
-      # container of this job runs beside an in-distro rig.
-      - name: Take the machine-wide rig lock
+      # container of this job runs beside a rig on this runner's own daemon.
+      - name: Take this runner's rig lock
         run: bash .github/scripts/rig-lock.sh take
 
       - name: No rig is left up on docker
@@ -546,7 +618,7 @@ jobs:
         if: always()
         run: bash .github/scripts/ci-container-sweep.sh
 
-      - name: Release the machine-wide rig lock
+      - name: Release this runner's rig lock
         if: always()
         run: bash .github/scripts/rig-lock.sh release
 

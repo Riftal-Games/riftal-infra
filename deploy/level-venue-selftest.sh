@@ -56,7 +56,9 @@ printf 'release %s %s\n' "$GAME_COMMIT" "$(ls "$1")" >> "$STUB_LOG"
 printf 'ops image riftal/backup:t1 (sha256:%064d)\n' 2
 printf 'release image riftal/pocketmine-mp:t1 (sha256:%064d) built from local-pocketmine-mp:x\n' 1
 STUB
-chmod +x "$TMP/bin/docker" "$TMP/designer" "$TMP/release"
+chmod +x "$TMP/bin/docker" "$TMP/designer"
+# release-image.sh is committed without its exec bit, so the stub is too.
+chmod -x "$TMP/release"
 
 # $1 a case name, the rest the arguments of level-venue.sh. Fresh locks, an
 # empty log, and the output in $TMP/out. Sets STATUS.
@@ -103,6 +105,11 @@ BUILT="$OLD" run_venue x release "$PIN" "$ID"
 expect "release builds when every level matches its lock" 0 "tag riftal/pocketmine-mp:t1"
 grep -q "^R sha256:0*1$" "$TMP/out" && grep -q "^B sha256:0*2$" "$TMP/out" && grep -q "^runner runner-7$" "$TMP/out" && grep -q "org.riftal.game-commit=x" "$TMP/out" && pass "release prints R, B, labels and the runner" || fail "release output is incomplete"
 logged "^release $GAME RiftalCustody.phar" && pass "release gets the game commit and the phars named for their plugins" || fail "release script not called as expected"
+# A filesystem that ignores modes cannot prove the stub is non-executable, so
+# the call form is checked in the script as well.
+[ -x "$TMP/release" ] && printf 'NOTE this filesystem keeps the exec bit, so only the call form proves the bash call
+'
+grep -q '^    bash "\$RELEASE_SCRIPT" ' "$SCRIPT" && pass "the release script is run through bash, not by its exec bit" || fail "the release script is called directly"
 
 run_venue x release "$PIN" "$ID"
 expect "release refuses a zone whose level differs from its lock" 1 "zone lumber rebuilt"
@@ -146,8 +153,14 @@ logged "run --rm -m 1g --cpus 1 -v $TMP/devtools:/src:ro .* local-pocketmine-mp:
 
 sha="$(bash "$SCRIPT" game-commit "$WORKFLOW")"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && pass "the workflow pins one riftal-game commit" || fail "workflow game commit is \"$sha\""
-printf '      uses: Riftal-Games/riftal-game/.github/actions/source@main\n' > "$TMP/unpinned.yml"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: main\n' > "$TMP/unpinned.yml"
 [ -z "$(bash "$SCRIPT" game-commit "$TMP/unpinned.yml")" ] && pass "a branch is not read as a commit" || fail "a branch was read as a commit"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/PocketMine-MP\n          ref: %s\n' "$sha" > "$TMP/other.yml"
+[ -z "$(bash "$SCRIPT" game-commit "$TMP/other.yml")" ] && pass "another repository's pin is not read as riftal-game's" || fail "another repository's pin was read"
+printf '      - uses: actions/checkout@x\n        with:\n          ref: %s\n          repository: Riftal-Games/riftal-game\n' "$sha" > "$TMP/reordered.yml"
+[ "$(bash "$SCRIPT" game-commit "$TMP/reordered.yml")" = "$sha" ] && pass "the pin is read whichever order ref and repository come in" || fail "a reordered step was not read"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: %s\n' "${sha^^}" > "$TMP/upper.yml"
+[ -z "$(bash "$SCRIPT" game-commit "$TMP/upper.yml")" ] && pass "an uppercase sha is not read as a commit" || fail "an uppercase sha was read"
 
 if grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|--pid\|ports:\|upload-artifact\|docker login\|docker push' "$WORKFLOW" "$SCRIPT"; then
   fail "the workflow or script names a flag the sidecar rule forbids"

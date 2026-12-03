@@ -773,6 +773,12 @@ BUILD_SPECS: dict[str, tuple[dict[str, Any], set[str], str]] = {
         {"t_plots_0_0", "t_plots_0_1"}, "t_plots",
     ),
     "signage": ({"world": "design", "signs": [{"name": "t_sign", "pos": [0, 64, 0], "text": "hi"}]}, {"t_sign"}, "signage"),
+    "arch": (
+        {"name": "t_gate", "world": "design", "location": "t_gate_stand", "floor_y": 64, "floor": {"min": [0, 0], "max": [14, 14]},
+         "arch": {"opening_x": [5, 9], "z": [6, 7], "opening_height": 4, "pier": 2, "lintel": 1}, "stand": [7, 2], "yaw": 180,
+         "margin": 3, "clearance": 10, "fill_depth": 4},
+        {"t_gate", "t_gate_stand"}, "t_gate",
+    ),
     # No ``y``, so the perimeter reads the ground through the bridge's heightmap.
     "perimeter": ({"name": "t_fence", "world": "design", "min": [0, 0], "max": [4, 4], "height": 2, "post_every": 2}, {"t_fence"}, "t_fence"),
     "room": (
@@ -934,6 +940,27 @@ def test_spawn_npc_move_and_remove_round_trip(server: FakeBridge) -> None:
     assert removed == {"ok": True, "id": entity_id}
     assert entity_id not in server.entities
     assert call("remove_entity", id=entity_id)["code"] == "ENTITY_NOT_FOUND"
+
+
+def test_move_entity_refuses_a_cross_world_move_and_leaves_the_entity_put(server: FakeBridge) -> None:
+    server.worlds["quarry"] = FakeWorld()
+    entity_id = call("spawn_npc", name="Sellmaster", at="spawn", kind="villager")["entity_id"]
+
+    refused = call("move_entity", id=entity_id, at="4,4,4", world="quarry")
+    assert refused["ok"] is False and refused["code"] == "BAD_ARGS"
+    assert server.entities[entity_id]["world"] == "design" and server.entities[entity_id]["pos"] == [0, 64, 0]
+
+    moved = call("move_entity", id=entity_id, at="4,4,4", world="design")
+    assert moved["ok"] and moved["world"] == "design" and server.entities[entity_id]["pos"] == [4, 4, 4]
+
+
+def test_move_entity_with_bare_coordinates_leaves_the_world_to_the_bridge(server: FakeBridge) -> None:
+    server.worlds["quarry"] = FakeWorld()
+    server.entities["e9"] = {"world": "quarry", "pos": [0, 64, 0], "yaw": 0.0, "kind": "villager", "name": "Miner", "meta": {}}
+
+    moved = call("move_entity", id="e9", at="4,4,4")
+    assert moved["ok"] and moved["pos"] == [4, 4, 4] and "world" not in moved
+    assert server.entities["e9"]["world"] == "quarry" and server.entities["e9"]["pos"] == [4, 4, 4]
 
 
 def test_set_spawn_reaches_the_named_world(server: FakeBridge) -> None:

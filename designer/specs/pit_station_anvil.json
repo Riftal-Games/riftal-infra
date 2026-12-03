@@ -1,0 +1,6 @@
+{
+  "world": "pit",
+  "bounds": {"min": [18, 68, 95], "max": [18, 68, 95]},
+  "replace": "minecraft:air",
+  "block": "minecraft:anvil[minecraft:cardinal_direction=west]"
+}

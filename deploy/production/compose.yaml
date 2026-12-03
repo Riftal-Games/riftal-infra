@@ -19,6 +19,14 @@ services:
     image: mysql@sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it in the env file}
+    # Flags only, so the image's entrypoint still starts mysqld. They hold the
+    # binary log retention deploy/binlog-check.sh reads back, since ADR 005
+    # names the binlog the only per-change history of a balance.
+    command:
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --binlog-expire-logs-seconds=2592000
+      - --binlog-expire-logs-auto-purge=ON
     volumes:
       - riftal-mysql:/var/lib/mysql
     healthcheck:
@@ -32,7 +40,7 @@ services:
     cpus: 2
 
   instance:
-    image: riftal/pocketmine-mp:2026-11-13-core971d10b-gameb054e52-infra8d88f61
+    image: riftal/pocketmine-mp:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
     env_file:
       - ../../instances/alpha/instance.env
     environment:
