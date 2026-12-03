@@ -110,7 +110,10 @@ services:
     # which exits 0. boot-gate.sh, first in the command, stops a bad deploy
     # from restarting forever.
     restart: on-failure
-    # start_period covers a first boot generating spawn terrain.
+    # start_period covers a first boot generating spawn terrain. RakLib answers
+    # the ping on its own thread, so the ping also requires the main thread
+    # heartbeat plugins/RiftalHeartbeat.php writes; a hung main thread reads
+    # unhealthy, which on-failure does not restart.
     healthcheck: &raknet-health
       test: ["CMD", "php", "/plugins/restart/raknet-ping.php"]
       interval: 30s
