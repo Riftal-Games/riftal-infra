@@ -29,7 +29,8 @@
 # RIFTAL_MINES_CONFIG names a file, mounted by the operator, that is rendered
 # for RiftalMines in place of the image's config, so the instance and not the
 # image tag decides which mines it serves. Once it is set, a file that cannot
-# serve stops the boot and the image's config is never used instead.
+# serve stops the boot and the image's config is never used instead. No rendered
+# config carries a whole-line comment, from either source.
 #
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
 # stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
@@ -180,8 +181,16 @@ if [ -n "${RIFTAL_MINES_CONFIG+x}" ]; then
 			refuse "$named, which has no top-level $key: key"
 		fi
 	done
+	# The render drops whole-line comments, so only the other lines are judged.
+	body="$(sed '/^[[:space:]]*#/d' "$config")"
+	# riftal_dev is the dev stack's schema, which only the rewritten lines may hold.
+	others="$(grep -vE '^  (host|schema): ' <<<"$body")" || true
+	if grep -qF riftal_dev <<<"$others"; then
+		refuse "$named, which names riftal_dev beyond its comments, host line and schema line"
+	fi
 	# The rendered file lands on the /data volume and in its backups (ADR 008).
-	if grep '^[[:space:]]*password:' "$config" | grep -qvE "password:[[:space:]]*(\"\"|'')[[:space:]]*$"; then
+	passwords="$(grep -iE "(^|[[:space:]{,])[\"']?password[\"']?[[:space:]]*:" <<<"$body")" || true
+	if [ -n "$passwords" ] && grep -qvE "^[[:space:]]*password:[[:space:]]*(\"\"|'')[[:space:]]*$" <<<"$passwords"; then
 		refuse "$named, which holds a password; it comes only from RIFTAL_DB_PASSWORD_MINES"
 	fi
 fi
@@ -255,6 +264,7 @@ for name in "${with_login[@]}"; do
 	fi
 	mkdir -p "/data/plugin_data/$name"
 	sed \
+		-e '/^[[:space:]]*#/d' \
 		-e "s/^  host: .*/  host: \"$RIFTAL_DB_HOST\"/" \
 		-e "s/^  schema: .*/  schema: \"$RIFTAL_DB_SCHEMA\"/" \
 		"$config" >"/data/plugin_data/$name/config.yml"

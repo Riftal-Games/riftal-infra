@@ -150,10 +150,12 @@ check($events === ["autosave off", "player save", "world save"]
 	&& @file_get_contents("$root/.capture/m1/players/w.dat") === "placed"
 	&& $ackM1 === $ack("m1"), "one poll turns autosave off, saves players then worlds, and stages and acks the files both saves wrote in that tick");
 $tick("e1", 3);
+$deadline = (int) explode(" ", file_get_contents("/capture/request"))[1];
 check(!$worlds->on && !file_exists("$root/.capture/m1") && @file_get_contents("$root/.capture/e1/ack") === $ack("e1"), "a request naming another id releases the held one and is captured in the same poll");
 $tick("e1");
 check(!$worlds->on && is_file("$root/.capture/e1/ack"), "rewriting the held request with a later deadline does not release it");
-sleep(3);
+// A fixed sleep can end short of the deadline: the runners' realtime clock steps backwards.
+while(time() < $deadline){ usleep(100000); }
 $tick("e1");
 check($worlds->on && !file_exists("$root/.capture/e1"), "the deadline read at capture ends the hold with the request still in place, restoring autosave on and removing the staged copy, and the id is not captured again");
 $tick("a1");

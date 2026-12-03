@@ -651,8 +651,12 @@ RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCa
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
 separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes, for each loaded plugin with a database login, into its
-`/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
-dev stack uses, and from riftal-game's for Riots. The password of Accounts, Effects and each added plugin
+`/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs in
+`/opt/riftal/plugin_data`. `release-image.sh` bakes those from the configs the
+dev stack uses, and from riftal-game's for Riots, without their whole-line
+comments and with the database host and schema blank, and refuses to build over
+a source that lacks exactly one `host` and one `schema` line, or that keeps
+`riftal_dev` or a non-empty password. The password of Accounts, Effects and each added plugin
 but Anvil and Logo comes from
 `RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS>`, and a missing one stops the
 boot before PocketMine starts. Anvil and Logo have no login, so they get no
@@ -713,7 +717,9 @@ chmod 0644 mines.config.yml
 The variable may sit in the instance's `instance.env` instead. The file itself
 does not go in `instances/<id>/`, which holds only `image` and `instance.env`.
 The script writes `RIFTAL_DB_HOST` and `RIFTAL_DB_SCHEMA` into it as into the
-image's, and prints `mines-config <sha256>  <path>`. A boot without that line
+image's, leaves its whole-line comments out of the rendered file, so a block or
+multi-line scalar would lose its lines starting with `#`, and prints
+`mines-config <sha256>  <path>`, the hash of the mounted file. A boot without that line
 uses the image's config, which is also what an image whose start command does
 not read the variable does, so look for it after every deploy and rollback.
 
@@ -723,8 +729,9 @@ not name a regular file that `pocketmine` (uid 1000) can read, as with a mount
 whose source is missing. It is refused too for the file the boot itself renders,
 `/data/plugin_data/RiftalMines/config.yml`; for a file without exactly one
 `  host: ` line and one `  schema: ` line, each indented two spaces; for a file
-without a top-level `worlds:` and `pit:` key; and for one holding a password. The
-plugin takes any other absent top-level key from the config in its phar, so keep
+without a top-level `worlds:` and `pit:` key; for one that names `riftal_dev`
+outside its comments, `host` line and `schema` line; and for one holding a
+password. The plugin takes any other absent top-level key from the config in its phar, so keep
 them all: `pit: ~` serves no pit mine and `doorways: ~` no doorway. Nothing
 checks `worlds` against `RIFTAL_LEVEL_ZONES`: a seeded zone missing from `worlds`
 cannot be mined.
@@ -879,7 +886,9 @@ status git cannot report, with a modified tracked file or with a staged new
 file, the absence of a `latest` tag and the refusal of an existing tag. It runs
 a committed copy of the release files in a temporary repository, from another
 repository's directory, so the commit it checks is the one read from beside the
-script. In the image it checks each phar byte for byte,
+script. It checks each refusal of a plugin config source, and that the nine
+baked configs equal their sources but for comments and a blank host and schema.
+In the image it checks each phar byte for byte,
 that `/opt/riftal/plugins` holds exactly those files, that they are owned by
 root and mode 444, that their directories are root-owned and mode 755, that
 `pocketmine` can write none of them, that `/plugins` holds no phar, the Ubuntu
@@ -938,7 +947,8 @@ the tag's and whose tree is not is refused by `seed-levels.sh` with nothing unde
 all five, render the first three's configs with the given host and schema and no
 password, leave each of them holding the image's own `world_index.json`, with
 nothing mounted under `/etc/riftal`, and leave Anvil's and Logo's data folders
-without a file. It also checks that `RiftalCapture` is enabled on every boot and
+without a file. All nine rendered configs then carry the given host and schema and
+no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads
 `unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
@@ -947,8 +957,8 @@ the shared `level-args.sh`.
 
 It also compares the Mines config rendered without `RIFTAL_MINES_CONFIG` with the
 image's, boots once with the variable and a mounted file with a shorter `worlds`
-list, checks each refusal of that variable and that the image's own Mines config,
-unused then, stops no boot.
+list, whose comment the rendered file must not carry, checks each refusal of that
+variable and that the image's own Mines config, unused then, stops no boot.
 
 ### Resource packs
 

@@ -6,7 +6,9 @@
 # in the same place, and a build without the latter is refused.
 # The resource packs and their resource_packs.yml go in
 # /opt/riftal/resource_packs, and org.riftal.resource-packs names each pack's
-# sha256.
+# sha256. Each plugin config in /opt/riftal/plugin_data is its source without
+# whole-line comments and with the database host and schema blank
+# (bake_config), and a source that would keep a dev value is refused.
 #
 #   release-image.sh <directory holding the built phars>
 #
@@ -70,8 +72,8 @@
 # Sourcing this file sets errexit, nounset and pipefail in the caller, sources
 # images/core-image.sh and defines SCRIPT_DIR, release_tag, infra_commit,
 # REQUIRED_PHARS, SHIPPED_PLUGINS, CAPTURE_SCRIPT, BOOT_SCRIPTS, HOST_SCRIPTS,
-# NOT_CARRIED_SCRIPTS, plugin_config, classify_scripts, bake_levels, bake_ops,
-# build_ops_image and main. It builds nothing.
+# NOT_CARRIED_SCRIPTS, plugin_config, bake_config, classify_scripts,
+# bake_levels, bake_ops, build_ops_image and main. It builds nothing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -182,9 +184,9 @@ infra_commit() {
   printf '%s\n' "$sha"
 }
 
-# $1 a plugin name. Prints the config start-release.sh renders the database
-# host and schema of: the dev stack's where it has one, and for RiftalRiots,
-# which the dev stack does not load, riftal-game's own.
+# $1 a plugin name. Prints the source bake_config reads for it: the dev stack's
+# config where it has one, and for RiftalRiots, which the dev stack does not
+# load, the copy of riftal-game's own.
 plugin_config() {
   local images="$SCRIPT_DIR/../images/plugins"
   case "$1" in
@@ -193,6 +195,42 @@ plugin_config() {
     RiftalMines) printf '%s\n' "$images/instance-only/RiftalMines.config.yml.template" ;;
     *) printf '%s\n' "$images/instance-only/$1.config.yml" ;;
   esac
+}
+
+# $1 a plugin config source, $2 the file to write. Writes the source without
+# its whole-line comments, which describe the dev stack, and with the database
+# host and schema blank for start-release.sh to fill in. A comment is told by
+# its first character alone, so a block or multi-line scalar would lose its
+# lines starting with #. Writes nothing, prints an ::error:: and returns 1
+# unless the result holds one host line and one schema line in the form
+# start-release.sh rewrites, no riftal_dev and no password but "". Every
+# command checks its own status, since the caller's test turns errexit off.
+bake_config() {
+  local src="$1" dest="$2" out key found passwords
+  if ! out="$(sed -e '/^[[:space:]]*#/d' -e 's/^  host: .*/  host: ""/' -e 's/^  schema: .*/  schema: ""/' "$src")"; then
+    printf '::error::%s cannot be read\n' "$src"
+    return 1
+  fi
+  for key in host schema; do
+    found="$(grep -c "^  $key: " <<<"$out")" || true
+    if [ "$found" != 1 ]; then
+      printf '::error::%s holds %s "  %s: " lines, and a release config holds exactly one\n' "$src" "$found" "$key"
+      return 1
+    fi
+  done
+  if grep -qF riftal_dev <<<"$out"; then
+    printf '::error::%s names riftal_dev beyond its comments and schema line\n' "$src"
+    return 1
+  fi
+  passwords="$(grep -iE "(^|[[:space:]{,])[\"']?password[\"']?[[:space:]]*:" <<<"$out")" || true
+  if [ -n "$passwords" ] && grep -qvE '^[[:space:]]*password: ""[[:space:]]*$' <<<"$passwords"; then
+    printf '::error::%s holds a password other than "", and a release image carries none\n' "$src"
+    return 1
+  fi
+  if ! printf '%s\n' "$out" >"$dest"; then
+    printf '::error::%s cannot be written\n' "$dest"
+    return 1
+  fi
 }
 
 # $1 a level manifest, $2 the key. Prints the one hex digest the build wrote on
@@ -576,7 +614,7 @@ main() {
   done
   for name in RiftalAccounts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots; do
     mkdir -p "$ctx/plugin_data/$name"
-    cp "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml"
+    bake_config "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml" || return 1
     chmod 0444 "$ctx/plugin_data/$name/config.yml"
   done
 
