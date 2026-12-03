@@ -16,9 +16,10 @@
 # login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
 # stops the boot here, because a plugin that fails to enable takes the whole
 # server down. RiftalAnvil and RiftalLogo have no login, so they get no
-# password, no config and no file from this script. /data is untouched until
-# every check has passed. A file under /data that pocketmine does not own is
-# named in a warning and the boot goes on.
+# password, no config and no file from this script. A missing or invalid
+# INSTANCE_ID stops the boot for the same reason as a missing password. /data is
+# untouched until every check has passed. A file under /data that pocketmine does
+# not own is named in a warning and the boot goes on.
 #
 # deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
 # its manifest and copies the pit index and mine position sets into the data
@@ -105,6 +106,19 @@ for var in RIFTAL_DB_HOST RIFTAL_DB_SCHEMA; do
 		refuse "$var is unset or not letters, digits, dots, hyphens and underscores"
 	fi
 done
+
+# The rule of InstanceIdentity in riftal-game's contracts, which RiftalAccounts,
+# on every roster, applies at enable: 1 to 64 bytes, all ASCII. Tools count the
+# bytes, since ${#INSTANCE_ID} counts characters under a multibyte locale.
+if [ -z "${INSTANCE_ID:-}" ]; then
+	refuse "INSTANCE_ID is unset or empty"
+fi
+if [ "$(printf %s "$INSTANCE_ID" | wc -c)" -gt 64 ]; then
+	refuse "INSTANCE_ID is over 64 bytes"
+fi
+if [ "$(printf %s "$INSTANCE_ID" | LC_ALL=C tr -d '\000-\177' | wc -c)" -gt 0 ]; then
+	refuse "INSTANCE_ID holds a byte outside ASCII"
+fi
 
 selected=()
 read -ra requested <<<"$(tr , ' ' <<<"${RIFTAL_PLUGINS:-}")"
