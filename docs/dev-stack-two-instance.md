@@ -52,7 +52,7 @@ wslc run -d -i --name riftal-instance-b --network riftal-dev \
   -e "RIFTAL_DB_PASSWORD_ECONOMY=${RIFTAL_DB_PASSWORD_ECONOMY}" \
   -e "RIFTAL_DB_PASSWORD_PLOTS=${RIFTAL_DB_PASSWORD_PLOTS}" \
   -e "RIFTAL_DB_PASSWORD_EFFECTS=${RIFTAL_DB_PASSWORD_EFFECTS}" \
-  -e "POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-dev-b --riftal-dev-bots=on --auto-report.enabled=0" \
+  -e "POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-dev-b --riftal-dev-bots=on --auto-report.enabled=0 --memory.global-limit=1536" \
   local-pocketmine-mp bash /plugins/restart/boot-gate.sh \
   bash /plugins/deliver-world-index.sh bash /plugins/deliver-pit-index.sh \
   bash /plugins/require-accounts.sh bash /plugins/require-custody.sh \
