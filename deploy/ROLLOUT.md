@@ -156,6 +156,14 @@ Before it:
      again, its checks included, and the window goes on from there. The
      `gangs` count taken before the first run still holds, since the restore
      put the table back to the stop.
+
+     A fix that changes a riftal-game migration or plugin build, or anything
+     else the image carries, is a new commit and a new image tag. Before the
+     retry run, the release's "what is shipping" list and its rollback path
+     are rewritten for that tag, the recorded set kept, and landed by PR, as
+     in The general rule, above. The retry run then takes that commit's
+     `MIGRATIONS_DIR` and `GRANTS_FILE`, and every instance starts on that
+     tag.
    - To go back to the previous tag, the `MIGRATIONS_DIR` and `GRANTS_FILE`
      of the riftal-game commit that tag's plugins were built from. Its log
      must read `nothing pending` (`run-migrations.sh:299`); anything applied
