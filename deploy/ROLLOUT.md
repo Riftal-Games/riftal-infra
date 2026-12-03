@@ -11,7 +11,9 @@ describes can still be met.
 
 Most migrations are additive and safe under the serial rollout: an instance on
 the previous image tag keeps working against the migrated schema, so instances
-can be replaced one at a time and rolled back to the previous tag.
+can be replaced one at a time and rolled back to the previous tag. A run that
+drops a stored routine still needs its callers stopped while it runs, additive
+or not: see A migration that drops a routine, below.
 
 A migration is **coupled** when that is not true: when an instance on an older
 plugin build, running against the migrated schema, fails or writes rows the
@@ -63,6 +65,58 @@ For a coupled migration or grants change:
   coupled grants change that run applies, not only the first.
 - Whoever lands a coupled migration or grants change in `riftal-game` files
   an `owner:infra` issue to add its entry here.
+
+## A migration that drops a routine: stop its callers first
+
+This applies to a run with a pending migration that drops a stored procedure or
+function the target database already has, whether or not the same file
+recreates it.
+
+The drop takes every `EXECUTE` grant on the routine with it, and recreating it
+gives none back. `run-migrations.sh` applies the grants file once, after the
+whole migration loop (`../migrations/run-migrations.sh:309`), or on its way out
+of a failed one (`:282`). Until then the routine is missing, or its callers can
+be refused with ERROR 1370 (execute command denied). The server can go on
+honouring a role's cached `EXECUTE` until it reloads privileges
+(`../migrations/selftest.sh:647`), so a call that succeeds inside the window
+shows nothing.
+
+- Before `run-migrations.sh` starts, every instance stops cleanly. A migration
+  that drops `capture_fence_raise` or `capture_fence_lower` also stops the
+  `backup` service and holds back every `backup.sh` run by hand, since
+  `backup.sh` calls both as the dump login (`backup.sh:241`, `:253`). The
+  window's own backup finishes before the migrations start.
+- Everything stopped stays stopped until a `run-migrations.sh` run has exited 0
+  with `applying grants from <file>` in its log (`run-migrations.sh:267`). A
+  run given no grants file can exit 0 having restored nothing (`:273`).
+- The window is a full stop, announced in Discord as one. After the stop comes
+  one `backup.sh` run with its set name recorded (The window's backup and
+  restore, below), then the migrations, then the instances start. A migration
+  that errors is handled as in A migration that fails partway, below.
+- The drop alone does not make a release coupled, so it does not take away the
+  previous image tag as a rollback target. That is decided by the general
+  rule's test, or, for what is not audited, by An unaudited migration or
+  `grants.sql` change, below. A release that is neither coupled nor unaudited
+  may start its instances on the previous tag again once the run has exited 0
+  as above.
+- A routine that the same run creates for the first time has no caller yet, so
+  dropping it later in that run needs no stop.
+
+Find the drops by reading every pending file for `DROP PROCEDURE` and
+`DROP FUNCTION`. Among the audited migrations, these need the stop when the
+target's `schema_migrations` already lists the one that created the routine:
+
+| Pending migration | Routine it drops | Created by |
+|---|---|---|
+| 0010, 0015 | `gangs_ledger_contribute` | 0009 |
+| 0017 | `gangs_level_raise` | 0012 |
+| 0021, 0029, 0030 | `gangs_join` | 0012 |
+| 0027 | `economy_listing_collect` | 0025 |
+| 0032 | `plots_claim` | 0031 |
+| 0046 | `gangs_vault_withdraw` | 0028 |
+
+0023's `DROP PROCEDURE IF EXISTS gangs_contested_mine_sweep` needs none: no
+earlier migration creates that procedure.
 
 ## The window's backup and restore
 
@@ -255,6 +309,11 @@ leaves that direction to the migrations-first order; a coupled entry names it
 only to explain what the entry's procedure prevents. `grants.sql` has its own
 audit, below.
 
+Not coupled describes the schema once the run has finished, not the run itself.
+0017, 0021, 0027 and 0046 each drop a routine, so a run that applies one to a
+database that already has the routine stops its callers first (A migration that
+drops a routine, above).
+
 Not coupled:
 
 - 0001 to 0006 and 0008: each creates a table in the same riftal-game PR as
@@ -366,8 +425,10 @@ listed:
   a player, the restore in When a restore is a rollback, above, is the other
   rollback; after that, nothing else.
 - Auditing it is the check the audit sections make, recorded here with an
-  entry of its own if it is coupled. Once listed as not coupled, it rolls out
-  serially like any additive change.
+  entry of its own if it is coupled, and in the table of A migration that drops
+  a routine, above, if it drops one. Once listed as not coupled, it rolls out
+  serially like any additive change, except for the stop a dropped routine
+  needs.
 
 ## Audited `grants.sql`
 
@@ -666,7 +727,9 @@ Why the two cannot be split:
 No build between PR #1631 and PR #1643 breaks against 0030 alone: the
 parameters are unchanged, and no build from before PR #1643 reads
 `gang_join_notices`. The matching build is PR #1643 so that a run that
-applies both has one tag to name.
+applies both has one tag to name. A run that applies 0030 alone still drops
+`gangs_join`, so it stops the instances first (A migration that drops a
+routine, above).
 
 So, for any release that takes a database from before 0029 to after it:
 

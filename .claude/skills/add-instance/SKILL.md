@@ -64,7 +64,7 @@ If this step feels like it is taking real time, something has drifted. Adding an
 
 - [ ] Same MySQL credentials, same database, as every other instance. There is no per-instance database.
 - [ ] Set `instance_id` in the instance config to the id chosen above. Rows representing this world's state will carry it.
-- [ ] Confirm the schema is current: the instance must not boot against a database with pending migrations. Run `migrations/run-migrations.sh` first, with `GRANTS_FILE` and every `RIFTAL_DB_PASSWORD_<NAME>`, `RIFTAL_DB_PASSWORD_BACKUP` and the new instance's plugin logins included. Its last phase provisions them (`migrations/README.md`, Provisioning logins). Run it again after every `restore.sh`, since a dump carries no roles or logins.
+- [ ] Confirm the schema is current: the instance must not boot against a database with pending migrations. Run `migrations/run-migrations.sh` first, with `GRANTS_FILE` and every `RIFTAL_DB_PASSWORD_<NAME>`, `RIFTAL_DB_PASSWORD_BACKUP` and the new instance's plugin logins included. Its last phase provisions them (`migrations/README.md`, Provisioning logins). Run it again after every `restore.sh`, since a dump carries no roles or logins. If a pending migration drops a stored routine the database already has, stop every instance first and keep them stopped until the run has exited 0 with `applying grants from <file>` in its log (`deploy/ROLLOUT.md`, A migration that drops a routine).
 
 ## 5. Verify
 

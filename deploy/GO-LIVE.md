@@ -530,6 +530,12 @@ do not repeat: the secrets and the volumes stay. Step 7 does not repeat
 either: it is the rehearsal on a host that holds no player's data yet, and a
 later restore takes its form only when Nasir calls for one.
 
+That order changes when `ROLLOUT.md` has instances stop before the release's
+migrations run, for a coupled or unaudited change or under A migration that
+drops a routine. The stop below, of the instance and `backup`, then comes before
+step 4, `ROLLOUT.md`'s window backup runs between that stop and step 4, and
+neither starts again before `migrate` has exited 0.
+
 Before the outgoing tag's instance is replaced, and after any restart nobody
 asked for, read the instance's logs with `custody-alert-check.sh` in a one-off
 B container, the volume mounted read-only and the logs split under `/tmp`, one
