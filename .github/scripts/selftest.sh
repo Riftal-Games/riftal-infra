@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=372
+EXPECTED_ASSERTIONS=393
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1201,6 +1201,95 @@ section "the exact invocation ci.yml uses: a kind, no root, no prune argument"
 expect_real_scan dockerfiles "$FIXTURES/bad/Dockerfile"
 expect_real_scan compose "$FIXTURES/bad/schema.compose.yaml"
 
+# $1 the file's path in a throwaway tree, the rest its lines. Written at run
+# time because .gitignore keeps env files out of the repository. Sets
+# RESERVED_OUT and RESERVED_STATUS.
+reserved_scan() {
+  local dir path="$1"
+  shift
+  dir="$(mktemp -d)"
+  mkdir -p "$(dirname "$dir/$path")"
+  printf '%s\n' "$@" > "$dir/$path"
+  RESERVED_OUT="$(bash "$SCAN" reserved "$dir" 2>&1)"
+  RESERVED_STATUS=$?
+  rm -rf "$dir"
+}
+
+# $2 is the line the rejection must name, so another line failing does not count.
+expect_reserved_bad() {
+  local path="$1" line="$2"
+  shift 2
+  reserved_scan "$path" "$@"
+  if [ "$RESERVED_STATUS" -ne 0 ] && grep -qF "/$path:$line: riftal_dev and RIFTAL_DEV_ENV" <<<"$RESERVED_OUT"; then
+    pass "$path rejected through scan.sh reserved: ${!line}"
+  else
+    fail "expected $path to be rejected through scan.sh reserved at line $line: ${!line}, exit $RESERVED_STATUS"
+    printf '%s\n' "$RESERVED_OUT"
+  fi
+}
+
+# $2 is how many files the scan must find: 1 for a file it reads and accepts, 0
+# for a dev stack's file.
+expect_reserved_ok() {
+  local path="$1" count="$2"
+  shift 2
+  reserved_scan "$path" "$@"
+  if [ "$RESERVED_STATUS" -eq 0 ] && grep -qF "found $count " <<<"$RESERVED_OUT"; then
+    pass "scan.sh reserved passes $path, finding $count"
+  else
+    fail "expected scan.sh reserved to pass $path finding $count, exit $RESERVED_STATUS"
+    printf '%s\n' "$RESERVED_OUT"
+  fi
+}
+
+# Exactly one error, the planted one, so the real tree itself is clean, and no
+# dev stack file is read.
+expect_real_reserved() {
+  local out status
+  mkdir -p "$PLANTED_DIR"
+  printf 'MYSQL_DATABASE=riftal_dev\n' > "$PLANTED_DIR/planted.env"
+  out="$(cd "$REPO_ROOT" && bash "$SCAN" reserved 2>&1)"
+  status=$?
+  rm -rf "$PLANTED_DIR"
+  if [ "$status" -ne 0 ] \
+    && grep -qF '::error::./.ci-realscan-planted/planted.env:1: ' <<<"$out" \
+    && [ "$(grep -c '^::error::' <<<"$out")" = 1 ] \
+    && grep -qxF 'checking ./instances/alpha/instance.env' <<<"$out" \
+    && ! grep -qE '^checking \./(images|designer/stack|\.github/ci-fixtures)/' <<<"$out"; then
+    pass "the real reserved invocation rejects a planted env file and nothing else"
+  else
+    fail "expected the real reserved invocation to reject the planted env file alone, exit $status"
+    printf '%s\n' "$out"
+  fi
+}
+
+section "only the dev stacks use riftal_dev or RIFTAL_DEV_ENV"
+ENV_HEAD=('services:' '  instance:' '    environment:')
+STACK=deploy/other/compose.yaml
+expect_reserved_bad "$STACK" 4 "${ENV_HEAD[@]}" '      MYSQL_DATABASE: riftal_dev'
+expect_reserved_bad "$STACK" 4 "${ENV_HEAD[@]}" '      - "MYSQL_DATABASE=riftal_dev"'
+expect_reserved_bad "$STACK" 4 "${ENV_HEAD[@]}" '      MYSQL_DATABASE: ${MYSQL_DATABASE:-riftal_dev}'
+expect_reserved_bad "$STACK" 4 "${ENV_HEAD[@]}" '      RIFTAL_DEV_ENV: "1"'
+expect_reserved_bad "$STACK" 4 "${ENV_HEAD[@]}" '      - RIFTAL_DEV_ENV'
+expect_reserved_bad "$STACK" 3 'services:' '  wipe:' '    command: ["run", "-e", "RIFTAL_DEV_ENV=1"]'
+expect_reserved_bad "$STACK" 3 'services:' '  db:' '    command: mysql riftal_dev'
+expect_reserved_bad instances/pit/instance.env 2 '# pit' 'MYSQL_DATABASE=riftal_dev'
+expect_reserved_bad deploy/other/secrets.env.example 1 'MYSQL_DATABASE="riftal_dev"'
+expect_reserved_bad .env 1 "export MYSQL_DATABASE='riftal_dev'"
+expect_reserved_bad .env.example 1 'export RIFTAL_DEV_ENV=1'
+expect_reserved_bad designer/.env 1 'RIFTAL_DEV_ENV=1'
+expect_reserved_bad deploy/images/compose.yaml 4 "${ENV_HEAD[@]}" '      MYSQL_DATABASE: riftal_dev'
+expect_reserved_ok instances/pit/instance.env 1 '# MYSQL_DATABASE=riftal_dev' '  # RIFTAL_DEV_ENV=1' \
+  'MYSQL_DATABASE=riftal_dev_copy' 'RIFTAL_DEV_ENVIRONMENT=1' 'ARGS=--riftal-dev-bots=off'
+expect_reserved_ok "$STACK" 1 "${ENV_HEAD[@]}" '      # never riftal_dev or RIFTAL_DEV_ENV' \
+  '      MYSQL_DATABASE: riftal_dev-copy' '      OTHER_DATABASE: riftal'
+expect_reserved_ok images/compose.yaml 0 "${ENV_HEAD[@]}" '      MYSQL_DATABASE: riftal_dev'
+expect_reserved_ok images/.env.example 0 'RIFTAL_DEV_ENV=1'
+expect_reserved_ok designer/stack/compose.yaml 0 "${ENV_HEAD[@]}" '      RIFTAL_DEV_ENV: "1"'
+expect_reserved_ok designer/stack/.env 0 'MYSQL_DATABASE=riftal_dev'
+expect_scan_fails reserved "$FIXTURES/good" "$REPO_ROOT/no-such-lister.sh"
+expect_real_reserved
+
 PINS="$REPO_ROOT/.github/scripts/action-pins.sh"
 PIN_WORKFLOWS="$FIXTURES/bad/action-pins/.github/workflows"
 
@@ -1327,5 +1416,5 @@ if [ "$FAILURES" -ne 0 ]; then
   printf '%s self-test assertion(s) failed. A check has stopped discriminating.\n' "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed, both sides for hadolint, discovery, compose, port policy, resource limits, alpha and production compose lint, php lint, container cleanup and action pins.\n' "$PASSES"
+printf 'all %s assertions passed, both sides for hadolint, discovery, compose, port policy, resource limits, alpha and production compose lint, reserved dev names, php lint, container cleanup and action pins.\n' "$PASSES"
 printf 'scan.sh itself is exercised end to end: discovery, every check function, the loop, and the exact no-argument invocation ci.yml uses.\n'
