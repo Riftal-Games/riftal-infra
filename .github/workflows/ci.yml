@@ -40,9 +40,9 @@ jobs:
     # group cannot serialise this job: it queues one pending run and cancels
     # the others, and it cannot see another repo's builds.
     #
-    # The alpha compose self-test is bounded at 20 minutes by its own step and
-    # runs inside this job, so the job allows 75.
-    timeout-minutes: 75
+    # The alpha and production compose self-tests run inside this job, each
+    # bounded at 20 minutes by its own step, so the job allows 90.
+    timeout-minutes: 90
 
     steps:
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
@@ -360,6 +360,11 @@ jobs:
         timeout-minutes: 20
         run: bash deploy/alpha-selftest.sh
 
+      # spec 016 criterion 5, the same script on the launch topology.
+      - name: Production compose runs from the loaded images and restores its own backup
+        timeout-minutes: 20
+        run: bash deploy/alpha-selftest.sh --production
+
       # Each scenario has its own mysql:8, and they run seven at a time. The bound
       # stops one wedged container spending the job's 60 minutes.
       - name: Level replace runbook script exits self-test
@@ -456,6 +461,10 @@ jobs:
       - name: Remove the alpha compose self-test's project
         if: always()
         run: bash deploy/alpha-selftest.sh --reap
+
+      - name: Remove the production compose self-test's project
+        if: always()
+        run: bash deploy/alpha-selftest.sh --production --reap
 
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
