@@ -49,7 +49,9 @@ For each instance:
 - [ ] Replace the container with one from the new image tag. Same volumes, same mounted
   config from `instances/`, same `instance_id`. Only the tag changes. Set
   `instances/<instance_id>/image` to the new tag in the same step, so the record never
-  names a tag the instance is not on.
+  names a tag the instance is not on. Land that one-line change on riftal-infra `main`
+  through a PR. The release tag names the infra commit it was built from, so the change
+  always comes after that commit.
 - [ ] Start it. Confirm it reaches "Done", every plugin enables, and no schema errors appear.
 - [ ] Smoke it: join directly, confirm a database read and write round-trips.
 - [ ] Return it to rotation.
@@ -59,7 +61,8 @@ Never do all instances at once. Serial rollout means the first failure costs one
 
 **Rollback:** stop the container, run one from the previous image tag against the same
 volumes and config, start it, and set `instances/<instance_id>/image` back to the
-previous tag. The database is shared and already migrated, which is safe only when every
+previous tag. Land that revert on riftal-infra `main` through a PR too. The database is
+shared and already migrated, which is safe only when every
 migration and grants change in the release was additive. A release with a coupled
 migration or grants change has no previous-tag rollback: use the one `ROLLOUT.md` names.
 For an additive release this rollback is cheap and exact, so use it early rather than
@@ -82,7 +85,7 @@ debugging a bad release in production.
   The rollout record is `instances/<id>/image` for every instance defined under
   `instances/`, running or stopped: a stopped instance starts on the tag its file names,
   so an older tag there is still in use. Commit every file at the tag its instance runs
-  or will start on.
+  or will start on, and land it on riftal-infra `main` through a PR.
 - [ ] Before any step that needs no instance able to run older code again, such as ADR
   006's split 4 balance snapshot, check all three on every machine that runs instances:
   every running container is on the required tag or later, no stopped container was
