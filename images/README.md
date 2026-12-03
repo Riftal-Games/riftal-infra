@@ -228,6 +228,15 @@ container, or replace it, which starts with no start times at all. A restart
 within 120 s of the last start parks again. `/dev-stack`'s `wslc run` lines
 carry none of the three yet.
 
+The ping also requires the main thread's heartbeat (riftal-infra#1106). RakLib
+answers pings on its own thread, so a pong alone reads a hung main thread as
+healthy. `plugins/RiftalHeartbeat.php`, which both instances load from the top
+of `./plugins`, touches `/tmp/riftal-main-thread-heartbeat` every second from a
+scheduler task, and the ping fails when that file is missing or more than 60 s
+old. A hung main thread therefore reads `unhealthy` after the retries. Neither
+compose nor Docker restarts an `unhealthy` container under `restart:
+on-failure`; the status is for whoever reads it.
+
 The release image carries the gate and the ping itself: `release/start-release.sh`
 runs the gate first, and the image declares the healthcheck, so a release service
 needs only the restart policy (`../deploy/README.md`, Release image).

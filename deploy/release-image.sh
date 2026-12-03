@@ -85,8 +85,10 @@ REQUIRED_PHARS=(
 )
 
 # Script plugins read from images/plugins in this repository. The phars come
-# from riftal-game; these are riftal-infra's own.
-SHIPPED_PLUGINS=(RiftalDownstreamLimit.php)
+# from riftal-game; these are riftal-infra's own. RiftalHeartbeat.php writes
+# the heartbeat restart/raknet-ping.php requires, so without it the image's
+# healthcheck never passes.
+SHIPPED_PLUGINS=(RiftalDownstreamLimit.php RiftalHeartbeat.php)
 
 # The script plugin a backup run needs on every instance (ADR 015). Its sha256
 # is recorded in org.riftal.phars, beside the phars' (ADR 045).
