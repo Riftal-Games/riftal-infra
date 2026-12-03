@@ -36,6 +36,8 @@
 # mounted over the image's, a zone the image lacks, and every bad value of
 # RIFTAL_LEVEL_ZONES and POCKETMINE_ARGS. A level folder whose manifest is the
 # tag's and whose tree is not is refused by seed-levels.sh with no /data/worlds.
+# An unset, empty, 65-byte or non-ASCII INSTANCE_ID must be refused the same
+# way, and a 64-byte one holding a space must pass that check.
 # A boot with RIFTAL_MINES_CONFIG must render the mounted file for RiftalMines
 # without its whole-line comments and name its sha256, and each file it cannot
 # serve from must stop the boot. The image's Mines config, not rendered then,
@@ -51,7 +53,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=105
+EXPECTED_ASSERTIONS=110
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -211,7 +213,7 @@ refused() {
   local ref="$image:$1" args=() pair
   shift
   for pair in "$@"; do args+=(-e "$pair"); done
-  docker run --rm -m 1g --cpus 1 --network none \
+  docker run --rm -m 1g --cpus 1 --network none -e INSTANCE_ID=selftest \
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
@@ -247,7 +249,7 @@ expect_refusal "an unset database schema" "RIFTAL_DB_SCHEMA is unset" RIFTAL_DB_
 
 # An empty mount over /etc/riftal/pit stands for an image without the pit files.
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
-  -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
+  -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
   -e RIFTAL_DB_PASSWORD_EFFECTS=x \
   -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0" \
   "$image:$tag_n" 2>&1)"; then
@@ -272,7 +274,7 @@ fi
 expect_level_refusal() {
   local what="$1" want="$2" out key data="${REFUSAL_DATA:-$empty_vol}" run=() mounts=()
   local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
-    [RIFTAL_DB_PASSWORD_EFFECTS]=x
+    [RIFTAL_DB_PASSWORD_EFFECTS]=x [INSTANCE_ID]=selftest
     [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0")
   shift 2
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
@@ -347,6 +349,13 @@ expect_level_refusal "an empty file over RiftalCapture.php" "/opt/riftal/plugins
   -- -v "$work/empty-capture:/opt/riftal/plugins/RiftalCapture.php:ro"
 expect_level_refusal "RIFTAL_BOOT_STARTS naming /data beside an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" \
   -RIFTAL_LEVEL_ZONES RIFTAL_BOOT_STARTS=/data/boot-starts
+expect_level_refusal "an unset INSTANCE_ID" "INSTANCE_ID is unset or empty" -INSTANCE_ID
+expect_level_refusal "an empty INSTANCE_ID" "INSTANCE_ID is unset or empty" INSTANCE_ID=
+expect_level_refusal "a 65-byte INSTANCE_ID" "INSTANCE_ID is over 64 bytes" "INSTANCE_ID=$(printf 'i%.0s' {1..65})"
+expect_level_refusal "a non-ASCII INSTANCE_ID" "INSTANCE_ID holds a byte outside ASCII" $'INSTANCE_ID=pit-\xc3\xa9'
+# The lacked zone is refused later, so reaching it shows the id was accepted.
+expect_level_refusal "a lacked zone beside a 64-byte INSTANCE_ID with a space" "this image carries no level smoke_c" \
+  "INSTANCE_ID=pit $(printf 'i%.0s' {1..60})" "RIFTAL_LEVEL_ZONES=smoke_a smoke_c"
 
 # RIFTAL_SEED_CHOWN is the first thing the boot refuses, so a park shows the
 # gate runs ahead of every refusal.
@@ -387,7 +396,7 @@ boot() {
   local tag="$1" plugins="$2" log="$3"
   shift 3
   serve "$log" -v "$data_vol:/data" -v "$plugins_vol:/plugins" --health-interval 2s --health-start-period 1s \
-    -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
+    -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
@@ -669,7 +678,7 @@ expect_level_refusal "a lacked zone beside RIFTAL_MINES_CONFIG and an unused ima
 rendered=/data/plugin_data/RiftalMines/config.yml
 before="$(mines_on_volume || true)"
 if out="$(docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" \
-  -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
+  -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
   -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_MINES=x -e RIFTAL_PLUGINS=RiftalMines \
   -e "RIFTAL_MINES_CONFIG=$rendered" "$image:$tag_n" 2>&1)"; then
   fail "a RIFTAL_MINES_CONFIG naming the rendered file was accepted"
