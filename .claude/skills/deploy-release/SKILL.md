@@ -87,7 +87,7 @@ debugging a bad release in production.
   created from an older tag, and every `instances/<id>/image` names the required tag or
   later. `deploy/grants-revoke-check.sh` counts all three as a tag in use
   (`deploy/README.md`, Grants REVOKE check).
-- [ ] Keep the previous image tag in the registry until the release has survived a full peak. It is the rollback.
+- [ ] Keep the previous image tag in the registry until the release has survived a full peak. For an additive release it is the rollback. For a coupled or unaudited one it serves only `ROLLOUT.md`'s restore path, before the first admission.
 - [ ] Add a dated entry to `../docs/decision-log.md`: what shipped, actual window length, and anything that went wrong.
 
 ## Rules
