@@ -662,8 +662,10 @@ but Anvil and Logo comes from
 boot before PocketMine starts. Anvil and Logo have no login, so they get no
 variable, no config and no rendered file. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
-is what the label can be compared with. The instance also sets `INSTANCE_ID`, at
-most 64 ASCII bytes: without it the plugins disable and the server stops.
+is what the label can be compared with. The instance also sets `INSTANCE_ID`, 1 to
+64 bytes, all ASCII, the rule the plugins apply when they enable. A missing,
+empty, longer or non-ASCII one stops the boot before anything is written to
+`/data`.
 
 Before it writes anything to `/data`, the script also refuses a `/etc/riftal` that
 fails `sha256sum -c /opt/riftal/boot/etc-riftal.sha256`, so a file or volume mounted
@@ -943,7 +945,9 @@ outside `[a-z0-9_]+` and a repeated zone. `RIFTAL_LEVELS_DIR`, `RIFTAL_WORLDS_DI
 and `RIFTAL_SEED_CHOWN` set to any value, empty included, are refused too, since
 `seed-levels.sh` reads them only for `wipe-volumes.sh`. A volume over a zone whose manifest is
 the tag's and whose tree is not is refused by `seed-levels.sh` with nothing under
-`/data/worlds`. A last boot naming Gangs, Riots, Plots, Anvil and Logo must enable
+`/data/worlds`. An unset, empty, 65-byte and non-ASCII `INSTANCE_ID` are each
+refused with `/data` left empty, and a 64-byte one holding a space passes that
+check. A last boot naming Gangs, Riots, Plots, Anvil and Logo must enable
 all five, render the first three's configs with the given host and schema and no
 password, leave each of them holding the image's own `world_index.json`, with
 nothing mounted under `/etc/riftal`, and leave Anvil's and Logo's data folders
