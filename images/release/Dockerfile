@@ -14,11 +14,14 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # and passes it to PocketMine, which makes the image tag decide which build
 # runs; core's start-pocketmine hard-codes --plugins=/plugins and is not used.
 # The runtime user pocketmine owns neither the phars, the configs, the start
-# script nor their directories, so it can replace none of them: a replacement
-# would survive a restart in the container's writable layer and the tag would
-# stop deciding which build runs. The file modes are set in the build context by
-# deploy/release-image.sh, and the directory modes are set here so the umask
-# of whoever built the image does not decide them.
+# script nor their directories under /opt/riftal, so it can replace none of
+# them: a replacement would survive a restart in the container's writable layer
+# and the tag would stop deciding which build runs. PocketMine loads a copy of
+# the roster that this user can write; start-release.sh makes a new one from
+# /opt/riftal on every boot, so a change to a copy reaches no later boot. The
+# file modes are set in the build context by deploy/release-image.sh, and the
+# directory modes are set here so the umask of whoever built the image does not
+# decide them.
 # /etc/riftal holds the world index, the pit files and every built zone, and
 # /opt/riftal/boot the scripts start-release.sh runs, level-args.sh, the
 # digest list it checks the index and each zone's manifest against and the
