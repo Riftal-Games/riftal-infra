@@ -505,8 +505,12 @@ subdirectory of `INSTANCES_DIR` is one instance definition and must hold that
 file, a regular readable one, links followed. A top-level entry that is not a
 directory, other than `.gitkeep`, is an error, because a definition is a
 directory. The scan reads the checkout it runs from, so run it from riftal-infra
-`main` at the release commit. A deploy or a rollback of one instance is a
-one-line change to its file.
+`main` at the release commit. A deploy or a rollback of one instance changes its
+file, and the same PR sets the compose `image:` lines CI holds to it. Each
+service in `alpha/compose.yaml` or `production/compose.yaml` that reads the
+instance's `instance.env` names the file's line. In `alpha/compose.yaml`,
+`backup` and `migrate` name one tag, which some definition names, and the
+definitions name at most one other.
 
 `instances/alpha/` is the closed alpha's definition: its `image` is the release
 tag the alpha runs, and its `instance.env` is the only source of the zone list,
