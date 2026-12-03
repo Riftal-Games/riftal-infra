@@ -141,7 +141,9 @@ migrations section covers every migration through
 `0046_check_gang_vault_withdraw_arguments.sql` and gives the reason each other
 one is not coupled. A later migration, or a `grants.sql` change its Audited
 `grants.sql` section does not list, is unaudited until it is listed there, and
-is handled as coupled until then.
+is handled as coupled until then. A run that drops a stored routine the
+database already has, coupled or not, starts only with its callers stopped
+(`../deploy/ROLLOUT.md`, A migration that drops a routine).
 
 ```sh
 export MSYS_NO_PATHCONV=1
