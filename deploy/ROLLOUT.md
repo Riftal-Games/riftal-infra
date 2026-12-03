@@ -209,11 +209,13 @@ restore then.
 ## Audited migrations
 
 Every migration in `riftal-game/lib/resources/sql/migrations/` from `0001` to
-`0037_create_contested_mine_attempt.sql` has been checked against the rule
-above, at riftal-game `main` `3e60c92`. There is no 0034 on `main`. Coupled:
-0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below. 0030 is
-covered by 0029's entry. A migration numbered above 0037 is unaudited until it
-is listed here.
+`0046_check_gang_vault_withdraw_arguments.sql` has been checked against the
+rule above, at riftal-game `main` `278bb74`. There is no 0034 on `main`.
+Coupled: 0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below.
+0030 is covered by 0029's entry. 0039 is not coupled on its own, but the
+`grants.sql` change of the same PR is: see PR #1888's entry below. A migration
+numbered above 0046 is unaudited until it is listed here, and until then it is
+handled as An unaudited migration or `grants.sql` change, below, says.
 
 Each check is the rule above: whether a build from before the migration's PR,
 running against the migrated schema, fails or writes rows the schema treats
@@ -289,14 +291,64 @@ Not coupled:
   `gang_shield_windows`, `contested_mine_attempt`) that no build from before
   its PR (#328, #1836, #1843) reads or writes. The rows 0033 and 0037 insert
   are single-row seeds nothing older reads.
+- 0038, 0042, 0043 and 0044: each creates tables (`shop_chests` and
+  `shop_chest_listings`, `cell_last`, `cell_stash_slots` and
+  `cell_stash_ledger`, `player_effect_prefs`), and 0043 the procedures
+  `cells_stash_deposit` and `_withdraw`, that no build from before its PR
+  (#1860, #1922, #1924, #2015) reads, writes or calls. `shop_chest_listings`
+  keys on `listings (id)` (`0038:27`), and no build deletes a `listings` row.
+- 0039: `economy_balance_ensure` is new, and no `economy` build from before
+  PR #1888 (`5f4a9fe`) calls it. That PR's `grants.sql` change is coupled, with
+  its entry below.
+- 0040: PR #1905 (`7832475`) changes no plugin code, and `gangs.name` stays
+  `VARCHAR(32) NOT NULL` under its unique key (`0005:7`, `:11`; `0040:9`).
+  Every build compares names through that one column, so an older build's
+  `gangs.create` and `find_by_name` match exactly what a newer build's do.
+- 0041: `reset_generation` and `refill_pending` are `NOT NULL DEFAULT 0`
+  (`0041:10-11`), and every `mines.sql` INSERT names its columns (`:14`, `:67`
+  at `475aa48^`), so a row an older build creates reads 0 in both. Only a ring
+  mine reads them (`ring_refill_state`), and no `mines` build from before
+  PR #1920 (`475aa48`) resolves one: layer mines arrive with PR #1929
+  (`037a5b5`). A box mine's claim on any build reads and writes neither.
+- 0045: `plot_expansion_holds` and `plots_expand_settle` are new, and no
+  `plots` build from before PR #2036 (`85fcffe`) expands a plot, reads the
+  table or calls the procedure. 0045 leaves `plots_claim` as 0032 defines it,
+  so an older build's claim is the same CALL a newer build's is, and no build
+  deletes the `plots` row the new key names.
+- 0046: `gangs_vault_withdraw` keeps its ten parameters (`0046:16-27`, as
+  `0028`). The refusal it adds is for a NULL request id, gang, account, slot or
+  instance, and every one of them is a non-nullable parameter of the withdraw
+  query an older `gangs` build sends (`gangs.sql:185-193` at `59ba01a^`).
+
+## An unaudited migration or `grants.sql` change
+
+A migration or a `grants.sql` change that the audit above or the `grants.sql`
+audit below does not list is handled as coupled until it is audited and
+listed:
+
+- The release takes the full stop of the general rule above: every instance
+  stops cleanly, then the backup, then the run, and the window is announced
+  as a full stop.
+- The previous image tag is not a rollback target once the run has applied
+  it. No image tag runs against the database after that run unless its
+  plugins were built from the riftal-game commit the run's `MIGRATIONS_DIR`
+  and `GRANTS_FILE` came from. Until the first instance on the new tag admits
+  a player, the restore in When a restore is a rollback, above, is the other
+  rollback; after that, nothing else.
+- Auditing it is the check the audit sections make, recorded here with an
+  entry of its own if it is coupled. Once listed as not coupled, it rolls out
+  serially like any additive change.
 
 ## Audited `grants.sql`
 
 Every version of `riftal-game/lib/resources/sql/grants.sql`, from PR #454
-(`cea814f`) through PR #1022 (`7fa533e`), its last change on riftal-game
-`main` `205e6e1`, has been checked against the rule above. Coupled: PR #923's
-REVOKE, with its entry below. A `grants.sql` change after `7fa533e` is
-unaudited until it is listed here.
+(`cea814f`) through PR #2056 (`59ba01a`), its last change on riftal-game
+`main` `278bb74`, has been checked against the rule above. Coupled: PR #923's
+REVOKE and PR #1888's REVOKEs, each with its entry below, and PR #1837's
+REVOKE on `gang_rank_cache` (`grants.sql:165` at `278bb74`), which ships in
+the same commit as 0035 and is covered by 0035's entry. A `grants.sql` change
+after `59ba01a` is unaudited until it is listed here, and until then it is
+handled as An unaudited migration or `grants.sql` change, above, says.
 
 The audit covers plugin builds from riftal-game PR #454 (`cea814f`) onward,
 the first release with a `grants.sql`. A tag whose plugins were built from
@@ -310,8 +362,13 @@ instance starts after one (A migration that fails partway, step 1).
 
 Not coupled:
 
-- PRs #264, #337, #344, #651, #675, #735, #884 and #1022 only add GRANTs, so
-  an older build keeps every privilege it had.
+- PRs #264, #337, #344, #651, #675, #735, #884, #1022, #1224, #1258, #1329,
+  #1429, #1484, #1504, #1544, #1631, #1643, #1650, #1669, #1687, #328, #1836,
+  #1860, #1920, #1922, #1924, #2015, #2036 and #2041 only create roles and
+  add GRANTs, so an older build keeps every privilege it had. PR #1843
+  (`71db1ab`) replaces `GRANT SELECT ON contested_mine_control` with a GRANT
+  of `SELECT, UPDATE (gang_id)`, which still holds SELECT. PRs #1339, #1760
+  and #2056 change only comments.
 - PR #647 (`cfe968b`) revokes `riftal_role_accounts`, the `accounts` write
   role, from the five plugin roles (`grants.sql:38`). No plugin build writes
   `accounts` through one of them: no plugin's `src/` constructs
@@ -320,14 +377,16 @@ Not coupled:
   role.
 - `mines` and `riots`: every version of `mines.sql` (PRs #112, #251, #884)
   and `riots.sql` (PRs #146, #935, #1051, #1112) assigns only columns the file
-  grants UPDATE on, and deletes nothing.
+  grants UPDATE on, and deletes nothing. Under a file from PR #1888 onward, a
+  build of either from before that PR is PR #1888's entry.
 - Every plugin build from PR #454 onward: riftal-game CI runs every
   statement of each plugin's SQL file as that plugin's login against the same
   tree's `grants.sql` (`lib/tests/mysql/grants.sh`, run on every pull request
   by `.github/workflows/ci.yml:123` at `cea814f`), and every later version
-  except PRs #647 and #923 only adds GRANTs, so a build keeps every privilege
-  its own release granted. PR #647 has its bullet above and PR #923 its entry
-  below.
+  except PRs #647, #923, #1837 and #1888 only adds GRANTs or changes
+  comments, so a build keeps every privilege its own release granted. PR #647
+  has its bullet above, PRs #923 and #1888 their entries below, and PR #1837
+  is covered by 0035's entry.
 
 ## 0010 and the gangs `mark_founded` build ship together
 
@@ -382,8 +441,9 @@ So, for any release that takes a database from before 0010 to after it:
 4. Start every instance on an image tag that carries the matching build of
    every coupled migration and grants change the run applied: PR #266 for
    0010, and PR #675 for 0014, PR #712 for 0015, PR #1643 for 0029, PR #1687
-   for 0032, PR #1827 for 0035 and PR #891 for PR #923's `grants.sql` when the
-   run crosses them too (see below).
+   for 0032, PR #1827 for 0035, PR #891 for PR #923's `grants.sql` and
+   PR #1888 for its own `grants.sql` when the run crosses them too (see
+   below).
 5. Rollback is an image tag that meets the same condition. Until the first
    instance on the new tag admits a player, it can also be the restore in
    When a restore is a rollback, above; after that, nothing else. No image
@@ -534,7 +594,8 @@ database whose last run applied one from before it:
      -e 'SHOW GRANTS FOR riftal_role_economy'
    ```
 
-   grants UPDATE on `account_id` alone.
+   grants UPDATE on `account_id` alone, or, for a file from PR #1888 onward,
+   SELECT alone (PR #1888's entry).
 4. Start every instance on an image tag whose `economy` plugin carries PR
    #891, and the matching build of any other coupled migration or grants
    change the run applied.
@@ -552,12 +613,13 @@ PR #1643 (`99cc7a8`), which landed 0030 and descends from PR #1631
 (`f45ee39`), which landed 0029 and the five-argument
 `CALL gangs_join(:gang_id, :founder_account_id, :account_id, :levels, @gangs_join_outcome)`
 (`riftal-game/gangs/resources/sql/gangs.sql:214` at riftal-game `main`
-`3e60c92`). Source: riftal-game#1631, #1633.
+`3e60c92`). Source: riftal-game#1590 and #1633, closed by PRs #1631 and
+#1643.
 
 What 0029 does: creates `gang_join_requests`, creates `gangs_join_request`, and
 drops `gangs_join` and recreates it with `IN p_founder_id` before
 `p_account_id`, five parameters where 0012 and 0021 declare four
-(`0029:41-47`). A join is now the founder's accept of a pending request.
+(`0029:41-47`). A join is the founder's accept of a pending request.
 0030 drops and recreates it with the same five parameters (`0030:24-30`) and
 writes a `gang_join_notices` row on admission.
 
@@ -651,7 +713,8 @@ item 4, riftal-game#1468.
 
 What 0035 does: `DROP TABLE gang_rank_cache` (`0035:5`). The same PR's
 `grants.sql` revokes `riftal_role_gangs`'s privileges on the table, because
-MySQL keeps a dropped table's grants (`grants.sql`, ADR 026 item 4 comment).
+MySQL keeps a dropped table's grants (`grants.sql:165` at riftal-game `main`
+`278bb74`, and the ADR 026 item 4 comment above it).
 
 Why the two cannot be split:
 
@@ -680,6 +743,73 @@ So, for any release that takes a database from before 0035 to after it:
    instance on the new tag admits a player, it can also be the restore in
    When a restore is a rollback, above; after that, nothing else. No image
    tag older than PR #1827 runs against a database with 0035 applied.
+
+## PR #1888's `grants.sql` and the builds whose upserts leave the key alone ship together
+
+Grants change: riftal-game PR #1888 (`5f4a9fe`), in
+`riftal-game/lib/resources/sql/grants.sql`, with
+`0039_create_economy_balance_ensure.sql` from the same commit. Matching build:
+an image tag whose `economy`, `mines`, `riots` and `ranks` plugins carry PR
+#1888, which moved `economy.balance.ensure` into
+`CALL economy_balance_ensure(:account_id)` and made the other three no-op
+upserts assign a value column in place of the key (`economy.sql`,
+`mines.sql`, `riots.sql`, `ranks.sql` at `5f4a9fe`). Source: riftal-game#464.
+Related: `grants-revoke-check.sh`, as in PR #923's entry.
+
+What PR #1888 does (`grants.sql` at riftal-game `main` `278bb74`):
+
+- Revokes INSERT and UPDATE (account_id) on `balances` from
+  `riftal_role_economy` (`:67`), leaving it SELECT and EXECUTE on
+  `economy_balance_ensure` (`:63-64`), the DEFINER procedure 0039 creates.
+- Revokes UPDATE (world_name) on `mine_progress` from `riftal_role_mines`
+  (`:53`), UPDATE (world_name) on `riot_state` from `riftal_role_riots`
+  (`:57`), and UPDATE (account_id) on `player_ranks` from `riftal_role_ranks`
+  (`:111`).
+
+Every run from then on applies those REVOKEs.
+
+Why the two cannot be split:
+
+- **Older build, newer grants.** A build from before PR #1888 creates each
+  row with a no-op upsert that assigns the key:
+  `ON DUPLICATE KEY UPDATE account_id = account_id` in `economy.sql:15` and
+  `ranks.sql:11`, and `world_name = world_name` in `mines.sql:14` and
+  `riots.sql:12`, all at `5f4a9fe^`. MySQL checks INSERT and UPDATE on every
+  assigned column before it looks for a duplicate, so every `ensure` call
+  fails: the economy one with ERROR 1142, the other three with ERROR 1143.
+  Reproduced on mysql:8 8.4.13 with a stand-in table and role: the same
+  upsert succeeds under the earlier grants, is refused with ERROR 1143 on a
+  key not yet in the table once UPDATE on the key is revoked, and with ERROR
+  1142 once INSERT is revoked.
+- **Newer build, older grants.** Not a constraint: a build from PR #1888
+  onward calls `economy_balance_ensure`, which 0039 creates and the same file
+  grants in the same run, and its other three upserts assign columns every
+  earlier file grants UPDATE on.
+
+So, for any release whose run applies a `grants.sql` from PR #1888 onward to
+a database whose last run applied one from before it:
+
+1. Stop every instance cleanly, then run `grants-revoke-check.sh` as in PR
+   #923's entry, step 1, with the same removals of stopped containers and
+   instance definitions of the older tag.
+2. Back up as in The window's backup and restore, above, and record the set
+   name. Restoring it is a rollback only until the first instance on the new
+   tag admits a player; after that it is Nasir's call, never a rollback.
+3. Run the migrations and confirm `schema_migrations` records
+   `0039_create_economy_balance_ensure.sql`. Confirm the REVOKEs held with the
+   command in PR #923's entry, step 3, once for each of
+   `riftal_role_economy`, `riftal_role_mines`, `riftal_role_riots` and
+   `riftal_role_ranks`: the `balances` line grants SELECT alone, and no UPDATE
+   list names `world_name` on `mine_progress` or `riot_state`, or
+   `account_id` on `player_ranks`.
+4. Start every instance on an image tag whose plugins carry PR #1888, and the
+   matching build of any other coupled migration or grants change the run
+   applied.
+5. Rollback is an image tag that meets the same condition. Until the first
+   instance on the new tag admits a player, it can also be the restore in
+   When a restore is a rollback, above; after that, nothing else. No
+   `economy`, `mines`, `riots` or `ranks` build older than PR #1888 runs
+   against a database whose grants came from PR #1888 onward.
 
 ## No rollback to a plugin build from before riftal-game PR #454
 
@@ -736,8 +866,10 @@ Why no pre-#454 build runs under what either rollback leaves:
   gets ERROR 1143 under any file from PR #923 on. Both reproduced on mysql:8
   8.4.11 under the file at `7fa533e`. Every pre-#454 `gangs` build is also
   older than PR #712, and every `ranks` build older than PR #675, so the 0015
-  and 0014 entries bar them wherever the run applied those migrations. Only `mines` and `riots` would pass on privileges (Audited
-  `grants.sql`), and they still fail to authenticate.
+  and 0014 entries bar them wherever the run applied those migrations. Only
+  `mines` and `riots` would pass on privileges, and only under a file from
+  before PR #1888 (Audited `grants.sql`; PR #1888's entry). They still fail
+  to authenticate.
 
 The bar is not lifted for `mines` and `riots`, because the only way past
 authentication is a credential on the world volume. It costs no reachable

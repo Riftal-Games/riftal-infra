@@ -135,10 +135,13 @@ needs: `0010_add_gang_founded_marker.sql`,
 `0015_raise_gang_level_with_contribution.sql`,
 `0029_create_gang_join_requests.sql` (with
 `0030_create_gang_join_notices.sql`), `0032_record_plots_geometry.sql` and
-`0035_drop_gang_rank_cache.sql`, and the `grants.sql` change of PR #923. Its
-Audited migrations section covers every migration through
-`0037_create_contested_mine_attempt.sql` and gives the reason each other one is
-not coupled; a later migration is unaudited until it is listed there.
+`0035_drop_gang_rank_cache.sql`, and the `grants.sql` changes of PR #923 and
+of PR #1888 (with `0039_create_economy_balance_ensure.sql`). Its Audited
+migrations section covers every migration through
+`0046_check_gang_vault_withdraw_arguments.sql` and gives the reason each other
+one is not coupled. A later migration, or a `grants.sql` change its Audited
+`grants.sql` section does not list, is unaudited until it is listed there, and
+is handled as coupled until then.
 
 ```sh
 export MSYS_NO_PATHCONV=1
