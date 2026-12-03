@@ -650,7 +650,7 @@ RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCa
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
 separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
-and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
+and `RIFTAL_DB_SCHEMA`, which the script writes, for each loaded plugin with a database login, into its
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs the
 dev stack uses, and from riftal-game's for Riots. The password of Accounts, Effects and each added plugin
 but Anvil and Logo comes from
@@ -664,9 +664,13 @@ most 64 ASCII bytes: without it the plugins disable and the server stops.
 Before it writes anything to `/data`, the script also refuses a `/etc/riftal` that
 fails `sha256sum -c /opt/riftal/boot/etc-riftal.sha256`, so a file or volume mounted
 over the index or over a zone's `level-manifest.json` cannot change what the tag
-delivers; a `RIFTAL_LEVEL_ZONES` zone the list does not hold; and every finding of
-`../images/plugins/level-args.sh` on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`. That
-file holds the rule `instance-levels-check.sh` applies in CI to each instance
+delivers; a config it would render that does not hold exactly one `  host: ` line and
+one `  schema: ` line, since it could not write the instance's values into it; a
+`RIFTAL_LEVEL_ZONES` zone the list does not hold; and every finding of
+`../images/plugins/level-args.sh` on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`. A
+file under `/data` that `pocketmine` does not own is not refused: the script names
+up to ten in a warning and goes on. `level-args.sh` holds the rule
+`instance-levels-check.sh` applies in CI to each instance
 definition, so CI and boot read one copy: each value set, non-empty and made of letters,
 digits, space and `_ . , : = / @ + -`; each zone matching `[a-z0-9_]+` and listed once;
 every `POCKETMINE_ARGS` token one long option, since core stops reading options at the
@@ -914,7 +918,8 @@ refused before a build. It needs the pinned core image on the daemon.
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
 tag's version. It also checks the refusals above, the rendered configs, the pit
 files delivered into the Mines, Ranks, Cells and Effects data folders, a boot without them
-refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
+refused, the warning for a file under `/data` that another user owns, and that the
+server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
 zones copied from one level the core image generates into `riftal_smoke_`
 volumes of the self-test's own. The first boot, on an empty `/data`, must seed
 both with the tag's hashes and deliver the index to the six plugin folders, the
@@ -942,7 +947,8 @@ the shared `level-args.sh`.
 
 It also compares the Mines config rendered without `RIFTAL_MINES_CONFIG` with the
 image's, boots once with the variable and a mounted file with a shorter `worlds`
-list, and checks each refusal of that variable.
+list, checks each refusal of that variable and that the image's own Mines config,
+unused then, stops no boot.
 
 ### Resource packs
 
