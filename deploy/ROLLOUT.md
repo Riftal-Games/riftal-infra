@@ -185,8 +185,7 @@ Before it:
      The retry run then takes the `MIGRATIONS_DIR` and `GRANTS_FILE` of that
      same riftal-game commit, and every instance starts on the new tag. The
      window is not retried when the new tag cannot meet all of this inside
-     it, or when the read leaves the rollback path with no tag: take the
-     previous-tag path below.
+     it: take the previous-tag path below.
    - To go back to the previous tag, the `MIGRATIONS_DIR` and `GRANTS_FILE`
      of the riftal-game commit that tag's plugins were built from. Its log
      must read `nothing pending` (`run-migrations.sh:299`); anything applied
