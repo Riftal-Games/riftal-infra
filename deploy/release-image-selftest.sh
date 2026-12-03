@@ -20,8 +20,12 @@
 # /opt/riftal/boot with the dev stack's timings. The
 # committed resource packs, their yml and the staging script are held in
 # /opt/riftal/resource_packs read-only, and each pack's sha256 is in a label.
-# The Gangs and Plots configs in /opt/riftal/plugin_data are the dev stack's and
-# the Riots config is images/release/config's, byte for byte.
+# The nine configs in /opt/riftal/plugin_data equal their sources but for
+# whole-line comments and the database host and schema, which are blank, and
+# none holds a comment line, riftal_dev or "mysql". bake_config keeps a # inside
+# a quoted value, and refuses, writing nothing, a host or schema line that is
+# missing or repeated, a riftal_dev left over and a password other than "",
+# which fails a release build before any image.
 # The levels are fixtures: two zones in volumes of the self-test's own
 # riftal_smoke_ prefix, locked against the pinned core image, never the dev
 # stack's build volumes or the committed locks. A volume that is missing, a
@@ -61,7 +65,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=106
+EXPECTED_ASSERTIONS=116
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -137,6 +141,36 @@ cleanup() {
 trap cleanup EXIT
 # A persistent daemon may hold images an earlier run left behind.
 remove_images
+
+# $1 the case, $2 the message the refusal must carry, $3 a sed program that
+# breaks a copy of the Accounts config. A refused config is not written.
+refuses_config() {
+  local out
+  sed -e "$3" "$DIR/../images/plugins/RiftalAccounts.config.yml" >"$work/broken.yml"
+  rm -f "$work/baked.yml"
+  if out="$(bake_config "$work/broken.yml" "$work/baked.yml" 2>&1)"; then
+    fail "$1 was accepted"
+  elif grep -qF -- "$2" <<<"$out" && [ ! -e "$work/baked.yml" ]; then
+    pass "$1 is refused, and nothing is written"
+  else
+    fail "$1 was refused without saying '$2', or was written: $out"
+  fi
+}
+refuses_config "a config with no host line" 'holds 0 "  host: " lines' '/^  host: /d'
+refuses_config "a config with two host lines" 'holds 2 "  host: " lines' '/^  host: /p'
+refuses_config "a config with no schema line" 'holds 0 "  schema: " lines' '/^  schema: /d'
+refuses_config "a config with two schema lines" 'holds 2 "  schema: " lines' '/^  schema: /p'
+refuses_config "a config naming riftal_dev outside its schema line" "names riftal_dev" 's/^  username: .*/  username: "riftal_dev"/'
+refuses_config "a config with a password" "holds a password other than" 's/^  password: .*/  password: "x"/'
+refuses_config "a config with a password in a flow mapping" "holds a password other than" 's/^  password: .*/  extra: {password: "x"}/'
+
+sed -e 's/^  username: .*/  username: "a # b"\n    # indented/' "$DIR/../images/plugins/RiftalAccounts.config.yml" >"$work/hash.yml"
+if bake_config "$work/hash.yml" "$work/hash.baked.yml" && grep -qxF '  username: "a # b"' "$work/hash.baked.yml" \
+  && ! grep -q '^[[:space:]]*#' "$work/hash.baked.yml"; then
+  pass "a # inside a quoted value survives while every whole-line comment goes"
+else
+  fail "the baked config is: $(cat "$work/hash.baked.yml" 2>/dev/null)"
+fi
 
 core_image
 core_id="$(image_config_digest "$CORE_IMAGE")"
@@ -309,6 +343,10 @@ commit_checkout "$work/emptycapture"
 : > "$work/emptycapture/images/plugins/RiftalCapture.php"
 git_fixture -C "$work/emptycapture" commit -q -a -m emptycapture
 refuses_infra "$work/emptycapture" "RiftalCapture.php is missing or empty" "a checkout with an empty RiftalCapture.php"
+commit_checkout "$work/badconfig"
+sed -i 's/^  password: .*/  password: "x"/' "$work/badconfig/images/release/config/RiftalRiots.config.yml"
+git_fixture -C "$work/badconfig" commit -q -a -m badconfig
+refuses_infra "$work/badconfig" "RiftalRiots.config.yml holds a password other than" "a checkout whose Riots config holds a password"
 
 if out="$(classify_scripts "$infra")"; then
   pass "every top-level .sh of deploy, migrations and images is on exactly one list"
@@ -602,15 +640,26 @@ else
   else
     fail "the image's world index is $got_index, not $want_index"
   fi
-  want_configs="$(printf '%s  /opt/riftal/plugin_data/%s/config.yml\n' \
-    "$(sha256sum "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml" | cut -d' ' -f1)" RiftalGangs \
-    "$(sha256sum "$DIR/../images/release/config/RiftalRiots.config.yml" | cut -d' ' -f1)" RiftalRiots \
-    "$(sha256sum "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml" | cut -d' ' -f1)" RiftalPlots)"
-  got_configs="$(in_image sha256sum /opt/riftal/plugin_data/{RiftalGangs,RiftalRiots,RiftalPlots}/config.yml || true)"
-  if [ "$got_configs" = "$want_configs" ]; then
-    pass "the Gangs and Plots configs are the dev stack's and the Riots config is images/release/config's, byte for byte"
+  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalGangs RiftalMines RiftalPlots RiftalRanks RiftalRiots)
+  got_files="$(in_image find /opt/riftal/plugin_data -type f | LC_ALL=C sort || true)"
+  differs=""
+  all_configs=""
+  for name in "${config_names[@]}"; do
+    src="$(plugin_config "$name")"
+    baked="$(in_image cat "/opt/riftal/plugin_data/$name/config.yml" || true)"
+    all_configs+="$baked"$'\n'
+    [ "$(grep -v '^[[:space:]]*#' "$src" | grep -vE '^  (host|schema): ')" = "$(grep -vE '^  (host|schema): ' <<<"$baked")" ] \
+      && [ "$(grep -E '^  (host|schema): ' <<<"$baked")" = $'  host: ""\n  schema: ""' ] || differs+=" $name"
+  done
+  if [ "$got_files" = "$(printf '/opt/riftal/plugin_data/%s/config.yml\n' "${config_names[@]}")" ] && [ -z "$differs" ]; then
+    pass "the nine baked configs equal their sources but for comments and a blank host and schema"
   else
-    fail "the baked configs are: $got_configs, not $want_configs"
+    fail "the baked configs differ:$differs, files: $got_files"
+  fi
+  if grep -q '^database:$' <<<"$all_configs" && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$all_configs"; then
+    pass "no baked config holds a comment line, riftal_dev or \"mysql\""
+  else
+    fail "dev-stack text in a baked config: $(grep -E '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$all_configs" | head -5)"
   fi
   mismatch=0
   for name in "${boot_scripts[@]}"; do

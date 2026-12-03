@@ -21,7 +21,8 @@
 # five, render the Gangs, Riots and Plots configs with the given host and schema
 # and no password, hold in each of those three a world_index.json equal to the
 # image's own, with nothing mounted at or below /etc/riftal, and leave Anvil's
-# and Logo's data folders without a file.
+# and Logo's data folders without a file. All nine rendered configs then carry
+# the given host and schema and no comment line, riftal_dev or "mysql".
 #
 # The tags carry two zones, built from one level the core image generates into
 # riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
@@ -44,7 +45,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=81
+EXPECTED_ASSERTIONS=82
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -519,6 +520,16 @@ if [ "$delivered" = " 3 $index_label" ]; then
   pass "Gangs, Riots and Plots each hold the image's own world index, with nothing mounted under /etc/riftal"
 else
   fail "the delivered indexes were: $delivered, the image's is $index_label"
+fi
+# Each config stays on /data from the last boot that loaded its plugin, so the
+# volume holds all nine.
+cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
+  'cat /data/plugin_data/*/config.yml' || true)"
+if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 9 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 9 ] \
+  && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$cfg"; then
+  pass "all nine rendered configs carry the given host and schema and no dev-stack text"
+else
+  fail "the nine rendered configs are: $cfg"
 fi
 stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo -type f 2>/dev/null; true')"
