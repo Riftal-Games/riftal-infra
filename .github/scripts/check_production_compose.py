@@ -30,9 +30,15 @@ which address and with which flags is check_port_policy.py --production's.
                                   definition's instance.env
   PRODUCTION_INSTANCE_OWNED_KEY   command:, entrypoint:, healthcheck: or
                                   volumes_from: on the instance, which the
-                                  release image owns, or POCKETMINE_ARGS or
-                                  RIFTAL_LEVEL_ZONES in its environment:,
+                                  release image owns, or POCKETMINE_ARGS,
+                                  RIFTAL_LEVEL_ZONES or a
+                                  RIFTAL_NETHERNET_ICE_ key in its environment:,
                                   which would override the definition
+  PRODUCTION_ADVERTISE            the instance's environment: does not set
+                                  RIFTAL_NETHERNET_ADVERTISE to exactly
+                                  ${INSTANCE_ADVERTISE:-127.0.0.1}, or its
+                                  definition sets it, which would commit an
+                                  address
   PRODUCTION_BUILD_KEY            a build: key. An image is a tag or a digest.
   PRODUCTION_VOLUME_NOT_EXTERNAL  a named data volume, other than riftal-capture,
                                   not declared external: true, so a compose
@@ -63,6 +69,7 @@ sys.dont_write_bytecode = True
 
 from check_alpha_compose import (
     CAPTURE_VOLUME,
+    env_file_keys,
     env_files,
     environment_keys,
     image_tag,
@@ -83,7 +90,14 @@ BINLOG_FLAGS = {
     "binlog-expire-logs-auto-purge": ("ON", "1", "TRUE"),
 }
 OWNED_KEYS = ("command", "entrypoint", "healthcheck", "volumes_from")
-OWNED_ENVIRONMENT = ("POCKETMINE_ARGS", "RIFTAL_LEVEL_ZONES")
+OWNED_ENVIRONMENT = (
+    "POCKETMINE_ARGS",
+    "RIFTAL_LEVEL_ZONES",
+    "RIFTAL_NETHERNET_ICE_PORTS",
+    "RIFTAL_NETHERNET_ICE_UDP_MUX",
+)
+ADVERTISE_KEY = "RIFTAL_NETHERNET_ADVERTISE"
+ADVERTISE_ENTRY = "${INSTANCE_ADVERTISE:-127.0.0.1}"
 
 
 def read_text(path):
@@ -128,6 +142,18 @@ def command_flags(command):
         if parsed is not None:
             flags[parsed[0]] = parsed[1]
     return flags
+
+
+def environment_value(service, key):
+    environment = service.get("environment")
+    if isinstance(environment, dict):
+        return environment.get(key)
+    values = [
+        str(item).partition("=")[2]
+        for item in environment or []
+        if str(item).partition("=")[0] == key
+    ]
+    return values[-1] if values else None
 
 
 def lint(path, root, document, findings):
@@ -251,6 +277,22 @@ def lint(path, root, document, findings):
                 where,
                 f"sets {key}, which the release image or the instance "
                 "definition owns.",
+            )
+
+    if instance is not None:
+        if environment_value(instance, ADVERTISE_KEY) != ADVERTISE_ENTRY:
+            add(
+                "PRODUCTION_ADVERTISE",
+                "services.instance",
+                f"environment: does not set {ADVERTISE_KEY} to {ADVERTISE_ENTRY}.",
+            )
+        if definition_file is not None and ADVERTISE_KEY in env_file_keys(
+            definition_file
+        ):
+            add(
+                "PRODUCTION_ADVERTISE",
+                "services.instance",
+                f"its definition sets {ADVERTISE_KEY}. No address is committed.",
             )
 
     text = read_text(path)

@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=393
+EXPECTED_ASSERTIONS=413
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -979,6 +979,8 @@ alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/-
 alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet,webrtc/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_DEV_BOTS sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_ICE sed -i '/^RIFTAL_NETHERNET_ICE_PORTS=/d' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_ADVERTISE add_after instances/mines/instance.env "" '^POCKETMINE_ARGS=' 'RIFTAL_NETHERNET_ADVERTISE=203.0.113.10'
 alpha_case "ALPHA_PUBLISH_DEV_BOTS ALPHA_RELEASE_COMMAND" add_after "$ALPHA_COMPOSE" instance '^    image:' '    command: ["--riftal-dev-bots=on"]'
 alpha_case ALPHA_PUBLISH_DEV_ENV add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
 alpha_case ALPHA_MULTIPLE_PUBLISHERS add_second_publisher
@@ -1157,6 +1159,26 @@ production_case "ALPHA_PUBLISH_DEV_BOTS PRODUCTION_DEV_PATH" sed -i '/^POCKETMIN
 production_case "ALPHA_PUBLISH_DEV_ENV PRODUCTION_DEV_PATH" add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
 production_case PRODUCTION_DEV_PATH sed -i '1i # RIFTAL_DEV_ENV'  "$PRODUCTION_COMPOSE"
 expect_real_production
+
+section "production compose, the NetherNet ICE and advertise rules"
+PIT_ENV=instances/pit/instance.env
+production_case "" sed -i 's/ICE_PORTS=19140-19160/ICE_PORTS=19140-19140/;s/ICE_UDP_MUX=false/ICE_UDP_MUX=true/' "$PIT_ENV"
+production_case ALPHA_PUBLISH_ICE sed -i '/^RIFTAL_NETHERNET_ICE_PORTS=/d' "$PIT_ENV"
+production_case ALPHA_PUBLISH_ICE sed -i '/^RIFTAL_NETHERNET_ICE_UDP_MUX=/d' "$PIT_ENV"
+production_case ALPHA_PUBLISH_ICE sed -i 's/ICE_UDP_MUX=false/ICE_UDP_MUX=true/' "$PIT_ENV"
+production_case ALPHA_PUBLISH_ICE sed -i 's/ICE_PORTS=19140-19160/ICE_PORTS=19140-19140/' "$PIT_ENV"
+production_case ALPHA_PUBLISH_ICE sed -i 's/ICE_PORTS=19140-19160/ICE_PORTS=19140-19170/' "$PIT_ENV"
+production_case "ALPHA_PUBLISH_ADVERTISE PRODUCTION_ADVERTISE" sed -i 's/INSTANCE_ADVERTISE:-127.0.0.1/INSTANCE_ADVERTISE:-0.0.0.0/' "$PRODUCTION_COMPOSE"
+production_case "ALPHA_PUBLISH_ADVERTISE PRODUCTION_ADVERTISE" sed -i 's/INSTANCE_ADVERTISE:-127.0.0.1/INSTANCE_ADVERTISE:-203.0.113.10/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_ADVERTISE sed -i 's/INSTANCE_ADVERTISE:-127.0.0.1/OTHER_ADDRESS:-127.0.0.1/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_ADVERTISE sed -i '/RIFTAL_NETHERNET_ADVERTISE:/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_ADVERTISE add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'RIFTAL_NETHERNET_ADVERTISE=127.0.0.1'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_NETHERNET_ICE_PORTS: 19140-19160'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_NETHERNET_ICE_UDP_MUX: "false"'
+for setting in advertise-addresses=203.0.113.10 ice-servers=stun builtin-signaling.tls.certificate=c.pem \
+  builtin-signaling.port=8443 builtin-signaling.reverse-proxy.enabled=1; do
+  production_case ALPHA_PUBLISH_NETHERNET_SETTING sed -i "/^POCKETMINE_ARGS=/s/\$/ --transport.nethernet.$setting/" "$PIT_ENV"
+done
 
 section "production compose lint, images, volumes and what the release image owns"
 production_case PRODUCTION_MYSQL_NOT_DIGEST sed -i 's#^    image: mysql@sha256:.*#    image: mysql:latest#' "$PRODUCTION_COMPOSE"

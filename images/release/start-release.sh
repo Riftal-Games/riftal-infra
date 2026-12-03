@@ -52,6 +52,15 @@
 # these steps, and one that moves where seed-levels.sh reads or writes
 # (RIFTAL_LEVELS_DIR, RIFTAL_WORLDS_DIR, RIFTAL_SEED_CHOWN) stops the boot.
 #
+# Every boot writes three NetherNet ICE settings into /data/pocketmine.yml, since
+# argv cannot carry a list (ADR 056 item 3): transport.nethernet.ice-udp-mux and
+# port-range from RIFTAL_NETHERNET_ICE_UDP_MUX and RIFTAL_NETHERNET_ICE_PORTS,
+# which are false with 19140-19160 or true with 19140-19140, and
+# advertise-addresses, one IPv4 address from RIFTAL_NETHERNET_ADVERTISE,
+# 127.0.0.1 when that is unset. The file starts as core's own default when /data
+# has none. Every other value is kept; comments are not. A file that cannot be
+# rewritten that way stops the boot.
+#
 # The resource packs in /opt/riftal/resource_packs are staged into
 # /data/resource_packs on every boot, with the resource_packs.yml that forces
 # them, so every joining client is sent the packs the image holds and a client
@@ -66,6 +75,8 @@ SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalHeartbeat.php)
 BOOT=$ROOT/boot
 DIGESTS=$BOOT/etc-riftal.sha256
 LEVELS=/etc/riftal/levels
+PM_YML=/data/pocketmine.yml
+PM_YML_DEFAULT=phar:///opt/pocketmine/PocketMine-MP.phar/resources/pocketmine.yml
 
 refuse() {
 	echo "start-release.sh: $1" >&2
@@ -84,6 +95,52 @@ config_source() {
 	else
 		printf '%s\n' "$ROOT/plugin_data/$1/config.yml"
 	fi
+}
+
+# $1 the file to read, $2 the file to write, $3 ice-udp-mux, $4 and $5 the ends of
+# port-range, $6 the advertised address. Prints why on a failure.
+render_pocketmine_yml() {
+	php -- "$@" <<'PHP'
+<?php
+[, $source, $out, $mux, $low, $high, $address] = $argv;
+set_error_handler(static function(int $severity, string $message) : bool{
+	throw new RuntimeException($message);
+});
+// Core quotes these keys before it parses the file (Config::fixYAMLIndexes).
+$read = static fn(string $text) => yaml_parse(preg_replace(
+	'#^( *)(y|Y|yes|Yes|YES|n|N|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF)( *)\:#m',
+	'$1"$2"$3:',
+	$text
+), -1);
+$map = static function(mixed $value, string $name) : array{
+	if(!is_array($value) || ($value !== [] && array_is_list($value))){
+		throw new RuntimeException("$name is not a mapping");
+	}
+	return $value;
+};
+try{
+	$documents = $read(file_get_contents($source));
+	if(!is_array($documents) || count($documents) !== 1){
+		throw new RuntimeException("it is not one YAML document");
+	}
+	$config = $map($documents[0], "the document");
+	$transport = $map($config["transport"] ?? [], "transport");
+	$nethernet = $map($transport["nethernet"] ?? [], "transport.nethernet");
+	$nethernet["ice-udp-mux"] = $mux === "true";
+	$nethernet["port-range"] = [(int) $low, (int) $high];
+	$nethernet["advertise-addresses"] = [$address];
+	$transport["nethernet"] = $nethernet;
+	$config["transport"] = $transport;
+	$text = yaml_emit($config, YAML_UTF8_ENCODING);
+	if($read($text) !== [$config]){
+		throw new RuntimeException("writing it back would change another value");
+	}
+	file_put_contents($out, $text);
+}catch(Throwable $e){
+	echo $e->getMessage(), PHP_EOL;
+	exit(1);
+}
+PHP
 }
 
 # A child with no arguments returns unless it parks. RIFTAL_BOOT_STARTS moves
@@ -241,6 +298,39 @@ if [ ! -s "$ROOT/boot/deliver-pit-index.sh" ]; then
 	refuse "$ROOT/boot/deliver-pit-index.sh is missing from this image"
 fi
 
+for var in RIFTAL_NETHERNET_ICE_PORTS RIFTAL_NETHERNET_ICE_UDP_MUX; do
+	if [ -z "${!var:-}" ]; then
+		refuse "$var is unset or empty"
+	fi
+done
+ice_ports=$RIFTAL_NETHERNET_ICE_PORTS
+ice_mux=$RIFTAL_NETHERNET_ICE_UDP_MUX
+case "$ice_mux,$ice_ports" in
+false,19140-19160 | true,19140-19140) ;;
+*)
+	refuse "RIFTAL_NETHERNET_ICE_UDP_MUX=$ice_mux with RIFTAL_NETHERNET_ICE_PORTS=$ice_ports is neither false with 19140-19160 nor true with 19140-19140"
+	;;
+esac
+advertise=${RIFTAL_NETHERNET_ADVERTISE-127.0.0.1}
+octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+if ! [[ $advertise =~ ^$octet(\.$octet){3}$ ]] || [ "$advertise" = 0.0.0.0 ]; then
+	refuse "RIFTAL_NETHERNET_ADVERTISE is '$advertise', not one IPv4 address other than 0.0.0.0"
+fi
+
+# Rendered outside /data, so a file that cannot be rewritten stops the boot
+# before /data is written.
+pm_yml_source=$PM_YML_DEFAULT
+if [ -e "$PM_YML" ] || [ -L "$PM_YML" ]; then
+	if [ -L "$PM_YML" ] || [ ! -f "$PM_YML" ] || [ ! -r "$PM_YML" ]; then
+		refuse "$PM_YML is not a readable regular file"
+	fi
+	pm_yml_source=$PM_YML
+fi
+pm_yml_new="$(mktemp)"
+if ! out="$(render_pocketmine_yml "$pm_yml_source" "$pm_yml_new" "$ice_mux" "${ice_ports%-*}" "${ice_ports#*-}" "$advertise" 2>&1)"; then
+	refuse "$pm_yml_source cannot take the NetherNet settings: $out"
+fi
+
 # Not a refusal: the server may never need to write such a file.
 mapfile -t unowned < <(find /data ! -user pocketmine)
 if [ "${#unowned[@]}" -gt 0 ]; then
@@ -282,6 +372,14 @@ done
 
 "$BOOT/deliver-world-index.sh" || refuse "deliver-world-index.sh failed"
 "$BOOT/seed-levels.sh" || refuse "seed-levels.sh failed"
+
+# The rename replaces the file in one step, so a killed boot never leaves part of
+# it, and a file that was there keeps its mode.
+cat "$pm_yml_new" >"$PM_YML.new"
+if [ -f "$PM_YML" ]; then
+	chmod --reference="$PM_YML" "$PM_YML.new"
+fi
+mv -f "$PM_YML.new" "$PM_YML"
 
 cd /opt/pocketmine
 

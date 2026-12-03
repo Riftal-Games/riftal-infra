@@ -38,6 +38,13 @@ ALPHA_PUBLISH_PORT is a publish of anything but 19132/udp (RakNet), 19132/tcp
 (NetherNet signaling at server-port) and 19140 to 19160/udp (WebRTC media), each
 on its own number, or the absence of one of them. Every one binds the loopback
 default like any other publish, and LAN discovery on 7551 is not among them.
+ALPHA_PUBLISH_ICE is RIFTAL_NETHERNET_ICE_UDP_MUX and RIFTAL_NETHERNET_ICE_PORTS
+that are not, as a pair, false with 19140-19160 or true with 19140-19140.
+ALPHA_PUBLISH_ADVERTISE is a RIFTAL_NETHERNET_ADVERTISE that resolves to
+anything but 127.0.0.1. ALPHA_PUBLISH_NETHERNET_SETTING is any
+--transport.nethernet token in POCKETMINE_ARGS or command, which would set
+advertise-addresses, ice-servers, signaling TLS, builtin-signaling.port,
+reverse-proxy or another NetherNet setting past the start path and core.
 ALPHA_MULTIPLE_PUBLISHERS is a file with more than one publishing service. The
 loopback default holds there too.
 
@@ -65,6 +72,10 @@ ALPHA_REQUIRED_FLAGS = (
     ("ALPHA_PUBLISH_TRANSPORT", "--transport.name", "nethernet,raknet"),
 )
 ALPHA_VERIFY_XUID_FLAG = "--player.verify-xuid"
+ALPHA_ICE_KEYS = ("RIFTAL_NETHERNET_ICE_UDP_MUX", "RIFTAL_NETHERNET_ICE_PORTS")
+ALPHA_ICE_PAIRS = (("false", "19140-19160"), ("true", "19140-19140"))
+ALPHA_ADVERTISE_KEY = "RIFTAL_NETHERNET_ADVERTISE"
+ALPHA_NETHERNET_FLAG = "--transport.nethernet"
 ALPHA_SIGNALING = (19132, "tcp")
 ALPHA_PUBLISHES = (
     (19132, 19132, "udp"),
@@ -238,6 +249,42 @@ def check_alpha_publisher(findings, path, where, service):
                 where,
                 f"publishes a port and names {ALPHA_DEV_BOTS_FLAG} in its "
                 "POCKETMINE_ARGS or command.",
+            )
+        )
+
+    ice = tuple(str(environment.get(key) or "") for key in ALPHA_ICE_KEYS)
+    if ice not in ALPHA_ICE_PAIRS:
+        findings.append(
+            Finding(
+                "ALPHA_PUBLISH_ICE",
+                path,
+                where,
+                f"publishes a port with {ALPHA_ICE_KEYS[0]}={ice[0] or 'unset'} "
+                f"and {ALPHA_ICE_KEYS[1]}={ice[1] or 'unset'}. The pair is false "
+                "with 19140-19160 or true with 19140-19140.",
+            )
+        )
+
+    advertise = environment.get(ALPHA_ADVERTISE_KEY, LOOPBACK_BIND)
+    if advertise != LOOPBACK_BIND:
+        findings.append(
+            Finding(
+                "ALPHA_PUBLISH_ADVERTISE",
+                path,
+                where,
+                f"{ALPHA_ADVERTISE_KEY} resolves to {advertise!r}. Its default "
+                f"is {LOOPBACK_BIND} and nothing else.",
+            )
+        )
+
+    if ALPHA_NETHERNET_FLAG in args or ALPHA_NETHERNET_FLAG in command_text(service):
+        findings.append(
+            Finding(
+                "ALPHA_PUBLISH_NETHERNET_SETTING",
+                path,
+                where,
+                f"names a {ALPHA_NETHERNET_FLAG} setting in its POCKETMINE_ARGS "
+                "or command. No NetherNet setting is committed as a flag.",
             )
         )
 
