@@ -40,7 +40,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=174
+EXPECTED_ASSERTIONS=181
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -119,6 +119,37 @@ check "instance-b without mem_limit is caught" \
   '[ "$(unbounded "$(edited "/^  instance-b:/,\$ {/mem_limit/d}")")" = instance-b ]'
 check "instance with cpus 4 is caught" \
   '[ "$(unbounded "$(edited "0,/cpus: 2/s/cpus: 2/cpus: 4/")")" = instance ]'
+
+printf '\n== PocketMine frees memory before its cap kills it (riftal-infra#1109)\n'
+# PocketMine services whose POCKETMINE_ARGS do not set memory.global-limit to
+# exactly one whole number of MiB from 1024 up to their mem_limit less 512 MiB.
+# getopt() reads a repeated flag as an array, which (int) casts to 1, and reads
+# only the =<value> form. Under 1024 the instance would sit in low memory
+# through normal play, which peaked at 969 MiB.
+unguarded() {
+  jq -r '.services | to_entries[] | select(.value.image | test("pocketmine"))
+    | [.value.environment.POCKETMINE_ARGS // "" | splits("\\s+")
+      | select(startswith("--memory.global-limit"))] as $flags
+    | [$flags[] | capture("^--memory\\.global-limit=(?<mib>[1-9][0-9]*)$").mib | tonumber] as $mib
+    | select(($flags | length) != 1 or ($mib | length) != 1 or $mib[0] < 1024
+      or ($mib[0] + 512) * 1048576 > (.value.mem_limit // 0 | tonumber))
+    | .key' <<<"$1"
+}
+check "instance and instance-b each set one memory.global-limit of 1024 MiB or more, 512 MiB under the cap" \
+  '[ -z "$(unguarded "$real")" ] &&
+    [ "$(jq -r "[.services[] | select(.image | test(\"pocketmine\"))] | length" <<<"$real")" = 2 ]'
+check "instance-b without the flag is caught" \
+  '[ "$(unguarded "$(edited "/^  instance-b:/,\$ {/--memory.global-limit=/d}")")" = instance-b ]'
+check "a limit within 512 MiB of the cap is caught" \
+  '[ "$(unguarded "$(edited "0,/--memory.global-limit=1536/s//--memory.global-limit=1537/")")" = instance ]'
+check "a cap lowered under the limit is caught" \
+  '[ "$(unguarded "$(edited "/^  instance-b:/,\$ {s/mem_limit: 2G/mem_limit: 1G/}")")" = instance-b ]'
+check "a limit of 0, which turns it off, is caught" \
+  '[ "$(unguarded "$(edited "0,/--memory.global-limit=1536/s//--memory.global-limit=0/")")" = instance ]'
+check "a limit under normal play's peak is caught" \
+  '[ "$(unguarded "$(edited "0,/--memory.global-limit=1536/s//--memory.global-limit=900/")")" = instance ]'
+check "a repeated flag is caught" \
+  '[ "$(unguarded "$(edited "/^  instance-b:/,\$ {s/--memory.global-limit=1536/&\n        --memory.global-limit=1536/}")")" = instance-b ]'
 
 printf '\n== the rendered config points at this stack as the mines login (ADR 008)\n'
 cp "$DIR/render-config.sh" "$DIR/RiftalMines.config.yml.template" "$work/"
