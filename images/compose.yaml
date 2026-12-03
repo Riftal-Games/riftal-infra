@@ -196,9 +196,9 @@ services:
       # the full default file, where a hand-written one would drop keys such
       # as plugins.legacy-data-dir, whose absence reads as true.
       #
-      # auto-updater.enabled stops the update check PocketMine makes over
+      # auto-updater.enabled=0 stops the update check PocketMine makes over
       # plain http at boot, which has no use where a deploy is an image tag
-      # (riftal-infra#1298). It is 0 for the same cast.
+      # (riftal-infra#1298). It has to be 0 for the same cast.
       #
       # view-distance 16 is docs/pit/plan.md section 13's default: the pit's top
       # is 240 blocks wide and 16 chunks reach across it from a layer 1 cell,
