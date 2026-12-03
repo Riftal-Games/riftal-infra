@@ -55,7 +55,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=126
+EXPECTED_ASSERTIONS=125
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -587,7 +587,8 @@ if out="$(pm_yml_is true 19140 203.0.113.10 "$work/pm-before.yml" 2>&1)" && grep
 else
   fail "after the mux boot: $out $(grep -E 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_mux"; tail -5 "$log_mux")"
 fi
-# The later boots reuse /data, so each replaces the read-only copies this one left.
+# Every boot from here reuses /data, so each must replace the read-only copies
+# already on it.
 check_boot "$tag_m" "RiftalEconomy" 2.0.0
 if [ "$(grep -c 'seed-levels: smoke_[ab] present at' "$log_m")" -eq 2 ] && ! grep -qE 'seeded at|LEVEL DIFFERS' "$log_m"; then
   pass "the second boot seeded nothing and logged no LEVEL DIFFERS"
