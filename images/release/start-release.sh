@@ -11,18 +11,26 @@
 # RiftalLogo by naming them in RIFTAL_PLUGINS, separated by spaces or commas.
 # Each plugin with a database login has its config go to /data/plugin_data on
 # every boot with the database host and schema from RIFTAL_DB_HOST and
-# RIFTAL_DB_SCHEMA. The password of each plugin's
+# RIFTAL_DB_SCHEMA, and an image config it would render without exactly one host
+# line and one schema line to rewrite stops the boot. The password of each plugin's
 # login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
 # stops the boot here, because a plugin that fails to enable takes the whole
 # server down. RiftalAnvil and RiftalLogo have no login, so they get no
 # password, no config and no file from this script. /data is untouched until
-# every check has passed.
+# every check has passed. A file under /data that pocketmine does not own is
+# named in a warning and the boot goes on.
 #
 # deliver-pit-index.sh in /opt/riftal/boot then checks /etc/riftal/pit against
 # its manifest and copies the pit index and mine position sets into the data
 # folders of the plugins that read them, on every boot. RiftalMines,
 # RiftalRanks and RiftalCells fail their enable without them, and RiftalEffects
 # logs an error and tracks no layer.
+#
+# RIFTAL_MINES_CONFIG names a file, mounted by the operator, that is rendered
+# for RiftalMines in place of the image's config, so the instance and not the
+# image tag decides which mines it serves. Once it is set, a file that cannot
+# serve stops the boot and the image's config is never used instead. No rendered
+# config carries a whole-line comment, from either source.
 #
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
 # stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
@@ -69,6 +77,15 @@ content_sha256() {
 	sed -n 's/^ *"content_sha256": *"\([0-9a-f]\{64\}\)",\{0,1\} *$/\1/p' "$1" 2>/dev/null || true
 }
 
+# $1 a plugin with a database login. Prints the file its config is rendered from.
+config_source() {
+	if [ "$1" = RiftalMines ] && [ -n "${RIFTAL_MINES_CONFIG+x}" ]; then
+		printf '%s\n' "$RIFTAL_MINES_CONFIG"
+	else
+		printf '%s\n' "$ROOT/plugin_data/$1/config.yml"
+	fi
+}
+
 # A child with no arguments returns unless it parks. RIFTAL_BOOT_STARTS moves
 # the start times for the gate's self-test, and here it could put them on /data
 # or somewhere they never add up, so the gate does not see it.
@@ -112,6 +129,22 @@ for name in "${with_login[@]}"; do
 	fi
 done
 
+# The sed that renders a config passes over a line it does not match, which
+# would leave the image's own host or schema in force.
+for name in "${with_login[@]}"; do
+	config=$ROOT/plugin_data/$name/config.yml
+	# A file that stands in for the image's is checked with RIFTAL_MINES_CONFIG.
+	if [ "$(config_source "$name")" != "$config" ]; then
+		continue
+	fi
+	for key in host schema; do
+		found="$(grep -c "^  $key: " "$config")" || true
+		if [ "$found" != 1 ]; then
+			refuse "$config has ${found:-0} \"  $key: \" lines and needs exactly one"
+		fi
+	done
+done
+
 read -ra pm_args <<<"${POCKETMINE_ARGS:-}"
 for arg in "${pm_args[@]}"; do
 	case "$arg" in
@@ -120,6 +153,47 @@ for arg in "${pm_args[@]}"; do
 		;;
 	esac
 done
+
+if [ -n "${RIFTAL_MINES_CONFIG+x}" ]; then
+	config=$RIFTAL_MINES_CONFIG
+	named="RIFTAL_MINES_CONFIG names '$config'"
+	if [[ " ${selected[*]} " != *" RiftalMines "* ]]; then
+		refuse "RIFTAL_MINES_CONFIG is set and RIFTAL_PLUGINS does not name RiftalMines"
+	fi
+	if [ ! -f "$config" ] || [ ! -r "$config" ]; then
+		refuse "$named, which is not a readable file"
+	fi
+	# The render empties its destination before it reads the source.
+	if [ "$config" -ef /data/plugin_data/RiftalMines/config.yml ]; then
+		refuse "$named, which this boot overwrites"
+	fi
+	# A line the render does not match keeps the file's own host or schema.
+	for key in host schema; do
+		found="$(grep -c "^  $key: " "$config")" || true
+		if [ "$found" != 1 ]; then
+			refuse "$named, which has $found \"  $key: \" lines and needs exactly one"
+		fi
+	done
+	# The plugin fills an absent top-level key from the config in its phar, which
+	# would serve mines this file does not name. "pit: ~" serves no pit mine.
+	for key in worlds pit; do
+		if ! grep -q "^$key:" "$config"; then
+			refuse "$named, which has no top-level $key: key"
+		fi
+	done
+	# The render drops whole-line comments, so only the other lines are judged.
+	body="$(sed '/^[[:space:]]*#/d' "$config")"
+	# riftal_dev is the dev stack's schema, which only the rewritten lines may hold.
+	others="$(grep -vE '^  (host|schema): ' <<<"$body")" || true
+	if grep -qF riftal_dev <<<"$others"; then
+		refuse "$named, which names riftal_dev beyond its comments, host line and schema line"
+	fi
+	# The rendered file lands on the /data volume and in its backups (ADR 008).
+	passwords="$(grep -iE "(^|[[:space:]{,])[\"']?password[\"']?[[:space:]]*:" <<<"$body")" || true
+	if [ -n "$passwords" ] && grep -qvE "^[[:space:]]*password:[[:space:]]*(\"\"|'')[[:space:]]*$" <<<"$passwords"; then
+		refuse "$named, which holds a password; it comes only from RIFTAL_DB_PASSWORD_MINES"
+	fi
+fi
 
 if [ ! -f "$BOOT/level-args.sh" ]; then
 	refuse "$BOOT/level-args.sh is missing from this image"
@@ -166,16 +240,34 @@ fi
 if [ ! -s "$ROOT/boot/deliver-pit-index.sh" ]; then
 	refuse "$ROOT/boot/deliver-pit-index.sh is missing from this image"
 fi
+
+# Not a refusal: the server may never need to write such a file.
+mapfile -t unowned < <(find /data ! -user pocketmine)
+if [ "${#unowned[@]}" -gt 0 ]; then
+	echo "=== WARNING ==="
+	echo "Detected ${#unowned[@]} files in /data not owned by the user \"pocketmine\"!"
+	echo "For example:"
+	printf '%s\n' "${unowned[@]:0:10}"
+	echo "This may cause problems when running the server."
+	echo "Consider running \`chown -R 1000:1000\` on what is mounted at /data."
+	echo "==============="
+fi
+
 bash "$ROOT/resource_packs/stage-resource-pack.sh" /data/resource_packs
 # The script execs its arguments once the files are in place.
 bash "$ROOT/boot/deliver-pit-index.sh" true
 
 for name in "${with_login[@]}"; do
+	config="$(config_source "$name")"
+	if [ "$config" != "$ROOT/plugin_data/$name/config.yml" ]; then
+		echo "mines-config $(sha256sum <"$config" | cut -d' ' -f1)  $config"
+	fi
 	mkdir -p "/data/plugin_data/$name"
 	sed \
+		-e '/^[[:space:]]*#/d' \
 		-e "s/^  host: .*/  host: \"$RIFTAL_DB_HOST\"/" \
 		-e "s/^  schema: .*/  schema: \"$RIFTAL_DB_SCHEMA\"/" \
-		"$ROOT/plugin_data/$name/config.yml" >"/data/plugin_data/$name/config.yml"
+		"$config" >"/data/plugin_data/$name/config.yml"
 done
 
 for zone in "${zones[@]}"; do

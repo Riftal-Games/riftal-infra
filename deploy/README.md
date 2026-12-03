@@ -505,8 +505,12 @@ subdirectory of `INSTANCES_DIR` is one instance definition and must hold that
 file, a regular readable one, links followed. A top-level entry that is not a
 directory, other than `.gitkeep`, is an error, because a definition is a
 directory. The scan reads the checkout it runs from, so run it from riftal-infra
-`main` at the release commit. A deploy or a rollback of one instance is a
-one-line change to its file.
+`main` at the release commit. A deploy or a rollback of one instance changes its
+file, and the same PR sets the compose `image:` lines CI holds to it. Each
+service in `alpha/compose.yaml` or `production/compose.yaml` that reads the
+instance's `instance.env` names the file's line. In `alpha/compose.yaml`,
+`backup` and `migrate` name one tag, which some definition names, and the
+definitions name at most one other.
 
 `instances/alpha/` is the closed alpha's definition: its `image` is the release
 tag the alpha runs, and its `instance.env` is the only source of the zone list,
@@ -646,7 +650,7 @@ RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCa
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
 separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
-and `RIFTAL_DB_SCHEMA`, which the script writes into each loaded plugin's
+and `RIFTAL_DB_SCHEMA`, which the script writes, for each loaded plugin with a database login, into its
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs in
 `/opt/riftal/plugin_data`. `release-image.sh` bakes those from the configs the
 dev stack uses, and from riftal-game's for Riots, without their whole-line
@@ -664,9 +668,13 @@ most 64 ASCII bytes: without it the plugins disable and the server stops.
 Before it writes anything to `/data`, the script also refuses a `/etc/riftal` that
 fails `sha256sum -c /opt/riftal/boot/etc-riftal.sha256`, so a file or volume mounted
 over the index or over a zone's `level-manifest.json` cannot change what the tag
-delivers; a `RIFTAL_LEVEL_ZONES` zone the list does not hold; and every finding of
-`../images/plugins/level-args.sh` on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`. That
-file holds the rule `instance-levels-check.sh` applies in CI to each instance
+delivers; a config it would render that does not hold exactly one `  host: ` line and
+one `  schema: ` line, since it could not write the instance's values into it; a
+`RIFTAL_LEVEL_ZONES` zone the list does not hold; and every finding of
+`../images/plugins/level-args.sh` on `RIFTAL_LEVEL_ZONES` and `POCKETMINE_ARGS`. A
+file under `/data` that `pocketmine` does not own is not refused: the script names
+up to ten in a warning and goes on. `level-args.sh` holds the rule
+`instance-levels-check.sh` applies in CI to each instance
 definition, so CI and boot read one copy: each value set, non-empty and made of letters,
 digits, space and `_ . , : = / @ + -`; each zone matching `[a-z0-9_]+` and listed once;
 every `POCKETMINE_ARGS` token one long option, since core stops reading options at the
@@ -685,6 +693,48 @@ stops the boot. An instance's `--level-name` comes from its `POCKETMINE_ARGS`. A
 release compose must set no `command:` or `entrypoint:` on a release-image service
 and mount nothing at or below `/etc/riftal` or `/opt/riftal`; a mount over
 `/opt/riftal/boot` replaces the digest list and the scripts it vouches for.
+
+An instance serves its own mines, under the same tag as every other instance,
+through `RIFTAL_MINES_CONFIG`: the path in the container of a file the operator
+mounts, which the script renders for RiftalMines in place of the image's. Without
+the variable the image's config is rendered. Copy that config out to start from,
+edit its `worlds`, `pit` and `doorways`, and mount the result read-only outside
+`/etc/riftal` and `/opt/riftal`:
+
+```sh
+docker run --rm --entrypoint cat riftal/pocketmine-mp:<tag> \
+  /opt/riftal/plugin_data/RiftalMines/config.yml > mines.config.yml
+chmod 0644 mines.config.yml
+```
+
+```yaml
+    environment:
+      RIFTAL_MINES_CONFIG: /etc/riftal-instance/mines.config.yml
+    volumes:
+      - ./mines.config.yml:/etc/riftal-instance/mines.config.yml:ro
+```
+
+The variable may sit in the instance's `instance.env` instead. The file itself
+does not go in `instances/<id>/`, which holds only `image` and `instance.env`.
+The script writes `RIFTAL_DB_HOST` and `RIFTAL_DB_SCHEMA` into it as into the
+image's, leaves its whole-line comments out of the rendered file, so a block or
+multi-line scalar would lose its lines starting with `#`, and prints
+`mines-config <sha256>  <path>`, the hash of the mounted file. A boot without that line
+uses the image's config, which is also what an image whose start command does
+not read the variable does, so look for it after every deploy and rollback.
+
+The boot is refused, before anything is written to `/data`, when the variable is
+set and `RIFTAL_PLUGINS` does not name `RiftalMines`, or when it is empty or does
+not name a regular file that `pocketmine` (uid 1000) can read, as with a mount
+whose source is missing. It is refused too for the file the boot itself renders,
+`/data/plugin_data/RiftalMines/config.yml`; for a file without exactly one
+`  host: ` line and one `  schema: ` line, each indented two spaces; for a file
+without a top-level `worlds:` and `pit:` key; for one that names `riftal_dev`
+outside its comments, `host` line and `schema` line; and for one holding a
+password. The plugin takes any other absent top-level key from the config in its phar, so keep
+them all: `pit: ~` serves no pit mine and `doorways: ~` no doorway. Nothing
+checks `worlds` against `RIFTAL_LEVEL_ZONES`: a seeded zone missing from `worlds`
+cannot be mined.
 
 Before all of that, the script runs `/opt/riftal/boot/boot-gate.sh`, the gate the
 dev stack runs (`../images/README.md`, Restarts), which counts every start, a
@@ -730,32 +780,62 @@ default `debug.level: 1`, which the release image leaves alone.
 The script refuses a `GAME_COMMIT` that is unset or malformed, a `GRANTS_SQL`
 that is unset, missing, a directory or empty, and a `MIGRATIONS_DIR` that is not
 a directory holding a `.sql` file, and records them in the labels
-`org.riftal.game-commit` and `org.riftal.grants-sha256`. It is the operator's
-word that they match the phars, since nothing here builds
-riftal-game. The file itself is not put in this image: the ops image holds it at
+`org.riftal.game-commit` and `org.riftal.grants-sha256`. The script builds
+nothing of riftal-game, so it takes its caller's word that they match the phars.
+The file itself is not put in this image: the ops image holds it at
 `/opt/riftal/sql/grants.sql`, with the migrations, the host scripts and their
-`ops.sha256` (Ops image, below).
+`ops.sha256` (Ops image, below). The script refuses a missing or empty phar by
+name, and carries no dev-only plugin.
 
-The phars come from riftal-game's build. The recipes are in
-`../images/README.md` (Custody, Accounts, contracts) and in
-`../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy, Effects). The script
-refuses a missing or empty one by name, and carries no dev-only plugin.
-
-Gangs, Riots, Plots, Anvil and Logo use the RiftalCustody recipe in
-`../images/README.md` with `gangs riots plots anvil logo contracts` added to its
-`git archive` paths, so `lib` and `contracts` sit beside them for their path
-repositories. `packages.sh phar` then builds a phar named after each folder, and
-each is copied to the name the script requires:
+A release is built with the commands below, which take the plugin sources,
+`grants.sql` and the migrations from `$GAME_COMMIT` and then run
+`release-image.sh`, so all of them are the commit the `org.riftal.game-commit`
+label names. riftal-game commits no `composer.lock`, so the third-party packages
+in a phar are what Composer resolves at build time, and `org.riftal.phars` is the
+record of the bytes. The phars are built by that commit's `packages.sh` on the
+core image `core_image` takes from `../images/core-image.sha`, and go into a
+fresh phars directory, `$PHARS`. Run them in bash from the top of the
+riftal-infra checkout, with `GAME` a riftal-game clone that holds the commit. The
+build needs the network. The dev recipes in `../images/README.md` and
+`../images/plugins/instance-only/README.md` use the bare `local-pocketmine-mp`
+tag and are not for a release.
 
 ```sh
-cp "$OUT/gangs.phar" RiftalGangs.phar
-cp "$OUT/riots.phar" RiftalRiots.phar
-cp "$OUT/plots.phar" RiftalPlots.phar
-cp "$OUT/anvil.phar" RiftalAnvil.phar
-cp "$OUT/logo.phar" RiftalLogo.phar
+GAME_COMMIT=<full riftal-game sha>
+GAME=../riftal-game
+(
+  set -euo pipefail
+  . images/core-image.sh
+  core_image
+  BUILD=$(mktemp -d) OUT=$(mktemp -d) PHARS=$(mktemp -d)
+  # riftal-game folder:phar name release-image.sh requires
+  pairs=(custody:RiftalCustody accounts:RiftalAccounts contracts:contracts
+    effects:RiftalEffects mines:RiftalMines ranks:RiftalRanks cells:RiftalCells
+    economy:RiftalEconomy gangs:RiftalGangs riots:RiftalRiots plots:RiftalPlots
+    anvil:RiftalAnvil logo:RiftalLogo)
+  git -C "$GAME" archive "$GAME_COMMIT" lib .github/scripts/packages.sh "${pairs[@]%%:*}" |
+    tar -x -C "$BUILD"
+  curl -fsSLo "$BUILD/pharynx.phar" \
+    https://github.com/SOF3/pharynx/releases/download/0.3.8/pharynx.phar
+  echo "de84964df51d595a9d521ee42df010cf6e817b1e5ceef17de6ef884c41b28133  $BUILD/pharynx.phar" | sha256sum -c -
+  curl -fsSLo "$BUILD/composer-setup.php" https://getcomposer.org/installer
+  docker run --rm -m 2g --cpus 2 --user "$(id -u):$(id -g)" -v "$BUILD:/build" -v "$OUT:/out" \
+    -e COMPOSER_ALLOW_SUPERUSER=1 -e HOME=/tmp --entrypoint bash "$CORE_IMAGE" -c '
+      set -e
+      mkdir -p /tmp/bin
+      php /build/composer-setup.php --install-dir=/tmp/bin --filename=composer --quiet
+      PATH=/tmp/bin:$PATH bash /build/.github/scripts/packages.sh phar /build /build/pharynx.phar /out
+    '
+  for pair in "${pairs[@]}"; do
+    cp "$OUT/${pair%%:*}.phar" "$PHARS/${pair#*:}.phar"
+  done
+  GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$BUILD/lib/resources/sql/grants.sql" \
+    MIGRATIONS_DIR="$BUILD/lib/resources/sql/migrations" deploy/release-image.sh "$PHARS"
+)
 ```
 
-`RIFTAL_PLUGINS` offers all five beside Mines, Ranks, Cells and Economy.
+`RIFTAL_PLUGINS` offers Gangs, Riots, Plots, Anvil and Logo beside Mines, Ranks,
+Cells and Economy.
 Gangs, Riots and Plots each have a login (ADR 008, `gangs`, `riots`, `plots`), a
 config baked into `/opt/riftal/plugin_data` and a password variable. Anvil and
 Logo have none of the three, so `start-release.sh` writes nothing into their data
@@ -764,7 +844,7 @@ folders. The Gangs and Plots configs are the dev stack's, in
 loads no Riots, so its config is `../images/release/config/RiftalRiots.config.yml`,
 a byte-for-byte copy of riftal-game's `riots/resources/config.yml`. A change to that
 file in riftal-game is not picked up here until the copy is replaced by hand, and
-nothing checks the two for drift. None of the five has any index handling of its
+nothing checks the two for drift. None of those five has any index handling of its
 own: the world index and the pit index reach the plugins that read them through the
 deliveries described under the world index above.
 
@@ -847,7 +927,8 @@ refused before a build. It needs the pinned core image on the daemon.
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
 tag's version. It also checks the refusals above, the rendered configs, the pit
 files delivered into the Mines, Ranks, Cells and Effects data folders, a boot without them
-refused and that the server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
+refused, the warning for a file under `/data` that another user owns, and that the
+server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
 zones copied from one level the core image generates into `riftal_smoke_`
 volumes of the self-test's own. The first boot, on an empty `/data`, must seed
 both with the tag's hashes and deliver the index to the six plugin folders, the
@@ -873,6 +954,11 @@ refused boot under `restart: on-failure` parks after its third start, reads
 `unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
 the gate's file there. `instance-levels-check-selftest.sh` runs unchanged against
 the shared `level-args.sh`.
+
+It also compares the Mines config rendered without `RIFTAL_MINES_CONFIG` with the
+image's, boots once with the variable and a mounted file with a shorter `worlds`
+list, whose comment the rendered file must not carry, checks each refusal of that
+variable and that the image's own Mines config, unused then, stops no boot.
 
 ### Resource packs
 

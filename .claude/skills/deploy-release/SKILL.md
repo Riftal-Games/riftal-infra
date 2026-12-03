@@ -48,8 +48,17 @@ For each instance:
 - [ ] Stop it cleanly, with a real stop signal and enough grace time to save. A hard kill risks unsaved world chunks, and a container runtime will kill a slow-stopping container by default, so check the timeout rather than trusting it.
 - [ ] Replace the container with one from the new image tag. Same volumes, same mounted
   config from `instances/`, same `instance_id`. Only the tag changes. Set
-  `instances/<instance_id>/image` to the new tag in the same step, so the record never
-  names a tag the instance is not on.
+  `instances/<instance_id>/image` to the new tag in the same step, so your checkout's
+  record never names a tag the instance is not on. `main` names the old tag until the
+  change merges. Land it on riftal-infra `main` through a PR. The release tag names the
+  infra commit it was built from, so the change always comes after that commit. CI holds
+  the compose files to the record, so the same PR also sets:
+  - in `deploy/alpha/compose.yaml` and `deploy/production/compose.yaml`, the `image:`
+    of each service whose `env_file:` is this instance's `instance.env`, to the
+    record's line. An instance that neither file names has no such line.
+  - `backup` and `migrate` in `deploy/alpha/compose.yaml`, where needed: both name one
+    tag, some `instances/<id>/image` names it, and the records name at most one other
+    tag. While only one instance is defined, they move with it.
 - [ ] Start it. Confirm it reaches "Done", every plugin enables, and no schema errors appear.
 - [ ] Smoke it: join directly, confirm a database read and write round-trips.
 - [ ] Return it to rotation.
@@ -59,7 +68,9 @@ Never do all instances at once. Serial rollout means the first failure costs one
 
 **Rollback:** stop the container, run one from the previous image tag against the same
 volumes and config, start it, and set `instances/<instance_id>/image` back to the
-previous tag. The database is shared and already migrated, which is safe only when every
+previous tag. Land that revert on riftal-infra `main` through a PR too, setting the
+compose lines by the same two rules. The database is shared and already migrated, which
+is safe only when every
 migration and grants change in the release was additive. A release with a coupled
 migration or grants change has no previous-tag rollback: use the one `ROLLOUT.md` names.
 For an additive release this rollback is cheap and exact, so use it early rather than
@@ -82,7 +93,8 @@ debugging a bad release in production.
   The rollout record is `instances/<id>/image` for every instance defined under
   `instances/`, running or stopped: a stopped instance starts on the tag its file names,
   so an older tag there is still in use. Commit every file at the tag its instance runs
-  or will start on.
+  or will start on, set the compose lines to match as in Stage 2, and land it all on
+  riftal-infra `main` through a PR.
 - [ ] Before any step that needs no instance able to run older code again, such as ADR
   006's split 4 balance snapshot, check all three on every machine that runs instances:
   every running container is on the required tag or later, no stopped container was
