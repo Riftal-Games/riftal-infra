@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs one scan over the real tree: `dockerfiles`, `compose`, `ports` or `limits`.
+# Runs one scan over the real tree: `dockerfiles`, `compose`, `ports`, `limits`
+# or `reserved`.
 #
 # The self-test drives this exact script, with no root or prune argument, the
 # same way ci.yml calls it below, so discovery, dispatch, every check_
@@ -7,7 +8,7 @@
 # copy of them.
 set -euo pipefail
 
-kind="${1:?usage: scan.sh <dockerfiles|compose|ports|limits> [root] [prune-path]}"
+kind="${1:?usage: scan.sh <dockerfiles|compose|ports|limits|reserved> [root] [prune-path]}"
 root="${2:-.}"
 prune="${3:-$root/.github/ci-fixtures}"
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -87,11 +88,38 @@ check_limits() {
     python3 "$scripts/check_resource_limits.py" "$1"
 }
 
+# The dev stack's database name and wipe key (images/README.md, Reserved for the
+# dev stack). The file is read as text, so every way of setting either one is
+# caught, and only a whole-line comment may name them. A `-` before a name does
+# not end the match, which catches ${NAME:-riftal_dev}; a `-` after riftal_dev
+# makes it another database's name.
+check_reserved() {
+  awk '
+    /^[ \t]*#/ { next }
+    /(^|[^A-Za-z0-9_])(riftal_dev($|[^A-Za-z0-9_-])|RIFTAL_DEV_ENV($|[^A-Za-z0-9_]))/ {
+      printf "::error::%s:%d: riftal_dev and RIFTAL_DEV_ENV belong to the dev stack\n", FILENAME, FNR
+      bad = 1
+    }
+    END { exit bad }
+  ' "$1"
+}
+
+# Drops the dev stacks, named relative to the scanned root, and blank lines.
+outside_dev_stacks() {
+  local file
+  while IFS= read -r file; do
+    case "${file#"$root"/}" in
+      '' | images/* | designer/stack/*) ;;
+      *) printf '%s\n' "$file" ;;
+    esac
+  done
+}
+
 # Command substitution puts discovery's exit status under `set -e`, so a
 # discovery that dies stops the scan instead of reading as an empty tree.
 # LISTER is how the self-test makes discovery fail on demand.
 #
-# Both kinds list in LC_ALL=C order, the order list_compose.sh uses, so a log
+# Every kind lists in LC_ALL=C order, the order list_compose.sh uses, so a log
 # from one machine diffs cleanly against a log from another. find(1) alone
 # gives directory order, which differs between filesystems and between runs.
 #
@@ -108,6 +136,11 @@ case "$kind" in
       LC_ALL=C sort -z | tr '\0' '\n')" ;;
   compose|ports|limits) label='compose file(s)'
     found="$(bash "${LISTER:-$scripts/list_compose.sh}" "$root" "$prune")" ;;
+  reserved) label='compose and env file(s) of no dev stack'
+    composes="$(bash "${LISTER:-$scripts/list_compose.sh}" "$root" "$prune")"
+    envs="$(find "$root" -path "$root/.git" -prune -o -path "$prune" -prune -o \
+      -type f \( -iname '*.env' -o -iname '*.env.*' \) -print)"
+    found="$(printf '%s\n' "$composes" "$envs" | outside_dev_stacks | LC_ALL=C sort -u)" ;;
   *) printf 'unknown scan: %s\n' "$kind" >&2; exit 2 ;;
 esac
 
