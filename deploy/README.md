@@ -505,8 +505,12 @@ subdirectory of `INSTANCES_DIR` is one instance definition and must hold that
 file, a regular readable one, links followed. A top-level entry that is not a
 directory, other than `.gitkeep`, is an error, because a definition is a
 directory. The scan reads the checkout it runs from, so run it from riftal-infra
-`main` at the release commit. A deploy or a rollback of one instance is a
-one-line change to its file.
+`main` at the release commit. A deploy or a rollback of one instance changes its
+file, and the same PR sets the compose `image:` lines CI holds to it. Each
+service in `alpha/compose.yaml` or `production/compose.yaml` that reads the
+instance's `instance.env` names the file's line. In `alpha/compose.yaml`,
+`backup` and `migrate` name one tag, which some definition names, and the
+definitions name at most one other.
 
 `instances/alpha/` is the closed alpha's definition: its `image` is the release
 tag the alpha runs, and its `instance.env` is the only source of the zone list,
@@ -685,6 +689,45 @@ stops the boot. An instance's `--level-name` comes from its `POCKETMINE_ARGS`. A
 release compose must set no `command:` or `entrypoint:` on a release-image service
 and mount nothing at or below `/etc/riftal` or `/opt/riftal`; a mount over
 `/opt/riftal/boot` replaces the digest list and the scripts it vouches for.
+
+An instance serves its own mines, under the same tag as every other instance,
+through `RIFTAL_MINES_CONFIG`: the path in the container of a file the operator
+mounts, which the script renders for RiftalMines in place of the image's. Without
+the variable the image's config is rendered. Copy that config out to start from,
+edit its `worlds`, `pit` and `doorways`, and mount the result read-only outside
+`/etc/riftal` and `/opt/riftal`:
+
+```sh
+docker run --rm --entrypoint cat riftal/pocketmine-mp:<tag> \
+  /opt/riftal/plugin_data/RiftalMines/config.yml > mines.config.yml
+chmod 0644 mines.config.yml
+```
+
+```yaml
+    environment:
+      RIFTAL_MINES_CONFIG: /etc/riftal-instance/mines.config.yml
+    volumes:
+      - ./mines.config.yml:/etc/riftal-instance/mines.config.yml:ro
+```
+
+The variable may sit in the instance's `instance.env` instead. The file itself
+does not go in `instances/<id>/`, which holds only `image` and `instance.env`.
+The script writes `RIFTAL_DB_HOST` and `RIFTAL_DB_SCHEMA` into it as into the
+image's, and prints `mines-config <sha256>  <path>`. A boot without that line
+uses the image's config, which is also what an image whose start command does
+not read the variable does, so look for it after every deploy and rollback.
+
+The boot is refused, before anything is written to `/data`, when the variable is
+set and `RIFTAL_PLUGINS` does not name `RiftalMines`, or when it is empty or does
+not name a regular file that `pocketmine` (uid 1000) can read, as with a mount
+whose source is missing. It is refused too for the file the boot itself renders,
+`/data/plugin_data/RiftalMines/config.yml`; for a file without exactly one
+`  host: ` line and one `  schema: ` line, each indented two spaces; for a file
+without a top-level `worlds:` and `pit:` key; and for one holding a password. The
+plugin takes any other absent top-level key from the config in its phar, so keep
+them all: `pit: ~` serves no pit mine and `doorways: ~` no doorway. Nothing
+checks `worlds` against `RIFTAL_LEVEL_ZONES`: a seeded zone missing from `worlds`
+cannot be mined.
 
 Before all of that, the script runs `/opt/riftal/boot/boot-gate.sh`, the gate the
 dev stack runs (`../images/README.md`, Restarts), which counts every start, a
@@ -871,6 +914,11 @@ refused boot under `restart: on-failure` parks after its third start, reads
 `unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
 the gate's file there. `instance-levels-check-selftest.sh` runs unchanged against
 the shared `level-args.sh`.
+
+It also compares the Mines config rendered without `RIFTAL_MINES_CONFIG` with the
+image's, boots once with the variable and a mounted file with a shorter `worlds`
+list, checks each refusal of that variable and that the image's own Mines config,
+unused then, stops no boot.
 
 ### Resource packs
 

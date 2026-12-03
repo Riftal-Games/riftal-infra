@@ -35,6 +35,9 @@
 # mounted over the image's, a zone the image lacks, and every bad value of
 # RIFTAL_LEVEL_ZONES and POCKETMINE_ARGS. A level folder whose manifest is the
 # tag's and whose tree is not is refused by seed-levels.sh with no /data/worlds.
+# A boot with RIFTAL_MINES_CONFIG must render the mounted file for RiftalMines
+# and name its sha256, and each file it cannot serve from must stop the boot. The
+# image's Mines config, not rendered then, must not stop it.
 # Needs the core image pinned in images/core-image.sha and a committed, clean
 # checkout, since the tags name the riftal-infra commit. Everything it creates
 # is named riftal_smoke_ and removed on exit.
@@ -46,7 +49,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=87
+EXPECTED_ASSERTIONS=102
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -376,18 +379,21 @@ fi
 docker stop -t 10 "$park" >/dev/null
 docker rm -v "$park" >/dev/null
 
-# $1 tag, $2 RIFTAL_PLUGINS, $3 log file. Boots on the shared volumes.
+# $1 tag, $2 RIFTAL_PLUGINS, $3 log file, then more arguments of docker run.
+# Boots on the shared volumes.
 boot() {
-  serve "$3" -v "$data_vol:/data" -v "$plugins_vol:/plugins" --health-interval 2s --health-start-period 1s \
+  local tag="$1" plugins="$2" log="$3"
+  shift 3
+  serve "$log" -v "$data_vol:/data" -v "$plugins_vol:/plugins" --health-interval 2s --health-start-period 1s \
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
     -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
-    -e "RIFTAL_PLUGINS=$2" \
+    -e "RIFTAL_PLUGINS=$plugins" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" \
     -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0" \
-    "$image:$1"
+    "$@" "$image:$tag"
 }
 
 # $1 tag, $2 RIFTAL_PLUGINS, $3 version the tag's stub phars carry.
@@ -549,6 +555,110 @@ if [ -z "$stray" ]; then
   pass "Anvil and Logo, enabled, have no file in their data folders"
 else
   fail "files in the Anvil or Logo data folders: $stray"
+fi
+
+# $1 a config. Prints what the start command renders from it in these boots.
+render_of() {
+  sed -e 's/^  host: .*/  host: "dbhost.test"/' -e 's/^  schema: .*/  schema: "riftal_test"/' "$1"
+}
+
+# Prints the Mines config on the shared /data volume.
+mines_on_volume() {
+  docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
+    /data/plugin_data/RiftalMines/config.yml
+}
+
+# The Mines config on the volume is the one the first boot rendered, since no
+# later boot above loads RiftalMines.
+docker run --rm -m 1g --cpus 1 --entrypoint cat "$image:$tag_n" \
+  /opt/riftal/plugin_data/RiftalMines/config.yml >"$work/mines-baked.yml"
+mines_on_volume >"$work/mines-got.yml" || true
+if cmp -s "$work/mines-got.yml" <(render_of "$work/mines-baked.yml"); then
+  pass "without RIFTAL_MINES_CONFIG the Mines config is the image's with the given host and schema"
+else
+  fail "without RIFTAL_MINES_CONFIG the Mines config is: $(cat "$work/mines-got.yml")"
+fi
+
+override=/etc/riftal-instance/mines.config.yml
+sed '/^  \(lumber\|mine_a\|mine_b\|quarry\|farm\): "worlds\//d' "$work/mines-baked.yml" >"$work/mines-own.yml"
+chmod 0644 "$work/mines-own.yml"
+log_own="$work/boot-own-$$.log"
+boot "$tag_n" RiftalMines "$log_own" -e "RIFTAL_MINES_CONFIG=$override" -v "$work/mines-own.yml:$override:ro"
+mines_on_volume >"$work/mines-got.yml" || true
+if ! cmp -s "$work/mines-baked.yml" "$work/mines-own.yml" \
+  && cmp -s "$work/mines-got.yml" <(render_of "$work/mines-own.yml"); then
+  pass "with RIFTAL_MINES_CONFIG the Mines config is the mounted file with the given host and schema"
+else
+  fail "with RIFTAL_MINES_CONFIG the Mines config is: $(cat "$work/mines-got.yml")"
+fi
+own_line="mines-config $(sha256sum <"$work/mines-own.yml" | cut -d' ' -f1)  $override"
+if grep -qxF -- "$own_line" "$log_own" && grep -q 'Stopping other threads' "$log_own" \
+  && ! grep -Eq 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_own" && ! grep -q '^mines-config ' "$log_n" "$log_m"; then
+  pass "that boot alone logged the mounted file's sha256, held no error and stopped cleanly"
+else
+  fail "wanted '$own_line' in a clean boot: $(grep -E 'mines-config|CRITICAL|ERROR|EMERGENCY|Exception' "$log_own"; tail -5 "$log_own")"
+fi
+
+# $1 the case, $2 the message, then the arguments of docker run that put
+# something at $override.
+mines_refusal() {
+  local what="$1" want="$2"
+  shift 2
+  expect_level_refusal "$what" "$want" RIFTAL_PLUGINS=RiftalMines RIFTAL_DB_PASSWORD_MINES=x \
+    "RIFTAL_MINES_CONFIG=$override" -- "$@"
+}
+
+# $1 the case, $2 the message, $3 a sed expression that spoils the instance's
+# own config.
+spoiled_refusal() {
+  local spoiled
+  spoiled="$(mktemp "$work/mines-spoiled.XXXXXX")"
+  sed "$3" "$work/mines-own.yml" >"$spoiled"
+  chmod 0644 "$spoiled"
+  mines_refusal "$1" "$2" -v "$spoiled:$override:ro"
+}
+
+expect_level_refusal "RIFTAL_MINES_CONFIG without RiftalMines in the roster" "RIFTAL_PLUGINS does not name RiftalMines" \
+  "RIFTAL_MINES_CONFIG=$override" -- -v "$work/mines-own.yml:$override:ro"
+expect_level_refusal "an empty RIFTAL_MINES_CONFIG" "RIFTAL_MINES_CONFIG names '', which is not a readable file" \
+  RIFTAL_PLUGINS=RiftalMines RIFTAL_DB_PASSWORD_MINES=x RIFTAL_MINES_CONFIG=
+mines_refusal "a RIFTAL_MINES_CONFIG with no file there" "'$override', which is not a readable file"
+mkdir -m 0755 "$work/mines-dir"
+mines_refusal "a directory at RIFTAL_MINES_CONFIG" "'$override', which is not a readable file" \
+  -v "$work/mines-dir:$override:ro"
+cp "$work/mines-own.yml" "$work/mines-unreadable.yml"
+chmod 0000 "$work/mines-unreadable.yml"
+mines_refusal "an unreadable Mines override" "'$override', which is not a readable file" \
+  -v "$work/mines-unreadable.yml:$override:ro"
+spoiled_refusal "a Mines override whose host line is indented further" 'which has 0 "  host: " lines' \
+  's/^  host: /    host: /'
+spoiled_refusal "a Mines override with two schema lines" 'which has 2 "  schema: " lines' '/^  schema: /p'
+spoiled_refusal "a Mines override with a misspelt worlds key" "which has no top-level worlds: key" 's/^worlds:/world:/'
+spoiled_refusal "a Mines override with a misspelt pit key" "which has no top-level pit: key" 's/^pit:/pits:/'
+spoiled_refusal "a Mines override holding a password" "which holds a password" 's/^  password: .*/  password: "x"/'
+
+# The missing zone is refused after the host and schema checks, so reaching it
+# shows that an image Mines config nothing renders passed them.
+sed 's/^  host: /    host: /' "$work/mines-baked.yml" >"$work/mines-baked-indented.yml"
+chmod 0644 "$work/mines-baked-indented.yml"
+expect_level_refusal "a lacked zone beside RIFTAL_MINES_CONFIG and an unused image Mines config with no host line" \
+  "this image carries no level smoke_c" RIFTAL_PLUGINS=RiftalMines RIFTAL_DB_PASSWORD_MINES=x \
+  "RIFTAL_MINES_CONFIG=$override" "RIFTAL_LEVEL_ZONES=smoke_a smoke_c" -- -v "$work/mines-own.yml:$override:ro" \
+  -v "$work/mines-baked-indented.yml:/opt/riftal/plugin_data/RiftalMines/config.yml:ro"
+
+# No zone is given, so a boot that misses this refusal is stopped by the level
+# checks before it renders anything.
+rendered=/data/plugin_data/RiftalMines/config.yml
+before="$(mines_on_volume || true)"
+if out="$(docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" \
+  -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_MINES=x -e RIFTAL_PLUGINS=RiftalMines \
+  -e "RIFTAL_MINES_CONFIG=$rendered" "$image:$tag_n" 2>&1)"; then
+  fail "a RIFTAL_MINES_CONFIG naming the rendered file was accepted"
+elif grep -qF "which this boot overwrites" <<<"$out" && [ -n "$before" ] && [ "$(mines_on_volume || true)" = "$before" ]; then
+  pass "a RIFTAL_MINES_CONFIG naming the rendered file is refused and the file is unchanged"
+else
+  fail "a RIFTAL_MINES_CONFIG naming the rendered file: $out"
 fi
 
 printf '\n'
