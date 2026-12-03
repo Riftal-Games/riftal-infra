@@ -166,12 +166,26 @@ Before it:
      instances, the core boot test and `/test-server` passed on it. Before the
      retry run, stage 1's `grants-revoke-check.sh` passes with the new tag,
      the `grants.sql` of the riftal-game commit the new tag's plugins were
-     built from, and a `<tag>=<grants.sql>` for every other tag in use, and
-     the new tag is written into the release's "what is shipping" list and
-     its rollback path, as in The general rule, above, the recorded set kept.
+     built from, and a `<tag>=<grants.sql>` for every other tag in use.
+
+     Still before the retry run, the release's "what is shipping" list is
+     rewritten for the new tag:
+     its image tag, core tag, plugin versions and migration numbers
+     (`/deploy-release`, "Know exactly what is shipping"), and every coupled
+     migration or `grants.sql` change the retry run applies, each named with
+     its plugin change, as in The general rule, above. Every tag in the
+     release's rollback path is read again against The general rule's
+     condition for the retry run: a tag stays only if it carries the matching
+     build of each coupled migration and each coupled grants change that run
+     applies, and is dropped from the path otherwise. That read is by hand:
+     `grants-revoke-check.sh` checks only REVOKEs, and only against tags in
+     use, so it says nothing about a migration's coupling. The recorded set
+     is kept.
+
      The retry run then takes the `MIGRATIONS_DIR` and `GRANTS_FILE` of that
-     same riftal-game commit, and every instance starts on the new tag. A tag
-     that cannot meet all of this inside the window is not retried: take the
+     same riftal-game commit, and every instance starts on the new tag. The
+     window is not retried when the new tag cannot meet all of this inside
+     it, or when the read leaves the rollback path with no tag: take the
      previous-tag path below.
    - To go back to the previous tag, the `MIGRATIONS_DIR` and `GRANTS_FILE`
      of the riftal-game commit that tag's plugins were built from. Its log
