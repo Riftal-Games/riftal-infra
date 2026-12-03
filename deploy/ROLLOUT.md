@@ -151,19 +151,28 @@ Before it:
 3. Run `../migrations/run-migrations.sh`, which every restore needs for its
    grants and logins (`README.md`, Restore). The directories it is given
    decide where the window goes:
-   - To retry, the new release's `MIGRATIONS_DIR` and `GRANTS_FILE`, once the
-     cause of the failure is found and fixed. That run is the entry's step 3
-     again, its checks included, and the window goes on from there. The
-     `gangs` count taken before the first run still holds, since the restore
-     put the table back to the stop.
+   - To retry, the `MIGRATIONS_DIR` and `GRANTS_FILE` of the riftal-game
+     commit the release tag's plugins were built from, once the cause of the
+     failure is found and fixed. That run is the entry's step 3 again, its
+     checks included, and the window goes on from there. The `gangs` count
+     taken before the first run still holds, since the restore put the table
+     back to the stop.
 
      A fix that changes a riftal-game migration or plugin build, or anything
-     else the image carries, is a new commit and a new image tag. Before the
-     retry run, the release's "what is shipping" list and its rollback path
-     are rewritten for that tag, the recorded set kept, and landed by PR, as
-     in The general rule, above. The retry run then takes that commit's
-     `MIGRATIONS_DIR` and `GRANTS_FILE`, and every instance starts on that
-     tag.
+     else the image carries, needs a new image tag, built outside the rollout
+     (`/deploy-release`: never build during a rollout). The retry ships that
+     tag only once it meets every `/deploy-release` "Before anything" item a
+     tag carries: built and pushed to the registry off any host that runs
+     instances, the core boot test and `/test-server` passed on it. Before the
+     retry run, stage 1's `grants-revoke-check.sh` passes with the new tag,
+     the `grants.sql` of the riftal-game commit the new tag's plugins were
+     built from, and a `<tag>=<grants.sql>` for every other tag in use, and
+     the new tag is written into the release's "what is shipping" list and
+     its rollback path, as in The general rule, above, the recorded set kept.
+     The retry run then takes the `MIGRATIONS_DIR` and `GRANTS_FILE` of that
+     same riftal-game commit, and every instance starts on the new tag. A tag
+     that cannot meet all of this inside the window is not retried: take the
+     previous-tag path below.
    - To go back to the previous tag, the `MIGRATIONS_DIR` and `GRANTS_FILE`
      of the riftal-game commit that tag's plugins were built from. Its log
      must read `nothing pending` (`run-migrations.sh:299`); anything applied
