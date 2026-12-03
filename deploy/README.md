@@ -769,32 +769,62 @@ default `debug.level: 1`, which the release image leaves alone.
 The script refuses a `GAME_COMMIT` that is unset or malformed, a `GRANTS_SQL`
 that is unset, missing, a directory or empty, and a `MIGRATIONS_DIR` that is not
 a directory holding a `.sql` file, and records them in the labels
-`org.riftal.game-commit` and `org.riftal.grants-sha256`. It is the operator's
-word that they match the phars, since nothing here builds
-riftal-game. The file itself is not put in this image: the ops image holds it at
+`org.riftal.game-commit` and `org.riftal.grants-sha256`. The script builds
+nothing of riftal-game, so it takes its caller's word that they match the phars.
+The file itself is not put in this image: the ops image holds it at
 `/opt/riftal/sql/grants.sql`, with the migrations, the host scripts and their
-`ops.sha256` (Ops image, below).
+`ops.sha256` (Ops image, below). The script refuses a missing or empty phar by
+name, and carries no dev-only plugin.
 
-The phars come from riftal-game's build. The recipes are in
-`../images/README.md` (Custody, Accounts, contracts) and in
-`../images/plugins/instance-only/README.md` (Mines, Ranks, Cells, Economy, Effects). The script
-refuses a missing or empty one by name, and carries no dev-only plugin.
-
-Gangs, Riots, Plots, Anvil and Logo use the RiftalCustody recipe in
-`../images/README.md` with `gangs riots plots anvil logo contracts` added to its
-`git archive` paths, so `lib` and `contracts` sit beside them for their path
-repositories. `packages.sh phar` then builds a phar named after each folder, and
-each is copied to the name the script requires:
+A release is built with the commands below, which take the plugin sources,
+`grants.sql` and the migrations from `$GAME_COMMIT` and then run
+`release-image.sh`, so all of them are the commit the `org.riftal.game-commit`
+label names. riftal-game commits no `composer.lock`, so the third-party packages
+in a phar are what Composer resolves at build time, and `org.riftal.phars` is the
+record of the bytes. The phars are built by that commit's `packages.sh` on the
+core image `core_image` takes from `../images/core-image.sha`, and go into a
+fresh phars directory, `$PHARS`. Run them in bash from the top of the
+riftal-infra checkout, with `GAME` a riftal-game clone that holds the commit. The
+build needs the network. The dev recipes in `../images/README.md` and
+`../images/plugins/instance-only/README.md` use the bare `local-pocketmine-mp`
+tag and are not for a release.
 
 ```sh
-cp "$OUT/gangs.phar" RiftalGangs.phar
-cp "$OUT/riots.phar" RiftalRiots.phar
-cp "$OUT/plots.phar" RiftalPlots.phar
-cp "$OUT/anvil.phar" RiftalAnvil.phar
-cp "$OUT/logo.phar" RiftalLogo.phar
+GAME_COMMIT=<full riftal-game sha>
+GAME=../riftal-game
+(
+  set -euo pipefail
+  . images/core-image.sh
+  core_image
+  BUILD=$(mktemp -d) OUT=$(mktemp -d) PHARS=$(mktemp -d)
+  # riftal-game folder:phar name release-image.sh requires
+  pairs=(custody:RiftalCustody accounts:RiftalAccounts contracts:contracts
+    effects:RiftalEffects mines:RiftalMines ranks:RiftalRanks cells:RiftalCells
+    economy:RiftalEconomy gangs:RiftalGangs riots:RiftalRiots plots:RiftalPlots
+    anvil:RiftalAnvil logo:RiftalLogo)
+  git -C "$GAME" archive "$GAME_COMMIT" lib .github/scripts/packages.sh "${pairs[@]%%:*}" |
+    tar -x -C "$BUILD"
+  curl -fsSLo "$BUILD/pharynx.phar" \
+    https://github.com/SOF3/pharynx/releases/download/0.3.8/pharynx.phar
+  echo "de84964df51d595a9d521ee42df010cf6e817b1e5ceef17de6ef884c41b28133  $BUILD/pharynx.phar" | sha256sum -c -
+  curl -fsSLo "$BUILD/composer-setup.php" https://getcomposer.org/installer
+  docker run --rm -m 2g --cpus 2 --user "$(id -u):$(id -g)" -v "$BUILD:/build" -v "$OUT:/out" \
+    -e COMPOSER_ALLOW_SUPERUSER=1 -e HOME=/tmp --entrypoint bash "$CORE_IMAGE" -c '
+      set -e
+      mkdir -p /tmp/bin
+      php /build/composer-setup.php --install-dir=/tmp/bin --filename=composer --quiet
+      PATH=/tmp/bin:$PATH bash /build/.github/scripts/packages.sh phar /build /build/pharynx.phar /out
+    '
+  for pair in "${pairs[@]}"; do
+    cp "$OUT/${pair%%:*}.phar" "$PHARS/${pair#*:}.phar"
+  done
+  GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$BUILD/lib/resources/sql/grants.sql" \
+    MIGRATIONS_DIR="$BUILD/lib/resources/sql/migrations" deploy/release-image.sh "$PHARS"
+)
 ```
 
-`RIFTAL_PLUGINS` offers all five beside Mines, Ranks, Cells and Economy.
+`RIFTAL_PLUGINS` offers Gangs, Riots, Plots, Anvil and Logo beside Mines, Ranks,
+Cells and Economy.
 Gangs, Riots and Plots each have a login (ADR 008, `gangs`, `riots`, `plots`), a
 config baked into `/opt/riftal/plugin_data` and a password variable. Anvil and
 Logo have none of the three, so `start-release.sh` writes nothing into their data
@@ -803,7 +833,7 @@ folders. The Gangs and Plots configs are the dev stack's, in
 loads no Riots, so its config is `../images/release/config/RiftalRiots.config.yml`,
 a byte-for-byte copy of riftal-game's `riots/resources/config.yml`. A change to that
 file in riftal-game is not picked up here until the copy is replaced by hand, and
-nothing checks the two for drift. None of the five has any index handling of its
+nothing checks the two for drift. None of those five has any index handling of its
 own: the world index and the pit index reach the plugins that read them through the
 deliveries described under the world index above.
 
