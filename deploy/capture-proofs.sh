@@ -121,7 +121,7 @@ boot() {
   mkfifo "$work/in$boots"
   docker run --rm -i --name "$SRV" -m 2g --cpus 2 -p 127.0.0.1::19132/udp \
     -v "${2:-$VOL}:/data" -v "$1:/plugins:ro" -v "$CAP:/capture:ro" \
-    -e "POCKETMINE_ARGS=--level-type=flat${LEVEL:+ --level-name=$LEVEL} --xbox-auth=false --auto-report.enabled=0" \
+    -e "POCKETMINE_ARGS=--level-type=flat${LEVEL:+ --level-name=$LEVEL} --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0" \
     "$CORE_IMAGE" start-pocketmine <"$work/in$boots" >"$slog" 2>&1 &
   spid=$!
   exec 3>"$work/in$boots"

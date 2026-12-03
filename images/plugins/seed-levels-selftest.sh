@@ -112,7 +112,7 @@ chmod -R a+rX "$work/plugins"
 # default world and generates it on boot when its folder is absent.
 server_cmd() {
   printf '%s\n' php /opt/pocketmine/PocketMine-MP.phar --no-wizard --data=/data --plugins=/plugins \
-    --auto-report.enabled=0 --level-name=lumber "--level-type=$1" --level-seed=424242
+    --auto-report.enabled=0 --auto-updater.enabled=0 --level-name=lumber "--level-type=$1" --level-seed=424242
 }
 
 # $1 volume at /data, $2 the zone list, $3 "server" for PocketMine as the

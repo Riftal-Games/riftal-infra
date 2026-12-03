@@ -201,6 +201,7 @@ def test_build_boots_stops_and_writes_the_lock_and_manifest(fake: FakeBridge, ro
     assert run[run.index("-p") + 1] == "127.0.0.1:19190:19140/tcp" and run.count("-p") == 1
     flags = next(a for a in run if a.startswith("POCKETMINE_ARGS=")).split()
     assert {"POCKETMINE_ARGS=--level-name=zt", "--level-type=normal", "--level-seed=7", "--xbox-auth=false", "--auto-report.enabled=0"} <= set(flags)
+    assert [f for f in flags if f.startswith("--auto-updater.enabled")] == ["--auto-updater.enabled=0"]
     assert "riftal_smoke_levelbuild_zt:/data" in run and f"{PLUGINS.as_posix()}:/plugins" in run
     copy_out = next(a for a in engine.calls if a[1:3] == ["run", "--rm"] and "tar" in a)
     assert copy_out[copy_out.index("-v") + 1] == "riftal_smoke_levelbuild_zt:/data:ro"

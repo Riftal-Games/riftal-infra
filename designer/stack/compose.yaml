@@ -42,6 +42,8 @@ services:
       # auto-report.enabled keeps crash dumps off crash.axolotl-pm.org. It
       # must be 0, since (bool) "false" is true; see `instance` in
       # ../../images/compose.yaml.
+      # auto-updater.enabled=0 stops the plain-http update check at boot,
+      # since a new core arrives as an image tag.
       POCKETMINE_ARGS: >-
         --level-name=design
         --level-type=normal
@@ -52,6 +54,7 @@ services:
         --view-distance=16
         --motd=riftal-designer
         --auto-report.enabled=0
+        --auto-updater.enabled=0
         --riftal-dev-bots=${DESIGNER_DEV_BOTS:-off}
 
 volumes:

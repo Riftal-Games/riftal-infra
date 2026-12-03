@@ -3,8 +3,8 @@
 # and RiftalAccounts (riftal-infra#465), RiftalRanks (riftal-infra#558) and
 # RiftalEconomy (riftal-infra#887) and RiftalPlots (riftal-infra#345), and for
 # start-instance.sh and require-accounts.sh, the scripts that load them. Also pins crash
-# auto-report off on every PocketMine service, designer/stack's included, and
-# covers deliver-world-index.sh and the index mount both instances boot with
+# auto-report and the update check off on every PocketMine service,
+# designer/stack's included, and covers deliver-world-index.sh and the index mount both instances boot with
 # (riftal-infra#293), the pit delivery and mount beside them (riftal-infra#1507), the memory and CPU limits on mysql and both
 # instances (riftal-infra#460), and the seed step and lumber level mount that
 # `instance` alone carries (riftal-infra#1324). RiftalGangs (riftal-infra#697)
@@ -40,7 +40,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=181
+EXPECTED_ASSERTIONS=185
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -80,17 +80,19 @@ check "no other service loads RiftalMines" '[ -z "$(leaks "$real")" ]'
 check "a copy mounting instance-only on instance-b is caught" \
   '[ "$(leaks "$(edited "/- riftal-world-b:\/data/a\      - ./plugins/instance-only:/i:ro")")" = instance-b ]'
 
-printf '\n== no PocketMine service uploads a crash dump (riftal-infra#232)\n'
+printf '\n== no PocketMine service uploads a crash dump or checks for updates (riftal-infra#232, #1298)\n'
 DESIGNER="$DIR/../../../designer/stack/compose.yaml"
-# Services running a PocketMine image whose POCKETMINE_ARGS does not set
-# auto-report.enabled to exactly one 0. ServerConfigGroup::getPropertyBool()
-# casts the flag's string, so "false", "no" or a repeat all read as true.
-uploaders() {
-  jq -r '.services | to_entries[] | select(.value.image | test("pocketmine"))
+# Services running a PocketMine image whose POCKETMINE_ARGS does not set the
+# flag $2 to exactly one 0. ServerConfigGroup::getPropertyBool() casts the
+# flag's string, so "false", "no" or a repeat all read as true.
+not_off() {
+  jq -r --arg flag "$2" '.services | to_entries[] | select(.value.image | test("pocketmine"))
     | select([.value.environment.POCKETMINE_ARGS // "" | splits("\\s+")
-      | select(startswith("--auto-report.enabled"))] != ["--auto-report.enabled=0"])
+      | select(startswith($flag))] != [$flag + "=0"])
     | .key' <<<"$1"
 }
+uploaders() { not_off "$1" --auto-report.enabled; }
+updaters() { not_off "$1" --auto-updater.enabled; }
 designer="$(model "$DESIGNER")"
 check "instance, instance-b and designer are the PocketMine services checked" \
   '[ "$(jq -r ".services | to_entries[] | select(.value.image | test(\"pocketmine\")) | .key" \
@@ -101,6 +103,14 @@ check "--auto-report.enabled=false, which PocketMine reads as true, is caught" \
   '[ "$(uploaders "$(edited "/instance-b:/,\$s/--auto-report.enabled=0/--auto-report.enabled=false/")")" = instance-b ]'
 check "a service without the flag is caught" \
   '[ "$(uploaders "$(edited "0,/--auto-report.enabled=0/{/--auto-report.enabled=0/d}")")" = instance ]'
+check "every PocketMine service passes --auto-updater.enabled=0" \
+  '[ -z "$(updaters "$real")" ] && [ -z "$(updaters "$designer")" ]'
+check "--auto-updater.enabled=false, which PocketMine reads as true, is caught" \
+  '[ "$(updaters "$(edited "/instance-b:/,\$s/--auto-updater.enabled=0/--auto-updater.enabled=false/")")" = instance-b ]'
+check "a service without the update check flag is caught" \
+  '[ "$(updaters "$(edited "0,/--auto-updater.enabled=0/{/--auto-updater.enabled=0/d}")")" = instance ]'
+check "a repeated update check flag is caught" \
+  '[ "$(updaters "$(edited "/^  instance-b:/,\$ {s/--auto-updater.enabled=0/&\n        --auto-updater.enabled=0/}")")" = instance-b ]'
 
 printf '\n== mysql and both instances run bounded (riftal-infra#460)\n'
 # Services whose resolved mem_limit, in bytes, and cpus are not 1G and 1 for
@@ -274,9 +284,10 @@ check "POCKETMINE_PLUGINS fetches each missing plugin at its version into the ro
 check "a POCKETMINE_PLUGINS spread over two lines fetches from both" \
   'boot "$me" POCKETMINE_PLUGINS="$(printf "Foo\nBar")" &&
     [ "$(cat "$b/roster")" = "$(printf "%s\n" Bar.phar Cached.phar Foo.phar)" ]'
-check "instance's POCKETMINE_ARGS reaches php with auto-report off" \
+check "instance's POCKETMINE_ARGS reaches php with auto-report and the update check off" \
   'boot "$me" POCKETMINE_ARGS="$(jq -r .services.instance.environment.POCKETMINE_ARGS <<<"$real")" &&
-    grep -qx -- --auto-report.enabled=0 "$b/args"'
+    grep -qx -- --auto-report.enabled=0 "$b/args" &&
+    [ "$(grep -e "^--auto-updater\.enabled" "$b/args")" = --auto-updater.enabled=0 ]'
 check "php gets --data at the rewritten /data" \
   'boot "$me" && grep -qx -- "--data=$b/data" "$b/args"'
 # The roster is a mktemp -d the script never removes, since exec hands the
