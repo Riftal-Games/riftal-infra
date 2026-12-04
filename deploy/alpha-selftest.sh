@@ -361,14 +361,8 @@ check "the first boot reached LOADS" bash "$ROOT/images/loads-check.sh" "$work/b
 check "RiftalCapture and the roster are enabled and online mode is on" \
   enabled_check "$work/boot-a.log" RiftalCustody RiftalAccounts RiftalContracts RiftalEffects RiftalDownstreamLimit RiftalCapture RiftalHeartbeat "${roster_plugins[@]}"
 check "the roster files are the ones R's labels name" roster_check "$work/boot-a.log" "$phars_label" "$scripts_label"
-missing=""
-for entry in ${levels_label//,/ }; do
-  hashes="${entry#*=}"
-  grep -qF "seed-levels: ${entry%%=*} seeded at /data/worlds/${entry%%=*} content_sha256=${hashes%%:*} tree_sha256=${hashes##*:}" "$work/boot-a.log" \
-    || missing+=" ${entry%%=*}"
-done
-[ -z "$missing" ] && ! grep -q 'LEVEL DIFFERS' "$work/boot-a.log" || die "the first boot did not seed:$missing or logged LEVEL DIFFERS"
-ok "the first boot seeded every zone with the tag's hashes"
+check "the first boot seeded every listed zone with the tag's hashes" \
+  seeded_check "$work/boot-a.log" "$levels_label" "${zones[@]}"
 await_healthy "$instance" 240
 ok "the instance reads healthy by R's HEALTHCHECK"
 check "the instance image is R's recorded id" id_matches "the instance" "$(docker inspect --format '{{.Image}}' "$instance")" "$R_ID"
