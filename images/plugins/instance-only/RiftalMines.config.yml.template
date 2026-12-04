@@ -112,3 +112,7 @@ doorways:
       to: "farm_spawn"
     farm_exit:
       to: "portal_farm_out"
+    portal_plots:
+      to: "prison_gate"
+    plots_exit:
+      to: "gate_hall"

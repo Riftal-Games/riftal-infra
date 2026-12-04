@@ -810,7 +810,7 @@ dead_doorways() {
     jq -r '(.warps // {}), (.points // {}) | keys[]' "$PIT_INDEX"; } | tr -d '\r' | sort -u)
 }
 check "the delivered indexes hold every doorway region and destination the template names" \
-  '[ "$(doorway_regions "$TEMPLATE" | wc -l)" -eq 6 ] && [ "$(doorway_targets "$TEMPLATE" | wc -l)" -eq 6 ] &&
+  '[ "$(doorway_regions "$TEMPLATE" | wc -l)" -eq 8 ] && [ "$(doorway_targets "$TEMPLATE" | wc -l)" -eq 8 ] &&
     [ -z "$(dead_doorways "$TEMPLATE")" ]'
 check "a doorway region or destination neither index holds is caught" \
   'sed "s/^    portal_farm:/    portal_gone:/; s/\"quarry_spawn\"/\"nowhere\"/" "$TEMPLATE" > "$mutated" &&
