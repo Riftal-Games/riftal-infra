@@ -15,35 +15,57 @@ without it.
 
 ## The release this runbook cites
 
-The host runs only a tag whose rehearsal run is cited here. A later launch
+The host runs only the tag of the latest release run cited here. A later launch
 candidate needs a new `level-venue` `release` run and a pull request that pins
 its tag and replaces every citation of that run.
 
-The release run, `level-venue` `release` run @@RUN_ID@@ on riftal-infra
-`@@INFRA_SHA@@`, built `@@TAG@@` and rehearsed it against the earlier tag
-`@@PREV_TAG@@` on the runner `@@RUNNER@@`:
+The release run is `level-venue` `release` run 47330624577, job 145033040248, on
+riftal-infra `bba8d186c06cda6dd937ccf8ad45b841951a9f91`, on the runner
+`riftal-remote-riftal-infra-2`. It built
+`2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18`, which carries riftal-game
+commit `3d6e5ac61fad4d87646c04566c4e52c178324fdc`, and rehearsed it against the
+earlier tag `2026-12-04-coree83eb5d-gamea523125-infrabba8d18`, built from
+riftal-game `a523125b74b143e1841071939ada715e4010da3e`:
 
 ```text
-@@QUOTE_PASS@@
+RELEASE REHEARSAL PASS: riftal/pocketmine-mp:2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 on runner riftal-remote-riftal-infra-2
+  R_ID=fd4c0f58b056d38fd0210a58acb75c4dd23af5dd9a5b408b84bf0b75e29fdfef
+  B_ID=ca98156e5d3ef09ef81badd387b7bf09517b79f81b33687597ba19f21a7d586c
+  ARCHIVE_SHA256=34d46aa9e48cce9d3bd7ae93124a6c6e24024044d36e250bc21cebaf216d778a
+  step 5 rollback: TAG SWAP, ROLLBACK CHECK PASS: 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 to 2026-12-04-coree83eb5d-gamea523125-infrabba8d18, proxy image SKIPPED, 600s window
 ```
 
 Its transfer record and image store:
 
 ```text
-R_ID=@@RID@@
-B_ID=@@BID@@
-ARCHIVE_SHA256=@@ARCHIVE_SHA256@@
-image store @@STORE@@
+R_ID=fd4c0f58b056d38fd0210a58acb75c4dd23af5dd9a5b408b84bf0b75e29fdfef
+B_ID=ca98156e5d3ef09ef81badd387b7bf09517b79f81b33687597ba19f21a7d586c
+ARCHIVE_SHA256=34d46aa9e48cce9d3bd7ae93124a6c6e24024044d36e250bc21cebaf216d778a
+image store containerd-overlayfs
 ```
 
-The release run runs before the tag is pinned, so the first line of its compose
-pass list names the tag committed at `@@INFRA_SHA@@`. The images it then runs
-under that name are the new tag's, held to the record's ids.
+The images exist only on the Docker daemon in the sidecar of
+`riftal-remote-riftal-infra-2`, on Nasir's PC. Nothing was pushed or uploaded.
+Until a later release run cited here replaces this tag, or the archive has been
+saved again from that daemon ("The release reaches the host"), nobody prunes or
+recreates that sidecar or removes images from it, the conductor included. A CI
+job on that runner sets the pinned references aside under `riftal_smoke_held/`
+and tags them back when it ends (`alpha-selftest.sh`).
 
-The CI run is run 47249046486 on riftal-infra `d525aaf`, job "lint and
-validate". Its images carry stub plugins, or its runtime is a fake, so it shows a
-mechanism and not the release's phars. A line under "CI run" below is quoted from
-it, and one under "release run" from the run above.
+The release run runs before the tag is pinned, so the first line of its compose
+pass list names the tag committed at its riftal-infra commit. The images it then
+runs under that name are the new tag's, held to the record's ids.
+
+The CI run is run 47319230465, job 144994097355 ("lint and validate"), on
+riftal-infra `63771f03231f810824ddee0da7b9e138ccf1dcdf`. Its images carry stub
+plugins, or its runtime is a fake, so it shows a mechanism and not the release's
+phars. A line under "CI run" below is quoted from it, and one under "release
+run" from the run above. A block keeps the log's order, drops each line's
+timestamp and may leave lines out.
+
+Several host commands below are not run as written by any staging run. Each
+citation shows what its step checks, as the self-test or the rehearsal does it,
+on throwaway volumes.
 
 ## Order on the host
 
@@ -78,7 +100,7 @@ this tag:
 
 ```sh
 git fetch origin
-git diff @@INFRA_SHA@@ "$COMMIT" -- deploy/production instances/alpha
+git diff bba8d186c06cda6dd937ccf8ad45b841951a9f91 "$COMMIT" -- deploy/production instances/alpha
 git archive --format=tar.gz -o riftal-deploy.tar.gz "$COMMIT" deploy instances/alpha
 ```
 
@@ -88,16 +110,17 @@ the secrets example, `transfer-images.sh`, which checks the archive, the probe
 and this file. Read this copy of the file on the host: the ops image's copy is
 older than the pin.
 
-The release run removes its own archive and leaves the images on the daemon of
-its runner, `@@RUNNER@@`, which is a container on Nasir's PC. Save them again
-from that daemon, while the runner has no job. In the shell that runs the
-runners' containers, from a directory holding the extracted tarball:
+The release run removes its own archive and leaves the images on the daemon in
+the sidecar of its runner. The runner container `riftal-remote-riftal-infra-2`
+reaches that daemon with its own `docker`. Save the images again from it, while
+the runner has no job. In the shell that runs the runners' containers, from a
+directory holding the extracted tarball:
 
 ```sh
-RUNNER=@@RUNNER@@
-TAG=@@TAG@@
-docker exec "$RUNNER" docker tag sha256:@@RID@@ "riftal/pocketmine-mp:$TAG"
-docker exec "$RUNNER" docker tag sha256:@@BID@@ "riftal/backup:$TAG"
+RUNNER=riftal-remote-riftal-infra-2
+TAG=2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18
+docker exec "$RUNNER" docker tag sha256:fd4c0f58b056d38fd0210a58acb75c4dd23af5dd9a5b408b84bf0b75e29fdfef "riftal/pocketmine-mp:$TAG"
+docker exec "$RUNNER" docker tag sha256:ca98156e5d3ef09ef81badd387b7bf09517b79f81b33687597ba19f21a7d586c "riftal/backup:$TAG"
 docker cp deploy/transfer-images.sh "$RUNNER:/tmp/transfer-images.sh"
 docker exec "$RUNNER" bash /tmp/transfer-images.sh save "/tmp/release-$TAG" \
   "riftal/pocketmine-mp:$TAG" "riftal/backup:$TAG"
@@ -118,7 +141,14 @@ The release run performed the `save` on that daemon, and this is its output. No
 run performs the `git archive`, the `docker cp` or the copy to the host.
 
 ```text
-@@QUOTE_SAVE@@
+saved riftal/pocketmine-mp:2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 (fd4c0f58b056d38fd0210a58acb75c4dd23af5dd9a5b408b84bf0b75e29fdfef)
+saved riftal/backup:2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 (ca98156e5d3ef09ef81badd387b7bf09517b79f81b33687597ba19f21a7d586c)
+image store containerd-overlayfs
+archive /tmp/tmp.u8LH1rD6y0/n/images-2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18.tar sha256 34d46aa9e48cce9d3bd7ae93124a6c6e24024044d36e250bc21cebaf216d778a
+record of 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18:
+        R_ID=fd4c0f58b056d38fd0210a58acb75c4dd23af5dd9a5b408b84bf0b75e29fdfef
+        B_ID=ca98156e5d3ef09ef81badd387b7bf09517b79f81b33687597ba19f21a7d586c
+        ARCHIVE_SHA256=34d46aa9e48cce9d3bd7ae93124a6c6e24024044d36e250bc21cebaf216d778a
 ```
 
 ## Place the secrets
@@ -129,7 +159,7 @@ shell on the host:
 ```sh
 cd <the directory the tarball was extracted into>
 SECRETS=/etc/riftal/production/secrets.env
-TAG=@@TAG@@
+TAG=2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 ```
 
@@ -156,7 +186,15 @@ CI run:
 
 ```text
 secrets-check: deploy/production/compose.yaml and deploy/production/secrets.env.example agree on 8 secrets, and docker compose refuses each one unset or empty by name
-history-credential-check: 145010 added lines across every ref, no credential
+history-credential-check: 143583 added lines across every ref, no credential
+```
+
+The release run starts the production compose on secrets it generates, under the
+names the example lists:
+
+```text
+  ok    migrate checked the binlog, applied 43 migration(s) and provisioned the logins
+  ok    neither the instance nor backup holds a password that is not its own
 ```
 
 ## Check and load the images
@@ -187,7 +225,10 @@ images:
 Release run, saved, removed and loaded back on the real images:
 
 ```text
-@@QUOTE_TRANSFER@@
+== R and B, saved, removed and loaded back
+  ok    R is on the daemon under the committed reference with the recorded id
+  ok    B is on the daemon under the committed reference with the recorded id
+  ok    the MySQL image carries the compose's digest
 ```
 
 ## 1. Write-latency probe, before the host first takes anyone
@@ -249,7 +290,9 @@ CI run, on the pinned core image the release is built on:
 
 ```text
 ok   probe run on local-pocketmine-mp:e83eb5d407782cd6bb6b279e3e5deaf9787ed33a, exit 1
-WRITE LATENCY FAIL: K, player file write p99: 2 x 12.713 ms = 25.426 ms, not under 25 ms
+WRITE LATENCY: player file write p99 29.669 ms over 100, chunk write p99 27.297 ms over 100
+WRITE LATENCY FAIL: K, player file write p99: 2 x 29.669 ms = 59.338 ms, not under 25 ms
+WRITE LATENCY FAIL: W, slower tile save p99: 2 x 29.669 ms = 59.338 ms, not under 25 ms
 ```
 
 ## 2. Operator gate closed, before an instance opens
@@ -298,7 +341,9 @@ Release run, a boot of the release image. Only a boot on the chosen host is the
 go-live result, as in step 1.
 
 ```text
-@@QUOTE_GATE@@
+== GO-LIVE step 2: the operator gate
+  ok    step 2: custody closed the operator gate on this boot
+        [12:17:39.891] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off. Removed commands: give, enchant, xp, defaultgamemode.
 ```
 
 ## 3. Alpha players are told the launch deploy is the last wipe
@@ -336,7 +381,8 @@ volumes of Bring-up holds nothing to wipe.
 Release run, the notice read:
 
 ```text
-@@QUOTE_NOTICE@@
+== GO-LIVE step 3: the wipe notice in the release image
+NOTICE PRESENT
 ```
 
 CI run, the results of the wipe and wipe volumes self-tests:
@@ -379,18 +425,27 @@ CI run: the production compose self-test, on MySQL at the compose's digest and
 flags, then the binlog self-test and its count:
 
 ```text
-  ok    migrate checked the binlog, applied both migrations and provisioned the logins
-binlog-check: PASS
+  ok    migrate checked the binlog, applied 2 migration(s) and provisioned the logins
+        binlog-check: PASS
 14 passed, 0 failed, 14 expected
+```
+
+Release run, the same read on the launch tag's `migrate`:
+
+```text
+  ok    migrate checked the binlog, applied 43 migration(s) and provisioned the logins
+        binlog-check: PASS
 ```
 
 ## 5. Image rollback rehearsed
 
 Spec 016 criterion 3. A rollback is the previous tag (`../CLAUDE.md`,
 Containers). The check needs two release tags, N and N-1, each saved with
-`transfer-images.sh save` and loaded on the checking daemon with `load`, so the
-ids it compares are the record's. The release run does that with the two tags it
-builds.
+`transfer-images.sh save` and held by the checking daemon at the ids its record
+names. In the release run N was saved, removed and loaded back, and N-1 was
+saved on the daemon that built it. N-1 is built from the parent of N's
+riftal-game commit for this check alone: it is named under `riftal_smoke_prev/`,
+the run removes it, and no host holds it.
 
 ```sh
 bash deploy/rollback-check.sh <release dir N> <release dir N-1> <evidence dir>
@@ -418,13 +473,26 @@ The host's first release has no earlier one to return to, and the check does not
 run there: if that release fails, the server does not open, and data is what step
 6's restore covers. From the second release on, the earlier release's tarball and
 images stay on the host until the new one has survived a peak. Its tag is the
-rollback when the release run for the new one printed `TAG SWAP`. When it printed
+rollback when the release run for the new one built its N-1 from the earlier
+release's riftal-game commit and printed `TAG SWAP`. When it printed
 `RESTORE PATH`, the rollback is `ROLLOUT.md`, "When a restore is a rollback".
 
 Release run, which of the two these tags have:
 
 ```text
-@@QUOTE_ROLLBACK@@
+proxy image: SKIPPED, no proxy image exists (riftal-infra#2); set PROXY_REF_N, PROXY_ID_N, PROXY_REF_PREV and PROXY_ID_PREV to check it
+rollback check: N 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18, N-1 2026-12-04-coree83eb5d-gamea523125-infrabba8d18
+  running image id sha256:fd4c0f58b056d38fd0210a58acb75c4dd23af5dd9a5b408b84bf0b75e29fdfef equals the recorded id
+    org.riftal.game-commit=3d6e5ac61fad4d87646c04566c4e52c178324fdc
+  running image id sha256:dbf505f6f63cc10989858ffe416f70e17517d7f75767413d21e20048fece3b45 equals the recorded id
+    org.riftal.game-commit=a523125b74b143e1841071939ada715e4010da3e
+rollback window: 600s, sampled every 5s
+  129 samples: running and healthy, RestartCount, StartedAt and image id unchanged
+  riftal_smoke_rb_1122053_instance log clean, in /tmp/tmp.u8LH1rD6y0/evidence/instance-prev.log
+  instance data marker survived: 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 7cd11f01a9b568bf7e2e58337387ec196841652f30f4ef5b
+  database row under 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 survived
+ROLLBACK CHECK PASS: 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 to 2026-12-04-coree83eb5d-gamea523125-infrabba8d18, proxy image SKIPPED, 600s window
+step 5 rollback: TAG SWAP, ROLLBACK CHECK PASS: 2026-12-04-coree83eb5d-game3d6e5ac-infrabba8d18 to 2026-12-04-coree83eb5d-gamea523125-infrabba8d18, proxy image SKIPPED, 600s window
 ```
 
 CI run, the check's self-test on a fake runtime:
@@ -474,7 +542,16 @@ prints `healthy`. LOADS is that section's step 6, with `instance` for `alpha`.
 Release run:
 
 ```text
-@@QUOTE_LOADS@@
+  ok    migrate checked the binlog, applied 43 migration(s) and provisioned the logins
+  ok    the first boot reached LOADS
+        LOADS PASS: Done on line 86, RiftalCustody enabled on line 37 before the first world on line 39
+  ok    RiftalCapture and the roster are enabled and online mode is on
+  ok    the roster files are the ones R's labels name
+  ok    the first boot seeded every listed zone with the tag's hashes
+  ok    the instance reads healthy by R's HEALTHCHECK
+  ok    the instance image is R's recorded id
+  ok    backup runs B's recorded id
+  ok    backup's loop ran at once on the same up: complete at /backups/20261204T121739044800556Z
 ```
 
 ### Where the schedule is confirmed
@@ -492,6 +569,10 @@ boot, as in "The alpha host" step 5. The schedule is confirmed when a run one
 interval later has logged its own `complete at /backups/<ts>` line. Any `failed`
 line after the first run is a finding. Nothing alerts on one, and the sets are
 on the same host's disk as the data, so they do not survive its loss.
+
+No staging run waits an interval or reboots. The release run shows the first run
+alone, in the lines under Bring-up above, so the later run and the return after
+a reboot are first seen on the host.
 
 ### A set while the instance runs
 
@@ -606,8 +687,8 @@ CI run, which proves the topology and the mechanism on stub plugins and the real
 `RiftalCapture.php`:
 
 ```text
-        capture_mode.riftal-world: held 20261204T023631835329625Z
-capture_fence: 20261204T023631835329625Z
+        capture_mode.riftal-world: held 20261204T112412124951580Z
+capture_fence: 20261204T112412124951580Z
   ok    the set restored as root onto fresh volumes with neither override
   ok    the marker file in level pit read back as it was at backup time
 30 assertions passed: the production compose restored its own backup.
@@ -617,7 +698,19 @@ Release run, the same pass list against the launch instance's real images,
 plugins and levels:
 
 ```text
-@@QUOTE_RESTORE@@
+== a coordinated backup while the instance runs
+  ok    the set's manifest holds the volume and carries a capture_fence line
+        capture_mode.riftal-world: held 20261204T121748222997968Z
+capture_fence: 20261204T121748222997968Z
+  ok    the instance stopped on stop and exited 0
+  ok    the set restored as root onto fresh volumes with neither override
+  ok    the boot on the restored state reached LOADS
+        LOADS PASS: Done on line 86, RiftalCustody enabled on line 37 before the first world on line 39
+  ok    the restored boot found every zone present and seeded nothing
+  ok    the balance read back as 500 through root, and the accounts login reads the restored accounts table
+  ok    the marker file in level pit read back as it was at backup time
+  ok    the restored instance stopped on stop and exited 0
+34 assertions passed: the production compose restored its own backup.
 ```
 
 ## Join check, before the bind is widened
@@ -643,18 +736,35 @@ No step on the host sends one. The signed-in join is in section 7.
 Release run:
 
 ```text
-@@QUOTE_SETTINGS@@
-@@QUOTE_REFUSAL@@
+  ok    the instance takes online mode and no dev path from its definition
+  ok    the publishes are the three of ADR 056, on 127.0.0.1
+== GO-LIVE step 7 and criterion 2: the running instance's settings
+        verify-xuid=true
+  ok    criterion 2: xbox-auth is true and verify-xuid is at its default
+  ok    criterion 2: no dev bots option and no RIFTAL_DEV_ENV
+== criterion 2: one offline-mode login
+        CLIENT login sent
+        Server requested disconnect: You need to authenticate to Xbox Live.
+        CLIENT disconnect You need to authenticate to Xbox Live.
+        Server closed connection: undefined
+        CLIENT close
+        [12:17:47.112] [Server thread/INFO]: [NetworkSession: 127.0.0.1 53046] Player: RiftalRefused
+        [12:17:47.129] [Server thread/INFO]: [NetworkSession: RiftalRefused] Session closed: Not authenticated
+  ok    criterion 2: the unsigned client is refused as not authenticated and never joins
 ```
 
 ## 7. The last step, Nasir's: advertise, join and open
 
-Only Nasir performs this step. No staging run has widened a bind or joined signed
-in: the steward's ruling on riftal-infra#1428 (comment 7398794375) puts the join
-here, since no staging venue lets a signed-in client reach a release image.
+Only Nasir performs this step, and nothing in it is left to the loop. No staging
+run has widened a bind or joined signed in: the steward's ruling on
+riftal-infra#1428 (comment 7398794375) puts the join here, since no staging
+venue lets a signed-in client reach a release image. The bind set here is the
+instance's own, `INSTANCE_BIND`: there is no proxy (the steward's ruling on
+riftal-pm#2258, comment 7222452543).
 
-1. Choose and pay for the host. Bring the tarball and the image archive to it,
-   and run items 2 to 10 of "Order on the host" there.
+1. Choose and pay for the host. Make the tarball and the image archive, bring
+   them to it ("The release reaches the host"), and run items 2 to 10 of "Order
+   on the host" there.
 2. Send the wipe date announcement (section 3).
 3. Set a firewall outside the host that admits only his own address to
    `19132/udp`, `19132/tcp` and `19140-19160/udp`. Docker's publishes pass a
@@ -670,9 +780,9 @@ here, since no staging venue lets a signed-in client reach a release image.
 5. Stop the instance cleanly, as "The alpha host" step 7 does, reading
    `A="$(dc ps -q instance)"`. Then run `T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` and
    `dc up -d`, wait for `healthy`, and read LOADS and section 2's line again.
-6. Join signed in, with the released client, from a real device. If the join
-   fails, remove both lines, stop and start the instance the same way, and the
-   server does not open.
+6. Before anyone else is let in, join signed in, with the released client, from
+   a real device. If the join fails, remove both lines, stop and start the
+   instance the same way, and the server does not open.
 7. Only after that join, open the firewall to everyone. The server is open.
 
 `production/compose.yaml` passes `INSTANCE_ADVERTISE` to the instance as
@@ -685,7 +795,10 @@ at once while `RIFTAL_NETHERNET_ICE_UDP_MUX` is `false`.
 Release run, the settings the start command wrote at the `127.0.0.1` default:
 
 ```text
-@@QUOTE_NETHERNET@@
+        ice-udp-mux=false
+        port-range=[19140,19160]
+        advertise-addresses=["127.0.0.1"]
+  ok    step 7: the start command wrote the NetherNet settings, advertising 127.0.0.1
 ```
 
 The go-live runbook ends here.
@@ -838,7 +951,7 @@ that stays `starting` or reads `unhealthy` is a stop.
 
 `backup` runs B's `CMD`, `backup-loop.sh`, which runs `backup.sh` at once and
 then every `BACKUP_INTERVAL_SECONDS`, 21600 by default. Its first run races the
-instance's boot (`alpha-selftest.sh:358-359`), so a `backup-loop: run at <time>
+instance's boot (`alpha-selftest.sh:389-390`), so a `backup-loop: run at <time>
 failed` line from that run alone is not a finding. Any later run that logs one
 is, since a failed run is logged and the loop keeps going (spec 008 criterion
 5).
@@ -921,7 +1034,7 @@ refuses it, and no step here sets `ALLOW_UNCAPTURED_SET` or
 `ALLOW_UNFENCED_SET` (spec 025 criterion 9).
 
 Restore that set as root in a one-off B container on the compose's network, in
-the form the self-test proves (`alpha-selftest.sh:175-183`). Root's password
+the form the self-test proves (`alpha-selftest.sh:197-203`). Root's password
 comes from the one entry of `$SECRETS` that `mysql` and `migrate` read, into
 that one command's environment only:
 
