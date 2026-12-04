@@ -130,6 +130,32 @@ enabled_check() {
   return "$bad"
 }
 
+# $1 a /proc/<pid>/stat line. Prints when that process started, in kernel clock
+# ticks since the host booted. Field 2 is the command name, which may hold spaces
+# and parentheses, so the fields are counted from the last ") ".
+start_ticks() {
+  local -a fields
+  [[ "$1" == *") "* ]] || return 1
+  read -ra fields <<<"${1##*) }"
+  [[ "${fields[19]-}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "${fields[19]}"
+}
+
+# $1 the /proc/1/stat line of the container that must start first, $2 that of the
+# one that must start after it. Compared in ticks since boot, which only rise:
+# State.StartedAt is wall clock, and a step between the two starts reverses it.
+start_order_check() {
+  local first second
+  first="$(start_ticks "$1")" && second="$(start_ticks "$2")" || {
+    printf '::error::no start time can be read from "%s" and "%s"\n' "$1" "$2"
+    return 1
+  }
+  if [ "$first" -ge "$second" ]; then
+    printf '::error::the first process started at tick %s, not before the second at tick %s\n' "$first" "$second"
+    return 1
+  fi
+}
+
 # $1 a set's manifest.txt, $2 the volume name as backup.sh mounts it. Spec 025
 # criterion 8: the volume's capture_mode is held and the set carries a
 # capture_fence line, both for the one request.

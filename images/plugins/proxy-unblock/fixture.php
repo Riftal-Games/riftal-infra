@@ -53,9 +53,15 @@ function receive($socket, int $waitMs) : ?string{
 	return socket_read($socket, 2048) ?: null;
 }
 
+// Monotonic: the wall clock steps on some hosts, and a duration read from it
+// across a step is wrong by the size of the step.
+function monotonicMs() : int{
+	return intdiv(hrtime(true), 1000000);
+}
+
 function expect($socket, string $id, string $what) : string{
-	$deadline = microtime(true) + 3;
-	while(microtime(true) < $deadline){
+	$deadline = monotonicMs() + 3000;
+	while(monotonicMs() < $deadline){
 		$data = receive($socket, 200);
 		if($data !== null && $data[0] === $id){
 			return $data;
@@ -77,9 +83,9 @@ expect($socket, "\x08", "open connection reply 2");
 
 $now = (int) (microtime(true) * 1000);
 socket_write($socket, frame(0, 2, 0, 0, "\x09" . pack("J", CLIENT_GUID) . pack("J", $now) . "\x00"));
-$deadline = microtime(true) + 3;
+$deadline = monotonicMs() + 3000;
 $accepted = false;
-while(!$accepted && microtime(true) < $deadline){
+while(!$accepted && monotonicMs() < $deadline){
 	$data = receive($socket, 200);
 	$accepted = $data !== null && (ord($data[0]) & 0x80) !== 0 && strlen($data) > 7 && $data[7] === "\x10";
 }
@@ -91,13 +97,13 @@ socket_write($socket, frame(1, 2, 1, 0, "\x13" . $serverAddress . pack("J", $now
 echo "handshake ok\n";
 usleep(300000);
 
-$sentBad = microtime(true);
+$sentBad = monotonicMs();
 socket_write($socket, frame(2, 3, 2, 0, "\xfe" . str_repeat("\xff", 24)));
 
 $ping = "\x01" . pack("J", 1) . MAGIC . pack("J", CLIENT_GUID);
 $next = FIRST_PING_MS;
 while(true){
-	$elapsed = (int) ((microtime(true) - $sentBad) * 1000);
+	$elapsed = monotonicMs() - $sentBad;
 	if($elapsed >= GIVE_UP_MS){
 		echo "no pong\n";
 		exit(0);
@@ -108,7 +114,7 @@ while(true){
 	}
 	$data = receive($socket, 50);
 	if($data !== null && $data[0] === "\x1c"){
-		echo "pong ", (int) ((microtime(true) - $sentBad) * 1000), "\n";
+		echo "pong ", monotonicMs() - $sentBad, "\n";
 		exit(0);
 	}
 }
