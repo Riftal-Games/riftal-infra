@@ -15,6 +15,12 @@
 # removed, unblock deferred past 5 s, listed-address check inverted, opt-in gate
 # dropped, xbox-auth gate dropped.
 #
+# Core schedules its ticks with the wall clock, so a backward step stops every
+# scheduled task, the unblock among them, for the length of the step. RakLib
+# expires the block by the wall clock too. A boot whose check reads wrong while
+# the clock moved against the monotonic one is therefore booted again, up to
+# three times in all; with a steady clock, or on the third boot, it fails.
+#
 # Runs the pinned core image from ../../core-image.sha, present only on the
 # self-hosted runners' Docker daemon. It publishes no port and keeps nothing:
 # the data directory is the container's own anonymous volume, removed with it.
@@ -30,10 +36,14 @@ ERRORS='CRITICAL|EMERGENCY|Exception|Stack trace'
 # one lasts 4 to 6 s, since RakLib expires it on a one second sweep.
 QUICK_MS=2000
 BLOCKED_MS=3500
+# A movement of the wall clock below this cannot carry a pong from 1 s past
+# QUICK_MS, or from a 4 s block under BLOCKED_MS.
+STEP_MS=500
+ATTEMPTS=3
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=42
+EXPECTED_ASSERTIONS=47
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -112,6 +122,62 @@ boot() {
   printf 'fixture: %s\nexit status %s\n' "$fixture_out" "$status"
 }
 
+# Milliseconds the wall clock reads ahead of the kernel's monotonic one, which
+# every container on this kernel shares.
+clock_offset_ms() {
+  local up
+  read -r up _ </proc/uptime
+  awk -v wall="$(date +%s.%N)" -v up="$up" 'BEGIN { printf "%.0f", (wall - up) * 1000 }'
+}
+
+# $1 whether the check should hold (yes or no), $2 the check, then boot's
+# arguments. Leaves the last boot's results for the assertions to read.
+measure() {
+  local want="$1" check="$2" attempt held before moved
+  shift 2
+  for attempt in $(seq 1 "$ATTEMPTS"); do
+    before="$(clock_offset_ms)"
+    boot "$@"
+    moved=$(($(clock_offset_ms) - before))
+    held=no
+    ! "$check" || held=yes
+    [ "$held" != "$want" ] && [ "${moved#-}" -ge "$STEP_MS" ] || return 0
+    printf 'boot %s of %s: %s reads wrong and the wall clock moved %s ms during it\n' \
+      "$attempt" "$ATTEMPTS" "$check" "$moved"
+  done
+}
+
+# $1 how many boots, from the first, the clock moves in, $2 by how many ms, $3
+# the first boot the check holds on, $4 what measure wants of the check. Runs
+# measure with the boot and the clock stood in for, and prints how many boots it
+# ran and what the check read on the last.
+remeasure() (
+  moves="$1" by="$2" first="$3" boots=0
+  boot() { boots=$((boots + 1)); }
+  clock_offset_ms() { printf '%s' $(((boots < moves ? boots : moves) * by)); }
+  stub_check() { [ "$boots" -ge "$first" ]; }
+  measure "$4" stub_check >/dev/null
+  held=fails
+  ! stub_check || held=holds
+  printf '%s %s' "$boots" "$held"
+)
+
+# $1 the case, $2 what remeasure must print, then its arguments
+remeasured() {
+  local case_name="$1" want="$2" got
+  shift 2
+  got="$(remeasure "$@")"
+  [ "$got" = "$want" ] && pass "$case_name: boots and last reading are $got" \
+    || fail "$case_name: boots and last reading are $got, not $want"
+}
+
+printf '== a boot is repeated only when its check reads wrong and the clock moved\n'
+remeasured "a wrong reading on a steady clock is final" "1 fails" 0 0 9 yes
+remeasured "a movement under $STEP_MS ms leaves it final" "1 fails" 9 $((STEP_MS - 1)) 9 yes
+remeasured "a backward step is measured again" "2 holds" 1 -3000 2 yes
+remeasured "a check that never holds still fails" "$ATTEMPTS fails" 9 3000 9 yes
+remeasured "a mutant that passes is booted again, and passing a steady boot is final" "2 holds" 1 -3000 1 no
+
 # The fixture's bad payload makes core log the PacketDecodeException it
 # rejects it with, from its CRITICAL line to the end of the trace. That one is
 # the stimulus; anything else matching ERRORS is an error.
@@ -168,7 +234,7 @@ OPT_IN='--riftal-downstream=on'
 OPEN="$OPT_IN --xbox-auth=false $PROXY"
 
 printf '\n== opted in, xbox-auth off, 127.0.0.1 listed: the pong is answered\n'
-boot shipped "$OPEN"
+measure yes quick_pong shipped "$OPEN"
 case_name="opted in"
 clean "$case_name"
 handshook "$case_name"
@@ -183,7 +249,7 @@ stopped "$case_name"
 # $1 case, $2 server options, $3 log line the plugin writes
 control() {
   printf '\n== control: %s leaves the pong silent\n' "$1"
-  boot shipped "$2"
+  measure yes silent_pong shipped "$2"
   clean "$1"
   handshook "$1"
   blocked "$1"
@@ -200,7 +266,7 @@ control "an address that is not listed" "$OPT_IN --xbox-auth=false --riftal-down
 # $1 plugins directory name, $2 what the plugin does wrong, $3 server options
 mutated() {
   printf '\n== control: a plugin %s fails %s\n' "$2" "$4"
-  boot "$1" "$3"
+  measure no "$4" "$1" "$3"
   clean "control ($2)"
   blocked "control ($2)"
   ! "$4" && pass "control ($2): $4 rejects the log (first pong: ${fixture_out##*$'\n'})" \

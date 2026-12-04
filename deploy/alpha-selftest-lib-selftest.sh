@@ -9,7 +9,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=31
+EXPECTED_ASSERTIONS=37
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -94,6 +94,16 @@ refuses "a plugin beyond the roster" "boot enabled" enabled_check "$work/enabled
 refuses "a roster plugin never enabled" "boot enabled" enabled_check "$work/enabled.log" RiftalCapture RiftalCustody RiftalMines
 printf 'Online mode is disabled.\nEnabling RiftalCustody v1.0.0\n' >"$work/offline.log"
 refuses "online mode reported disabled" "online mode enabled" enabled_check "$work/offline.log" RiftalCustody
+
+printf '== start order\n'
+# $1 the command name, $2 the start tick. A /proc/<pid>/stat line.
+statline() { printf '1 (%s) S 0 1 1 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 %s 4096 100 0' "$1" "$2"; }
+accepts "a first process that started earlier" start_order_check "$(statline bash 900)" "$(statline tini 1000)"
+accepts "a command name holding spaces and parentheses" start_order_check "$(statline 'a ) b (c) 9' 900)" "$(statline tini 1000)"
+refuses "a first process that started later" "not before the second at tick 900" start_order_check "$(statline bash 1000)" "$(statline tini 900)"
+refuses "both started on one tick" "not before the second" start_order_check "$(statline bash 900)" "$(statline tini 900)"
+refuses "an empty first stat line" "no start time" start_order_check "" "$(statline tini 900)"
+refuses "a truncated second stat line" "no start time" start_order_check "$(statline bash 900)" "1 (tini) S 0 1"
 
 printf '== manifest\n'
 vol=riftal-alpha-data
