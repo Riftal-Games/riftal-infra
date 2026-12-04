@@ -19,7 +19,9 @@
 # It builds R and B from this checkout over stub plugins (the real
 # RiftalCapture.php is in R), saves them, removes them, loads them back, and
 # gives the loaded images the two references the compose and
-# instances/alpha/image name. In order it then:
+# instances/alpha/image name. In either mode an image the daemon already holds
+# under one of those references is set aside and tagged back on exit. In order it
+# then:
 #   runs migrate, then up, so backup starts before the instance;
 #   reads the instance's boot log (LOADS, RiftalCapture enabled, online mode,
 #     the roster against R's labels, the zones seeded) and its published ports,
@@ -223,13 +225,12 @@ ok "the compose names $R_COMMITTED, $B_COMMITTED and $MYSQL_REF, as instances/al
 for ref in "$R_COMMITTED" "$B_COMMITTED"; do
   if docker image inspect "$ref" >/dev/null 2>&1; then
     [ -n "${CI:-}" ] || die "$ref is on this daemon, so loading the archive would give it a second owner; remove it first"
-    # A rehearsal's daemon may hold an earlier release under this reference, so
-    # it is set aside and tagged back on exit.
-    if [ -n "$REAL" ]; then
-      hold="riftal_smoke_held/${#held[@]}:$RUN_ID"
-      docker tag "$ref" "$hold" || die "$ref cannot be set aside"
-      held+=("$hold $ref")
-    fi
+    # This reference can be the only name a release has on the daemon that built
+    # it, where its archive is saved again from, so it is set aside under a
+    # second name and tagged back on exit.
+    hold="riftal_smoke_held/${#held[@]}:$RUN_ID"
+    docker tag "$ref" "$hold" || die "$ref cannot be set aside"
+    held+=("$hold $ref")
     docker image rm "$ref" >/dev/null || die "$ref is on this CI daemon and cannot be removed"
   fi
 done

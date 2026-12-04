@@ -185,6 +185,67 @@ else
   grep -qF 'needs --production' "$TMP/out" && pass "a rehearsal release needs --production" || fail "refused for another reason: $(cat "$TMP/out")"
 fi
 
+# A daemon that keeps one file per reference, holding the image id it names, and
+# notes an id whose last reference is removed. It holds no core image, so a run
+# of alpha-selftest.sh ends right after it has dealt with the committed ones.
+mkdir "$TMP/store-bin"
+cat >"$TMP/store-bin/docker" <<'STUB'
+#!/usr/bin/env bash
+key() { printf '%s/%s' "$STORE" "$(tr '/:' '__' <<<"$1")"; }
+case "$1 ${2:-}" in
+  "image inspect") [ -f "$(key "${*: -1}")" ] ;;
+  "tag "*) cp "$(key "$2")" "$(key "$3")" ;;
+  "image rm")
+    shift 2
+    for ref; do
+      file="$(key "$ref")"
+      [ -f "$file" ] || continue
+      id="$(cat "$file")"
+      rm "$file"
+      grep -qxF -- "$id" "$STORE"/* 2>/dev/null || printf '%s\n' "$id" >>"$STORE.deleted"
+    done ;;
+esac
+STUB
+chmod +x "$TMP/store-bin/docker"
+r_ref="$(tr -d '[:space:]' <"$DIR/../instances/alpha/image")"
+b_ref="riftal/backup:${r_ref##*:}"
+# $1 the CI variable, then alpha-selftest.sh's arguments. Each committed
+# reference is seeded as the only name of its image.
+aside() {
+  local ci="$1" ref
+  shift
+  rm -rf "$TMP/store" "$TMP/store.deleted"
+  mkdir "$TMP/store"
+  for ref in "$r_ref" "$b_ref"; do
+    printf 'id of %s\n' "$ref" >"$TMP/store/$(tr '/:' '__' <<<"$ref")"
+  done
+  STORE="$TMP/store" CI="$ci" REHEARSAL_RELEASE_DIR='' PATH="$TMP/store-bin:$PATH" \
+    bash "$DIR/alpha-selftest.sh" "$@" >"$TMP/out" 2>&1 || true
+}
+# Both images are still on the daemon, each under its committed reference alone.
+kept() {
+  local ref
+  [ ! -e "$TMP/store.deleted" ] || return 1
+  [ "$(find "$TMP/store" -type f | wc -l)" -eq 2 ] || return 1
+  for ref in "$r_ref" "$b_ref"; do
+    [ "$(cat "$TMP/store/$(tr '/:' '__' <<<"$ref")" 2>/dev/null)" = "id of $ref" ] || return 1
+  done
+}
+# $1 a name, $2 text the run must have printed.
+aside_ran() {
+  if kept && grep -qF -- "$2" "$TMP/out"; then
+    pass "$1"
+  else
+    fail "$1: $(cat "$TMP/out" "$TMP/store.deleted" 2>/dev/null)"
+  fi
+}
+for stack in --production ''; do
+  aside true ${stack:+"$stack"}
+  aside_ran "a CI run ${stack:-of the alpha compose} keeps a committed release" 'pinned core image'
+done
+aside '' --production
+aside_ran "off CI a committed release is refused and kept" 'remove it first'
+
 # golive_reads, with alpha-selftest.sh's own helpers stood in for.
 . "$DIR/alpha-selftest-lib.sh"
 section() { :; }
