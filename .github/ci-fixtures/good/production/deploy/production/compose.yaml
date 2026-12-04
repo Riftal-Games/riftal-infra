@@ -61,6 +61,7 @@ services:
       - ../../instances/pit/instance.env
     environment:
       RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it}
+      RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}
     ports:
       - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp"
       - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/tcp"

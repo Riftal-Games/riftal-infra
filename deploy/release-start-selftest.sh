@@ -42,6 +42,10 @@
 # without its whole-line comments and name its sha256, and each file it cannot
 # serve from must stop the boot. The image's Mines config, not rendered then,
 # must not stop it.
+# The first boot must leave core's default pocketmine.yml with the three NetherNet
+# values, and a boot with the other ICE pair must change only those in an edited
+# one. Every bad ICE or advertise value, and a pocketmine.yml that cannot be
+# rewritten, must stop the start command.
 # Needs the core image pinned in images/core-image.sha and a committed, clean
 # checkout, since the tags name the riftal-infra commit. Everything it creates
 # is named riftal_smoke_ and removed on exit.
@@ -53,7 +57,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=110
+EXPECTED_ASSERTIONS=130
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -71,6 +75,7 @@ level_prefix="riftal_smoke_start_$$_level_"
 gen_vol="riftal_smoke_start_$$_gen"
 empty_vol="riftal_smoke_start_$$_empty"
 tree_vol="riftal_smoke_start_$$_tree"
+ice_vol="riftal_smoke_start_$$_ice"
 level_vols=("${level_prefix}smoke_a" "${level_prefix}smoke_b" "${level_prefix}tamper" "${level_prefix}badtree")
 work="$(mktemp -d)"
 chmod 0777 "$work"
@@ -80,7 +85,7 @@ cleanup() {
   docker rm -v "$cname" >/dev/null 2>&1 || true
   docker stop -t 10 "$park" >/dev/null 2>&1 || true
   docker rm -v "$park" >/dev/null 2>&1 || true
-  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
+  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "$ice_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
   docker image rm "riftal_smoke_start/backup:$tag_n" "riftal_smoke_start/backup:$tag_m" \
     "riftal_smoke_start/backup-base:$tag_n" "riftal_smoke_start/backup-base:$tag_m" >/dev/null 2>&1 || true
@@ -206,6 +211,9 @@ docker volume create "$data_vol" >/dev/null
 docker run --rm -m 1g --cpus 1 -v "$plugins_vol:/plugins" -v "$work/0.0.1:/src:ro" \
   --entrypoint cp "$image:$tag_n" /src/RiftalCustody.phar /src/RiftalMines.phar /plugins/
 
+# The ICE pair every boot needs, as instances/alpha/instance.env has it.
+ice_args=(-e RIFTAL_NETHERNET_ICE_PORTS=19140-19160 -e RIFTAL_NETHERNET_ICE_UDP_MUX=false)
+
 # $1 tag, then VAR=value pairs. Prints the output of the start command and
 # returns its exit status; the server is never started because every case
 # given here is refused first.
@@ -218,7 +226,7 @@ refused() {
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
-    "${args[@]}" "$ref" 2>&1
+    "${ice_args[@]}" "${args[@]}" "$ref" 2>&1
 }
 
 expect_refusal() {
@@ -250,7 +258,7 @@ expect_refusal "an unset database schema" "RIFTAL_DB_SCHEMA is unset" RIFTAL_DB_
 # An empty mount over /etc/riftal/pit stands for an image without the pit files.
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
   -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
-  -e RIFTAL_DB_PASSWORD_EFFECTS=x \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x "${ice_args[@]}" \
   -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0 --auto-updater.enabled=0" \
   "$image:$tag_n" 2>&1)"; then
   fail "a boot without the pit files was accepted"
@@ -275,6 +283,7 @@ expect_level_refusal() {
   local what="$1" want="$2" out key data="${REFUSAL_DATA:-$empty_vol}" run=() mounts=()
   local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
     [RIFTAL_DB_PASSWORD_EFFECTS]=x [INSTANCE_ID]=selftest
+    [RIFTAL_NETHERNET_ICE_PORTS]=19140-19160 [RIFTAL_NETHERNET_ICE_UDP_MUX]=false
     [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0")
   shift 2
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
@@ -357,6 +366,35 @@ expect_level_refusal "a non-ASCII INSTANCE_ID" "INSTANCE_ID holds a byte outside
 expect_level_refusal "a lacked zone beside a 64-byte INSTANCE_ID with a space" "this image carries no level smoke_c" \
   "INSTANCE_ID=pit $(printf 'i%.0s' {1..60})" "RIFTAL_LEVEL_ZONES=smoke_a smoke_c"
 
+expect_level_refusal "an unset ICE port range" "RIFTAL_NETHERNET_ICE_PORTS is unset or empty" -RIFTAL_NETHERNET_ICE_PORTS
+expect_level_refusal "an unset ICE mux setting" "RIFTAL_NETHERNET_ICE_UDP_MUX is unset or empty" -RIFTAL_NETHERNET_ICE_UDP_MUX
+for pair in true,19140-19160 false,19140-19140 false,19140-19170 true,19134-19134 0,19140-19160; do
+  expect_level_refusal "the ICE pair $pair" "is neither false with 19140-19160 nor true with 19140-19140" \
+    "RIFTAL_NETHERNET_ICE_UDP_MUX=${pair%,*}" "RIFTAL_NETHERNET_ICE_PORTS=${pair#*,}"
+done
+for address in "" 0.0.0.0 "203.0.113.10 203.0.113.11" 203.0.113.10,203.0.113.11 host.example 203.0.113.256 ::1; do
+  expect_level_refusal "the advertise value '$address'" "not one IPv4 address other than 0.0.0.0" \
+    "RIFTAL_NETHERNET_ADVERTISE=$address"
+done
+
+# $1 the case, $2 the content of a /data/pocketmine.yml on a volume of its own.
+# The refusal must stage nothing and leave the file as it was.
+pm_yml_refusal() {
+  docker run --rm -m 1g --cpus 1 --network none -v "$ice_vol:/data" -e "CONTENT=$2" --entrypoint sh \
+    "$image:$tag_n" -c 'printf "%s\n" "$CONTENT" >/data/pocketmine.yml'
+  REFUSAL_DATA="$ice_vol" REFUSAL_ABSENT=/data/resource_packs expect_level_refusal \
+    "$1" "/data/pocketmine.yml cannot take the NetherNet settings"
+  if [ "$(docker run --rm -m 1g --cpus 1 --network none -v "$ice_vol:/data:ro" --entrypoint cat "$image:$tag_n" \
+    /data/pocketmine.yml)" = "$2" ]; then
+    pass "$1 is left as it was"
+  else
+    fail "$1 was rewritten"
+  fi
+}
+docker volume create "$ice_vol" >/dev/null
+pm_yml_refusal "an unparsable pocketmine.yml" 'transport: [unclosed'
+pm_yml_refusal "a pocketmine.yml whose transport.nethernet is a scalar" 'transport: {nethernet: scalar}'
+
 # RIFTAL_SEED_CHOWN is the first thing the boot refuses, so a park shows the
 # gate runs ahead of every refusal.
 # container-cleanup: keep the restart policy needs the container to outlive each exit, and cleanup removes it
@@ -402,7 +440,7 @@ boot() {
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
     -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
     -e "RIFTAL_PLUGINS=$plugins" \
-    -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" \
+    -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}" \
     -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0" \
     "$@" "$image:$tag"
 }
@@ -515,7 +553,51 @@ for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects; do
     fail "$plugin's data folder after the boot holds: $got_pit"
   fi
 done
-# The later boots reuse /data, so each replaces the read-only copies this one left.
+# $1 ice-udp-mux, $2 the last port, $3 the advertised address, $4 a copy of the
+# file the volume held before the boot, or nothing for core's default. Compares
+# the parsed /data/pocketmine.yml with that file carrying the three values and no
+# other difference.
+pm_yml_is() {
+  local before=() source=phar:///opt/pocketmine/PocketMine-MP.phar/resources/pocketmine.yml
+  if [ -n "${4:-}" ]; then
+    before=(-v "$4:/before.yml:ro")
+    source=/before.yml
+  fi
+  docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data:ro" "${before[@]}" --entrypoint php "$image:$tag_n" -r '
+    [, $source, $mux, $high, $address] = $argv;
+    $want = yaml_parse(file_get_contents($source));
+    $want["transport"]["nethernet"]["ice-udp-mux"] = $mux === "true";
+    $want["transport"]["nethernet"]["port-range"] = [19140, (int) $high];
+    $want["transport"]["nethernet"]["advertise-addresses"] = [$address];
+    $got = yaml_parse(file_get_contents("/data/pocketmine.yml"));
+    if ($got !== $want) { var_export($got); exit(1); }
+  ' -- "$source" "$1" "$2" "$3"
+}
+if out="$(pm_yml_is false 19160 127.0.0.1 2>&1)"; then
+  pass "an empty /data got core's default pocketmine.yml with the mux-off range and 127.0.0.1 advertised"
+else
+  fail "the first boot's pocketmine.yml is: $out"
+fi
+docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint php "$image:$tag_n" -r '
+  $c = yaml_parse(file_get_contents("/data/pocketmine.yml"));
+  $c["settings"]["shutdown-message"] = "kept by the start command";
+  $c["transport"]["nethernet"]["mtu"] = 1180;
+  $c["operator-key"] = ["on" => "off", "list" => [1, "2", null]];
+  file_put_contents("/data/pocketmine.yml", yaml_emit($c, YAML_UTF8_ENCODING));'
+docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data:ro" --entrypoint cat "$image:$tag_n" \
+  /data/pocketmine.yml >"$work/pm-before.yml"
+chmod 0644 "$work/pm-before.yml"
+log_mux="$work/boot-mux-$$.log"
+boot "$tag_n" "" "$log_mux" -e RIFTAL_NETHERNET_ICE_PORTS=19140-19140 -e RIFTAL_NETHERNET_ICE_UDP_MUX=true \
+  -e RIFTAL_NETHERNET_ADVERTISE=203.0.113.10
+if out="$(pm_yml_is true 19140 203.0.113.10 "$work/pm-before.yml" 2>&1)" && grep -q 'Stopping other threads' "$log_mux" \
+  && ! grep -Eq 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_mux"; then
+  pass "a boot with the mux pair changed the three values of an edited pocketmine.yml and no other"
+else
+  fail "after the mux boot: $out $(grep -E 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_mux"; tail -5 "$log_mux")"
+fi
+# Every boot from here reuses /data, so each must replace the read-only copies
+# already on it.
 check_boot "$tag_m" "RiftalEconomy" 2.0.0
 if [ "$(grep -c 'seed-levels: smoke_[ab] present at' "$log_m")" -eq 2 ] && ! grep -qE 'seeded at|LEVEL DIFFERS' "$log_m"; then
   pass "the second boot seeded nothing and logged no LEVEL DIFFERS"

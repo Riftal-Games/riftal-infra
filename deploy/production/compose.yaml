@@ -59,6 +59,8 @@ services:
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
+      # The one address NetherNet announces to clients (deploy/GO-LIVE.md).
+      RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}
     ports:
       - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/udp"
       - "${INSTANCE_BIND:-127.0.0.1}:19132:19132/tcp"

@@ -1098,9 +1098,25 @@ publishes, `19132/udp` (RakNet),
 `19132/tcp` (NetherNet signaling) and `19140-19160/udp` (WebRTC media), each on
 `${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
 as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
-go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet`;
-the rest of the NetherNet policy, WebRTC media settings included, is
-riftal-infra#1364's.
+go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet`
+and the ICE pair, `RIFTAL_NETHERNET_ICE_PORTS=19140-19160` with
+`RIFTAL_NETHERNET_ICE_UDP_MUX=false`. The instance's `environment:` carries
+`RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}`, and no address is
+committed (`GO-LIVE.md`, step 7).
+
+On every boot `start-release.sh` writes `ice-udp-mux`, `port-range` and
+`advertise-addresses` under `transport.nethernet` into `/data/pocketmine.yml`,
+starting from core's default when there is none. Every other value is kept, and
+comments are not. It refuses to boot when an ICE value is missing, when the pair
+is neither `false` with `19140-19160` nor `true` with `19140-19140`, when the
+advertise value is set and is not one IPv4 address other than `0.0.0.0`, and
+when the file cannot be rewritten with its other values unchanged. With mux off
+each NetherNet connection holds one port, so one instance takes at most 21 at
+once.
+
+The port policy also holds the definition to one of those two pairs, an
+advertise value that resolves to `127.0.0.1`, and no `--transport.nethernet`
+flag. The production lint holds the advertise entry to the exact text above.
 
 - `mysql` runs as `mysql@sha256:<digest>`, the same value `MYSQL_IMAGE` takes in
   `transfer-images.sh load`, never a moving tag.

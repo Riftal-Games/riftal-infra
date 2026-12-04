@@ -385,6 +385,24 @@ stub plugins and the real `RiftalCapture.php`, so it proves the topology and the
 mechanism, not the production phars. Only a run on the chosen host is the
 go-live result, as in step 1.
 
+## 7. The address NetherNet advertises
+
+This step is Nasir's. In the env file that `--env-file` names, kept outside every
+checkout and never committed, set the host's public IPv4 address beside
+`INSTANCE_BIND`:
+
+```sh
+INSTANCE_ADVERTISE=<the host's public IPv4 address>
+```
+
+`production/compose.yaml` passes it to the instance as
+`RIFTAL_NETHERNET_ADVERTISE`, and the release image writes it into
+`/data/pocketmine.yml` at every start. Unset, it is `127.0.0.1`, and no
+NetherNet client outside the host can connect. It takes exactly one IPv4 address;
+anything else stops the boot. The release tag must be one built with this start
+command. One instance takes at most 21 NetherNet connections at once while
+`RIFTAL_NETHERNET_ICE_UDP_MUX` is `false`.
+
 ## The alpha host
 
 The riftal-pm workspace's spec 025 criterion 10 and ADR 045 item 8. This
