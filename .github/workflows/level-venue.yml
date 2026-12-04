@@ -3,8 +3,11 @@ name: Level venue
 # Rebuilds every zone's level on a core image the runner's sidecar already
 # holds. relock prints the new lock files in the log for a pull request to
 # commit. release refuses any zone whose level differs from its committed lock,
-# then builds the release and ops images. Nothing is uploaded and no registry
-# is used: the images stay on the sidecar of the runner the log names.
+# then builds the release and ops images, builds the rollback tag N-1 from
+# previous_game_commit and rehearses GO-LIVE.md's real-image steps on the two
+# (deploy/release-rehearsal.sh). Nothing is pushed or uploaded, the only pull of
+# the rehearsal is MySQL by the compose's digest, and the release and ops images
+# stay on the sidecar of the runner the log names.
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +24,10 @@ on:
         description: The image id the pins on riftal-pm#2164 record for that tag, sha256:<64 hex>
         type: string
         required: true
+      previous_game_commit:
+        description: release only, the full riftal-game sha the rollback tag N-1 is built from
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -57,6 +64,21 @@ jobs:
             command -v "$tool" >/dev/null || { printf '::error::the runner has no %s\n' "$tool"; exit 1; }
           done
 
+      # Fails before the hours of level builds, not after them.
+      - name: The rehearsal can run here
+        if: inputs.mode == 'release'
+        env:
+          PREVIOUS: ${{ inputs.previous_game_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::previous_game_commit "%s" is not a full 40-character riftal-game sha\n' "$PREVIOUS"; exit 1; }
+          [ "$PREVIOUS" != "$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)" ] \
+            || { printf '::error::previous_game_commit is the commit this release is built from\n'; exit 1; }
+          command -v jq >/dev/null || { printf '::error::the runner has no jq\n'; exit 1; }
+          docker compose version
+          . images/devtools-image.sh
+          devtools_image
+
       # astral-sh/setup-uv v10.0.1, the pin ci.yml uses.
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
@@ -77,6 +99,16 @@ jobs:
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
+      - name: riftal-game source of the rollback tag
+        if: inputs.mode == 'release'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: ${{ inputs.previous_game_commit }}
+          path: .game-prev
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
       # DevTools loads DesignBridge from source. pmmp-core e83eb5d4 holds it
       # at tests/plugins/DevTools as a submodule, and the ref below is the
       # gitlink that commit pins, so a checkout of pmmp-core alone would leave
@@ -90,12 +122,15 @@ jobs:
           persist-credentials: false
 
       - name: Stage the trees
+        env:
+          MODE: ${{ inputs.mode }}
+          PREVIOUS: ${{ inputs.previous_game_commit }}
         run: |
           set -euo pipefail
           game="$GITHUB_WORKSPACE/.game-src"
           core="$GITHUB_WORKSPACE/.pmmp-core"
           # An untracked folder would mark every lock's toolkit_commit dirty.
-          printf '/.pmmp-core/\n/.game-src/\n' >> .git/info/exclude
+          printf '/.pmmp-core/\n/.game-src/\n/.game-prev/\n' >> .git/info/exclude
           test -f "$game/lib/resources/sql/grants.sql" || { printf '::error::%s is not the riftal-game root\n' "$game"; exit 1; }
           test -f "$core/tests/plugins/DevTools/src/ConsoleScript.php" || { printf '::error::%s holds no DevTools plugin\n' "$core"; exit 1; }
           rm -rf "$RUNNER_TEMP/level-venue"
@@ -111,6 +146,16 @@ jobs:
             printf 'PLUGINS_DIR=%s\n' "$RUNNER_TEMP/level-venue/plugins"
             printf 'PHARS_DIR=%s\n' "$RUNNER_TEMP/level-venue/phars"
             printf 'DEVTOOLS_SRC=%s\n' "$core/tests/plugins/DevTools"
+          } >> "$GITHUB_ENV"
+          [ "$MODE" = release ] || exit 0
+          mkdir -p "$RUNNER_TEMP/level-venue/phars-prev"
+          cp -R "$GITHUB_WORKSPACE/.game-prev" "$RUNNER_TEMP/level-venue/game-prev"
+          rm -rf "$RUNNER_TEMP/level-venue/game-prev/.git"
+          {
+            printf 'PREV_GAME_COMMIT=%s\n' "$PREVIOUS"
+            printf 'PREV_GAME_DIR=%s\n' "$RUNNER_TEMP/level-venue/game-prev"
+            printf 'PREV_PHARS_DIR=%s\n' "$RUNNER_TEMP/level-venue/phars-prev"
+            printf 'REFS_FILE=%s\n' "$RUNNER_TEMP/level-venue/refs"
           } >> "$GITHUB_ENV"
 
       # pmmp/setup-php-action 3.2.0, the PHP riftal-game's own CI builds its
@@ -131,6 +176,7 @@ jobs:
             https://github.com/SOF3/pharynx/releases/download/0.3.8/pharynx.phar
           echo "de84964df51d595a9d521ee42df010cf6e817b1e5ceef17de6ef884c41b28133  $RUNNER_TEMP/pharynx.phar" | sha256sum -c -
           bash "$GAME_DIR/.github/scripts/packages.sh" phar "$GAME_DIR" "$RUNNER_TEMP/pharynx.phar" "$PHARS_DIR"
+          bash "$PREV_GAME_DIR/.github/scripts/packages.sh" phar "$PREV_GAME_DIR" "$RUNNER_TEMP/pharynx.phar" "$PREV_PHARS_DIR"
 
       - name: Rebuild the levels
         env:
@@ -138,3 +184,17 @@ jobs:
           CORE_PIN: ${{ inputs.core_pin }}
           CORE_IMAGE_ID: ${{ inputs.core_image_id }}
         run: bash deploy/level-venue.sh "$MODE" "$CORE_PIN" "$CORE_IMAGE_ID"
+
+      # The compose pass list takes under 20 minutes in the checks job and the
+      # rollback holds a 600 s window.
+      - name: Rehearse GO-LIVE's real-image steps
+        if: inputs.mode == 'release'
+        timeout-minutes: 60
+        run: bash deploy/release-rehearsal.sh "$REFS_FILE"
+
+      # A cancelled run leaves a compose project and containers no trap removed.
+      - name: Remove what the rehearsal left
+        if: always() && inputs.mode == 'release'
+        run: |
+          bash deploy/alpha-selftest.sh --production --reap
+          bash deploy/release-rehearsal.sh --reap

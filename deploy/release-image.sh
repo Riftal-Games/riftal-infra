@@ -132,6 +132,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/alpha-selftest.sh deploy/alpha-selftest-lib.sh deploy/alpha-selftest-lib-selftest.sh
   deploy/secrets-check.sh deploy/secrets-selftest.sh
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
+  deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
 )
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game

@@ -36,7 +36,7 @@ printf '%s\n' "$*" >> "$STUB_LOG"
 case "$1 $2" in
   "image inspect")
     if [[ "${*: -1}" == "local-pocketmine-mp:$STUB_PIN" ]]; then printf '%s\n' "$STUB_ID"; exit 0; fi
-    if [[ "${*: -1}" == riftal/pocketmine-mp:* ]]; then printf 'org.riftal.game-commit=x\n'; exit 0; fi
+    if [[ "${*: -1}" == riftal*/pocketmine-mp:* ]]; then printf 'org.riftal.game-commit=x\n'; exit 0; fi
     exit 1 ;;
 esac
 exit 0
@@ -53,8 +53,9 @@ STUB
 cat > "$TMP/release" <<'STUB'
 #!/usr/bin/env bash
 printf 'release %s %s\n' "$GAME_COMMIT" "$(ls "$1")" >> "$STUB_LOG"
-printf 'ops image riftal/backup:t1 (sha256:%064d)\n' 2
-printf 'release image riftal/pocketmine-mp:t1 (sha256:%064d) built from local-pocketmine-mp:x\n' 1
+printf 'dated %s from %s\n' "$RELEASE_DATE" "$GRANTS_SQL" >> "$STUB_LOG"
+printf 'ops image %s:t1 (sha256:%064d)\n' "${BACKUP_IMAGE:-riftal/backup}" 2
+printf 'release image %s:t1 (sha256:%064d) built from local-pocketmine-mp:x\n' "${RELEASE_IMAGE:-riftal/pocketmine-mp}" 1
 STUB
 chmod +x "$TMP/bin/docker" "$TMP/designer"
 # release-image.sh is committed without its exec bit, so the stub is too.
@@ -119,6 +120,29 @@ logged "volume rm -f riftal_smoke_level_pit" && pass "volumes are removed after 
 
 run_venue x release "$OTHER_PIN" "$ID"
 expect "release refuses a pin other than images/core-image.sha" 1 "merge the pin first"
+
+PREV="$(printf 'd%.0s' $(seq 40))"
+mkdir -p "$TMP/game-prev/custody" "$TMP/phars-prev"
+cp "$TMP/game/custody/plugin.yml" "$TMP/game-prev/custody/"
+printf 'phar' > "$TMP/phars-prev/custody.phar"
+# $1 PREV_GAME_COMMIT.
+run_prev() {
+  rm -f "$TMP/refs"
+  BUILT="$OLD" PREV_GAME_COMMIT="$1" PREV_GAME_DIR="$TMP/game-prev" PREV_PHARS_DIR="$TMP/phars-prev" REFS_FILE="$TMP/refs" \
+    run_venue x release "$PIN" "$ID"
+}
+run_prev "$PREV"
+expect "release also builds N-1" 0 "riftal_smoke_prev/pocketmine-mp:t1"
+logged "^release $PREV " && logged "from $TMP/game-prev/lib/resources/sql/grants.sql" && pass "N-1 is built from its own commit and tree" || fail "N-1 was not built from the previous tree"
+[ "$(sed -n 's/^dated \([^ ]*\) .*/\1/p' "$TMP/log" | sort -u | wc -l)" -eq 1 ] && pass "N and N-1 carry one date" || fail "N and N-1 differ in date"
+[ "$(tr '\n' ' ' < "$TMP/refs")" = "N_R=riftal/pocketmine-mp:t1 N_B=riftal/backup:t1 P_R=riftal_smoke_prev/pocketmine-mp:t1 P_B=riftal_smoke_prev/backup:t1 " ] && pass "the refs file names N and N-1" || fail "refs file: $(cat "$TMP/refs" 2>/dev/null)"
+run_prev "$GAME"
+expect "N-1 from the commit of N is refused" 1 "PREV_GAME_COMMIT"
+logged "^build" && fail "levels were built before the refusal" || pass "refused before any level is built"
+run_prev main
+expect "an N-1 that is not a sha is refused" 1 "PREV_GAME_COMMIT"
+REFS_FILE="$TMP/refs" run_venue x release "$PIN" "$ID"
+expect "a partial N-1 definition is refused" 1 "PREV_GAME_COMMIT"
 
 STUB_BREAK=pit run_venue x relock "$PIN" "$ID"
 expect "a failed build fails the run" 1 ""

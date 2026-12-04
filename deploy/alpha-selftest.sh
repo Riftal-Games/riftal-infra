@@ -6,8 +6,15 @@
 # deploy/production/compose.yaml, as committed, from images loaded out of a
 # transfer-images.sh archive, with only variables changed: throwaway
 # riftal_smoke_ volume names, secrets generated for the run, and the bind
-# variable left unset so every publish is on the runner sidecar's 127.0.0.1. No
-# client or bot connects to anything.
+# variable left unset so every publish is on the runner sidecar's 127.0.0.1.
+#
+# REHEARSAL_RELEASE_DIR, with --production, is what release-rehearsal.sh sets: a
+# directory transfer-images.sh save wrote of a real R and B. Nothing is built,
+# the list below runs on those images, GO-LIVE.md steps 2 and 7 and spec 016
+# criterion 2 are read from the running instance, and one offline-mode login is
+# sent to it, to be refused. R and B stay on the daemon.
+#
+# Without it no client or bot connects to anything, and:
 #
 # It builds R and B from this checkout over stub plugins (the real
 # RiftalCapture.php is in R), saves them, removes them, loads them back, and
@@ -56,10 +63,16 @@ case "$STACK" in
 esac
 COMPOSE_FILE="$ROOT/deploy/$STACK/compose.yaml"
 PROJECT="riftal_smoke_${SHORT}_$RUN_ID"
+REAL="${REHEARSAL_RELEASE_DIR:-}"
+if [ -n "$REAL" ] && [ "$STACK" != production ]; then
+  printf '::error::REHEARSAL_RELEASE_DIR needs --production\n'
+  exit 1
+fi
 
 . "$DIR/release-image.sh"
 . "$DIR/release-fixture.sh"
 . "$DIR/alpha-selftest-lib.sh"
+. "$DIR/release-rehearsal-lib.sh"
 
 # A compose project is not stamped by ci-docker-label.sh, so the job's sweep
 # does not find it. SIGTERM first: a PocketMine server and mysqld both shut down
@@ -109,10 +122,15 @@ work="$(mktemp -d)"
 chmod 0777 "$work"
 volumes=()
 images=()
+held=()
 cleanup() {
+  local pair
   reap
   docker volume rm "${volumes[@]}" >/dev/null 2>&1 || true
   docker image rm "${images[@]}" >/dev/null 2>&1 || true
+  for pair in "${held[@]}"; do
+    docker tag "${pair% *}" "${pair#* }" && docker image rm "${pair% *}" >/dev/null
+  done
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -205,18 +223,32 @@ ok "the compose names $R_COMMITTED, $B_COMMITTED and $MYSQL_REF, as instances/al
 for ref in "$R_COMMITTED" "$B_COMMITTED"; do
   if docker image inspect "$ref" >/dev/null 2>&1; then
     [ -n "${CI:-}" ] || die "$ref is on this daemon, so loading the archive would give it a second owner; remove it first"
+    # A rehearsal's daemon may hold an earlier release under this reference, so
+    # it is set aside and tagged back on exit.
+    if [ -n "$REAL" ]; then
+      hold="riftal_smoke_held/${#held[@]}:$RUN_ID"
+      docker tag "$ref" "$hold" || die "$ref cannot be set aside"
+      held+=("$hold $ref")
+    fi
     docker image rm "$ref" >/dev/null || die "$ref is on this CI daemon and cannot be removed"
   fi
 done
 images+=("$R_COMMITTED" "$B_COMMITTED")
 
 section "R and B, saved, removed and loaded back"
-core_image
-core_id="$(image_config_digest "$CORE_IMAGE")"
 read -ra zones <<<"$(sed -n 's/^RIFTAL_LEVEL_ZONES=//p' "$ROOT/instances/alpha/instance.env")"
 level="$(sed -n 's/^POCKETMINE_ARGS=.*--level-name=\([a-z0-9_]*\).*/\1/p' "$ROOT/instances/alpha/instance.env")"
 [ "${#zones[@]}" -gt 0 ] && [ -n "$level" ] || die "instances/alpha/instance.env names no zones or no --level-name"
 read -ra roster_plugins <<<"$(sed -n 's/^RIFTAL_PLUGINS=//p' "$ROOT/instances/alpha/instance.env")"
+
+if [ -n "$REAL" ]; then
+  release="$REAL"
+  r_smoke="$(sed -n 's/^R_REF=//p' "$release/meta")"
+  b_smoke="$(sed -n 's/^B_REF=//p' "$release/meta")"
+  [ -n "$r_smoke" ] && [ -n "$b_smoke" ] || die "$release/meta names no R_REF and B_REF"
+else
+core_image
+core_id="$(image_config_digest "$CORE_IMAGE")"
 
 prefix="${PROJECT}_level_"
 new_volume "${PROJECT}_gen"
@@ -269,6 +301,7 @@ ok "R and B built under the tag $tag"
 release="$work/release"
 bash "$DIR/transfer-images.sh" save "$release" "$r_smoke" "$b_smoke" >"$work/save.log" 2>&1 \
   || die "save failed: $(cat "$work/save.log")"
+fi
 docker image rm "$r_smoke" "$b_smoke" >/dev/null
 docker pull -q "$MYSQL_REF" >/dev/null
 MYSQL_IMAGE="$MYSQL_REF" bash "$DIR/transfer-images.sh" load "$release" >"$work/load.log" 2>&1 \
@@ -290,7 +323,7 @@ levels_label="$(docker image inspect --format '{{index .Config.Labels "org.rifta
 
 section "the stack on its first volumes"
 for v in $(compgen -e | grep "^${VAR_PREFIX}_" || true); do unset "$v"; done
-unset "$BIND_VAR" ALLOW_UNCAPTURED_SET ALLOW_UNFENCED_SET
+unset "$BIND_VAR" INSTANCE_ADVERTISE ALLOW_UNCAPTURED_SET ALLOW_UNFENCED_SET
 SETS_VOL="${PROJECT}_sets"
 export "${VAR_PREFIX}_SETS_VOLUME=$SETS_VOL"
 name_volumes a
@@ -305,10 +338,14 @@ new_volume "$SETS_VOL"
 volumes+=("$CAPTURE_VOL")
 
 run_migrate "$work/migrate-a.log"
-for want in 'binlog-check: PASS' 'applied 2 pending migration(s)' 'provisioned login backup' 'provisioned login accounts'; do
+for want in 'binlog-check: PASS' 'provisioned login backup' 'provisioned login accounts'; do
   grep -qF "$want" "$work/migrate-a.log" || die "the first migrate did not print '$want': $(tail -20 "$work/migrate-a.log")"
 done
-ok "migrate checked the binlog, applied both migrations and provisioned the logins"
+applied="$(sed -n 's/.*applied \([1-9][0-9]*\) pending migration(s).*/\1/p' "$work/migrate-a.log")"
+[ -n "$applied" ] && { [ -n "$REAL" ] || [ "$applied" = 2 ]; } \
+  || die "the first migrate did not apply the migrations: $(tail -20 "$work/migrate-a.log")"
+ok "migrate checked the binlog, applied $applied migration(s) and provisioned the logins"
+printf '        %s\n' "$(grep -F 'binlog-check: PASS' "$work/migrate-a.log" | head -1)"
 
 dc up -d >"$work/up-a.log" 2>&1 || die "up failed: $(tail -20 "$work/up-a.log")"
 instance="$(cid "$INSTANCE")"
@@ -366,9 +403,21 @@ grep -qF 'dumping database riftal_alpha' "$work/loop-a.log" || die "backup's loo
 grep -qE 'complete at /backups/|backup-loop: run at' "$work/loop-a.log" || die "backup's first run never ended: $(tail -10 "$work/loop-a.log")"
 ok "backup's loop ran at once on the same up: $(grep -oE 'complete at /backups/[^ ]*|backup-loop: run at [^ ]* failed' "$work/loop-a.log" | head -1)"
 
+# The marker row's table. The stubs' migrations create this accounts table; a
+# real schema has its own, so the row goes in a table of the run's own, which
+# the backup login's schema-wide SELECT puts in the dump.
+table=accounts
+if [ -n "$REAL" ]; then
+  [ -n "${DEVTOOLS_IMAGE:-}" ] || die "DEVTOOLS_IMAGE is unset; release-rehearsal.sh exports it"
+  # After the loop's first run, so no held capture is in the login's way.
+  golive_reads "$instance" "$work/boot-a.log" "$work"
+  table=riftal_smoke_marker
+  sql_root "CREATE TABLE $table (id INT NOT NULL PRIMARY KEY, balance BIGINT NOT NULL)"
+fi
+
 section "a coordinated backup while the instance runs"
 marker="riftal_smoke_marker_$(rand)"
-sql_root 'INSERT INTO accounts (id, balance) VALUES (1, 500)'
+sql_root "INSERT INTO $table (id, balance) VALUES (1, 500)"
 dc exec -T "$INSTANCE" sh -c 'printf "%s\n" "$0" >"/data/worlds/$1/riftal-smoke-marker"' "$marker" "$level"
 dc exec -T backup bash /opt/riftal/ops/deploy/backup.sh >"$work/backup-a.log" 2>&1 || die "backup.sh failed: $(tail -20 "$work/backup-a.log")"
 set_dir="$(sed -n 's|.*complete at /backups/\([^ ]*\)$|\1|p' "$work/backup-a.log" | tail -n1)"
@@ -394,11 +443,11 @@ dc up -d mysql >"$work/up-b.log" 2>&1 || die "mysql did not start: $(tail -20 "$
 await_healthy "$(cid mysql)" 120
 
 # What is read back after the restore can then only have come from the set.
-tables="$(sql_root "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'riftal_alpha' AND table_name = 'accounts'")"
-[ "$tables" = 0 ] || die "the fresh database already holds an accounts table"
+tables="$(sql_root "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'riftal_alpha' AND table_name = '$table'")"
+[ "$tables" = 0 ] || die "the fresh database already holds the $table table"
 docker run --rm -m 1g --cpus 1 --network none -v "$DATA_VOL:/data:ro" --entrypoint test "$B_COMMITTED" \
   ! -e "/data/worlds/$level/riftal-smoke-marker" || die "the fresh instance volume already holds the marker"
-ok "before the restore the fresh volumes hold neither the accounts table nor the marker"
+ok "before the restore the fresh volumes hold neither the $table table nor the marker"
 
 docker run --rm -m 1g --cpus 1 --network none --user root -v "$SETS_VOL:/backups" --entrypoint bash "$B_COMMITTED" -c \
   'cp -a "/backups/$0" "/backups/$0-unfenced" && sed -i "/^capture_fence:/d" "/backups/$0-unfenced/manifest.txt"' "$set_dir"
@@ -420,8 +469,8 @@ ok "the set restored as root onto fresh volumes with neither override"
 ok "the restored capture fence is lowered"
 
 run_migrate "$work/migrate-b.log"
-grep -qF 'nothing pending, 2 migration(s) already applied' "$work/migrate-b.log" \
-  || die "the second migrate did not find both migrations applied: $(tail -10 "$work/migrate-b.log")"
+grep -qF "nothing pending, $applied migration(s) already applied" "$work/migrate-b.log" \
+  || die "the second migrate did not find all $applied migrations applied: $(tail -10 "$work/migrate-b.log")"
 for name in accounts mines ranks economy cells effects backup; do
   grep -qF "provisioned login $name" "$work/migrate-b.log" || die "the second migrate did not provision $name: $(tail -12 "$work/migrate-b.log")"
 done
@@ -438,11 +487,16 @@ fi
 ok "the restored boot found every zone present and seeded nothing"
 await_healthy "$instance" 240
 
-balance="$(sql_root 'SELECT balance FROM accounts WHERE id = 1')"
+balance="$(sql_root "SELECT balance FROM $table WHERE id = 1")"
 [ "$balance" = 500 ] || die "the restored balance is '$balance', not 500"
-login_balance="$(dc exec -T -e "MYSQL_PWD=$RIFTAL_DB_PASSWORD_ACCOUNTS" mysql mysql -h127.0.0.1 -uaccounts -N -B riftal_alpha -e 'SELECT balance FROM accounts WHERE id = 1')"
-[ "$login_balance" = 500 ] || die "the accounts login reads '$login_balance', not 500"
-ok "the account balance read back as 500, through root and through the accounts login"
+# The accounts login holds no grant on a table of the run's own, so on real
+# images it reads the schema's accounts table instead.
+login_sql='SELECT balance FROM accounts WHERE id = 1' login_want=500
+[ -z "$REAL" ] || login_sql='SELECT 500 FROM (SELECT COUNT(*) FROM accounts) AS readable'
+login_balance="$(dc exec -T -e "MYSQL_PWD=$RIFTAL_DB_PASSWORD_ACCOUNTS" mysql mysql -h127.0.0.1 -uaccounts -N -B riftal_alpha -e "$login_sql")" \
+  || die "the accounts login cannot read the restored accounts table"
+[ "$login_balance" = "$login_want" ] || die "the accounts login reads '$login_balance', not $login_want"
+ok "the balance read back as 500 through root, and the accounts login reads the restored accounts table"
 read_marker="$(dc exec -T "$INSTANCE" cat "/data/worlds/$level/riftal-smoke-marker")"
 [ "$read_marker" = "$marker" ] || die "the marker file in $level reads '$read_marker', not '$marker'"
 ok "the marker file in level $level read back as it was at backup time"
