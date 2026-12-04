@@ -93,8 +93,11 @@ model "" | stack
 check "an empty RIFTAL_DB_PASSWORD_BACKUP fails the provisioning and \`backup\` never starts" \
   '! dc up -d backup > "$work/empty.out" 2>&1 && grep -q "$provisioner.*didn.t complete successfully" "$work/empty.out" &&
     [ -z "$(dc ps -a --format "{{.State}}" backup | grep -vx created)" ]'
+# Logs go to a file before grep reads them: `grep -q` exits at its first match,
+# and under pipefail a `dc logs` still writing into that pipe fails the check.
 check "the provisioning says which variable is empty" \
-  'dc logs --no-log-prefix "$provisioner" 2>&1 | grep -q "RIFTAL_DB_PASSWORD_BACKUP is empty"'
+  'dc logs --no-log-prefix "$provisioner" > "$work/said.out" 2>&1 &&
+    grep -q "RIFTAL_DB_PASSWORD_BACKUP is empty" "$work/said.out"'
 
 # The fence objects are riftal-game's migration 0027 and their EXECUTE grants
 # come from its grants.sql; neither is in this stack, so the test applies them
@@ -117,13 +120,14 @@ for _ in $(seq 1 60); do
 done
 dc stop -t 5 backup >/dev/null 2>&1 || true
 check "the provisioning creates the login with its role" \
-  'dc logs --no-log-prefix "$provisioner" 2>&1 | grep -q "provisioned login backup with role riftal_role_backup"'
+  'dc logs --no-log-prefix "$provisioner" > "$work/provisioned.out" 2>&1 &&
+    grep -q "provisioned login backup with role riftal_role_backup" "$work/provisioned.out"'
 check "the first scheduled run completes a set as \`backup\`" \
   'grep -q "complete at /backups/" "$work/run.out" && ! grep -qE "failed|Access denied" "$work/run.out"'
 
 if [ "$FAILURES" -ne 0 ] || [ "$PASSES" -ne "$EXPECTED_ASSERTIONS" ]; then
   printf '\n%d passed, %d failed, expected %d to pass\n' "$PASSES" "$FAILURES" "$EXPECTED_ASSERTIONS"
-  for f in early empty nofence up run; do
+  for f in early empty said nofence up run provisioned; do
     [ -f "$work/$f.out" ] && { printf -- '--- %s\n' "$f"; cat "$work/$f.out"; }
   done
   exit 1

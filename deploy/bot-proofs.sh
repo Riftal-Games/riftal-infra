@@ -220,7 +220,7 @@ up() {
   [ -p "$fifo" ] || mkfifo "$fifo"
   docker run --rm -i --name "$1" -m 2g --cpus 2 --network "$NET" -p 127.0.0.1::19132/udp \
     -v "$2:/data" -v "$work/plugins:/plugins:ro" -v "$CAP:/capture:ro" -e RIFTAL_DEV_ENV=1 \
-    -e "POCKETMINE_ARGS=--level-type=flat --xbox-auth=false --riftal-dev-bots=on --auto-report.enabled=0 --ticks-per.autosave=200" \
+    -e "POCKETMINE_ARGS=--level-type=flat --xbox-auth=false --riftal-dev-bots=on --auto-report.enabled=0 --auto-updater.enabled=0 --ticks-per.autosave=200" \
     "$CORE_IMAGE" start-pocketmine <"$fifo" >"$log" 2>&1 &
   pid=$!
   eval "exec $4>\"$fifo\""

@@ -33,7 +33,7 @@ caught() {
 
 check "the doc as committed matches compose" 'bash "$CHECK" "$DOC" > "$work/out" 2>&1'
 check "a drifted POCKETMINE_ARGS is caught" \
-  'caught "s/--motd=riftal-dev-b /--motd=riftal-dev /" "< -e POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-dev --riftal-dev-bots=on --auto-report.enabled=0 --memory.global-limit=1536"'
+  'caught "s/--motd=riftal-dev-b /--motd=riftal-dev /" "< -e POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-dev --riftal-dev-bots=on --auto-report.enabled=0 --auto-updater.enabled=0 --memory.global-limit=1536"'
 check "an -e compose does not set is caught" \
   'caught "s/-e \"RIFTAL_DEV_ENV=1\"/-e \"RIFTAL_DEV_ENV=0\"/" "< -e RIFTAL_DEV_ENV=0"'
 check "a missing -e is caught" \

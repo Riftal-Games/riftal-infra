@@ -77,7 +77,7 @@ fixture_generate_level() {
   local vol="$1" zone="$2" scratch="$3" log="$3/gen-$2.log" fifo="$3/gen-$2.stdin" pid i
   mkfifo "$fifo"
   docker run -i --rm --name "riftal_smoke_gen_$$_$zone" -m 2g --cpus 2 --network none -v "$vol:/data" \
-    -e "POCKETMINE_ARGS=--level-name=$zone --level-type=flat --xbox-auth=false --auto-report.enabled=0" \
+    -e "POCKETMINE_ARGS=--level-name=$zone --level-type=flat --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0" \
     "$CORE_IMAGE" <"$fifo" >"$log" 2>&1 &
   pid=$!
   exec 4>"$fifo"
