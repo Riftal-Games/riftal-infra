@@ -112,6 +112,37 @@ roster_check() {
   return "$bad"
 }
 
+# $1 a first boot's log, $2 R's org.riftal.levels, then the zones of
+# RIFTAL_LEVEL_ZONES. A release bakes every locked zone and a boot seeds only
+# the listed ones, so each listed zone needs a seeded line with the hashes the
+# label records for it. A label zone the instance does not list needs none.
+seeded_check() {
+  local log="$1" labels=",$2," zone hashes bad=0
+  shift 2
+  if [ "$#" -eq 0 ]; then
+    printf '::error::no zone is listed to be seeded\n'
+    return 1
+  fi
+  for zone in "$@"; do
+    if [[ "$labels" != *",$zone="* ]]; then
+      printf '::error::R'"'"'s org.riftal.levels names no %s\n' "$zone"
+      bad=1
+      continue
+    fi
+    hashes="${labels#*",$zone="}"
+    hashes="${hashes%%,*}"
+    if ! grep -qF "seed-levels: $zone seeded at /data/worlds/$zone content_sha256=${hashes%%:*} tree_sha256=${hashes##*:}" "$log"; then
+      printf '::error::the first boot did not seed %s with the hashes of the tag\n' "$zone"
+      bad=1
+    fi
+  done
+  if grep -q 'LEVEL DIFFERS' "$log"; then
+    printf '::error::the first boot logged LEVEL DIFFERS\n'
+    bad=1
+  fi
+  return "$bad"
+}
+
 # $1 a boot log, then the plugin names the roster must enable and no others.
 # Online mode must be reported enabled.
 enabled_check() {
@@ -128,6 +159,32 @@ enabled_check() {
     bad=1
   fi
   return "$bad"
+}
+
+# $1 a /proc/<pid>/stat line. Prints when that process started, in kernel clock
+# ticks since the host booted. Field 2 is the command name, which may hold spaces
+# and parentheses, so the fields are counted from the last ") ".
+start_ticks() {
+  local -a fields
+  [[ "$1" == *") "* ]] || return 1
+  read -ra fields <<<"${1##*) }"
+  [[ "${fields[19]-}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "${fields[19]}"
+}
+
+# $1 the /proc/1/stat line of the container that must start first, $2 that of the
+# one that must start after it. Compared in ticks since boot, which only rise:
+# State.StartedAt is wall clock, and a step between the two starts reverses it.
+start_order_check() {
+  local first second
+  first="$(start_ticks "$1")" && second="$(start_ticks "$2")" || {
+    printf '::error::no start time can be read from "%s" and "%s"\n' "$1" "$2"
+    return 1
+  }
+  if [ "$first" -ge "$second" ]; then
+    printf '::error::the first process started at tick %s, not before the second at tick %s\n' "$first" "$second"
+    return 1
+  fi
 }
 
 # $1 a set's manifest.txt, $2 the volume name as backup.sh mounts it. Spec 025

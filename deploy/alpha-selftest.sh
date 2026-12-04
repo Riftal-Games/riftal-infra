@@ -352,25 +352,18 @@ dc up -d >"$work/up-a.log" 2>&1 || die "up failed: $(tail -20 "$work/up-a.log")"
 instance="$(cid "$INSTANCE")"
 backup="$(cid backup)"
 [ -n "$instance" ] && [ -n "$backup" ] || die "up left no instance or no backup container"
-b_started="$(docker inspect --format '{{.State.StartedAt}}' "$backup")"
-a_started="$(docker inspect --format '{{.State.StartedAt}}' "$instance")"
-[[ "$b_started" < "$a_started" || "$b_started" == "$a_started" ]] \
-  || die "backup started at $b_started, after the instance at $a_started"
-ok "backup started at $b_started, no later than the instance at $a_started"
+b_stat="$(docker exec "$backup" cat /proc/1/stat)" || die "backup's /proc/1/stat cannot be read"
+a_stat="$(docker exec "$instance" cat /proc/1/stat)" || die "the instance's /proc/1/stat cannot be read"
+check "backup's first process started before the instance's" start_order_check "$b_stat" "$a_stat"
+printf '        ticks since boot: backup %s, instance %s\n' "$(start_ticks "$b_stat")" "$(start_ticks "$a_stat")"
 
 await_done "$instance" "$work/boot-a.log"
 check "the first boot reached LOADS" bash "$ROOT/images/loads-check.sh" "$work/boot-a.log"
 check "RiftalCapture and the roster are enabled and online mode is on" \
   enabled_check "$work/boot-a.log" RiftalCustody RiftalAccounts RiftalContracts RiftalEffects RiftalDownstreamLimit RiftalCapture RiftalHeartbeat "${roster_plugins[@]}"
 check "the roster files are the ones R's labels name" roster_check "$work/boot-a.log" "$phars_label" "$scripts_label"
-missing=""
-for entry in ${levels_label//,/ }; do
-  hashes="${entry#*=}"
-  grep -qF "seed-levels: ${entry%%=*} seeded at /data/worlds/${entry%%=*} content_sha256=${hashes%%:*} tree_sha256=${hashes##*:}" "$work/boot-a.log" \
-    || missing+=" ${entry%%=*}"
-done
-[ -z "$missing" ] && ! grep -q 'LEVEL DIFFERS' "$work/boot-a.log" || die "the first boot did not seed:$missing or logged LEVEL DIFFERS"
-ok "the first boot seeded every zone with the tag's hashes"
+check "the first boot seeded every listed zone with the tag's hashes" \
+  seeded_check "$work/boot-a.log" "$levels_label" "${zones[@]}"
 await_healthy "$instance" 240
 ok "the instance reads healthy by R's HEALTHCHECK"
 check "the instance image is R's recorded id" id_matches "the instance" "$(docker inspect --format '{{.Image}}' "$instance")" "$R_ID"

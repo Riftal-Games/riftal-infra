@@ -9,7 +9,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=31
+EXPECTED_ASSERTIONS=43
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -94,6 +94,29 @@ refuses "a plugin beyond the roster" "boot enabled" enabled_check "$work/enabled
 refuses "a roster plugin never enabled" "boot enabled" enabled_check "$work/enabled.log" RiftalCapture RiftalCustody RiftalMines
 printf 'Online mode is disabled.\nEnabling RiftalCustody v1.0.0\n' >"$work/offline.log"
 refuses "online mode reported disabled" "online mode enabled" enabled_check "$work/offline.log" RiftalCustody
+
+printf '== seeded zones\n'
+# $1 the zone, $2 content_sha256, $3 tree_sha256. A line of seed-levels.sh.
+seed_line() { printf 'seed-levels: %s seeded at /data/worlds/%s content_sha256=%s tree_sha256=%s\n' "$1" "$1" "$2" "$3"; }
+{ seed_line pit "$A" "$B"; seed_line farm "$B" "$A"; } >"$work/seeded.log"
+seed_label="farm=$B:$A,mine_a=$A:$A,pit=$A:$B"
+accepts "every listed zone seeded, a further label zone not" seeded_check "$work/seeded.log" "$seed_label" pit farm
+refuses "a listed zone not seeded" "did not seed mine_a" seeded_check "$work/seeded.log" "$seed_label" pit farm mine_a
+refuses "a seeded hash the label does not record" "did not seed farm" seeded_check "$work/seeded.log" "farm=$B:$B,pit=$A:$B" pit farm
+refuses "a listed zone the label lacks" "names no farm" seeded_check "$work/seeded.log" "pit=$A:$B" pit farm
+refuses "no zone listed" "no zone is listed" seeded_check "$work/seeded.log" "$seed_label"
+{ cat "$work/seeded.log"; printf 'LEVEL DIFFERS pit seeded=%s tag=%s\n' "$A" "$B"; } >"$work/differs.log"
+refuses "a log with LEVEL DIFFERS" "logged LEVEL DIFFERS" seeded_check "$work/differs.log" "$seed_label" pit farm
+
+printf '== start order\n'
+# $1 the command name, $2 the start tick. A /proc/<pid>/stat line.
+statline() { printf '1 (%s) S 0 1 1 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 %s 4096 100 0' "$1" "$2"; }
+accepts "a first process that started earlier" start_order_check "$(statline bash 900)" "$(statline tini 1000)"
+accepts "a command name holding spaces and parentheses" start_order_check "$(statline 'a ) b (c) 9' 900)" "$(statline tini 1000)"
+refuses "a first process that started later" "not before the second at tick 900" start_order_check "$(statline bash 1000)" "$(statline tini 900)"
+refuses "both started on one tick" "not before the second" start_order_check "$(statline bash 900)" "$(statline tini 900)"
+refuses "an empty first stat line" "no start time" start_order_check "" "$(statline tini 900)"
+refuses "a truncated second stat line" "no start time" start_order_check "$(statline bash 900)" "1 (tini) S 0 1"
 
 printf '== manifest\n'
 vol=riftal-alpha-data
