@@ -27,6 +27,17 @@ fail() {
   exit 1
 }
 
+# Non-empty from the first clear until the DROP and CREATE return, and says what
+# state an exit in that span leaves. An EXIT trap, because it also fires on a
+# set -u abort, which an ERR trap does not see.
+wipe_failure=""
+report_failure() {
+  [ -n "$wipe_failure" ] || return 0
+  echo "wipe $MYSQL_DATABASE: FAILED, not refused: $wipe_failure: run restore.sh with the step 3 set (WIPE.md, Rollback)" >&2
+  exit 1
+}
+trap report_failure EXIT
+
 # Keeps quoting out of the SQL below, and matches every name the stacks use.
 [[ "$MYSQL_DATABASE" =~ ^[A-Za-z0-9_]+$ ]] || fail "the database name must match [A-Za-z0-9_]+"
 
@@ -124,6 +135,8 @@ read -r _ own sessions < <(grep '^counts' <<<"$probe") || true
 source "$(dirname "${BASH_SOURCE[0]}")/wipe-volumes.sh"
 wipe_volumes "$dev"
 
+wipe_failure="the drop and recreate did not finish; the volumes are cleared and the database may be dropped"
 echo "wipe $MYSQL_DATABASE: dropping and recreating at $MYSQL_HOST:$MYSQL_PORT, backup set $BACKUP_SET"
 sql "DROP DATABASE \`$MYSQL_DATABASE\`; CREATE DATABASE \`$MYSQL_DATABASE\`"
+wipe_failure=""
 echo "wipe $MYSQL_DATABASE: complete, empty; run ../migrations/run-migrations.sh, then wipe-check.sh"

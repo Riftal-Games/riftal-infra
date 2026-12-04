@@ -84,7 +84,7 @@ boot() {
   status=0
   timeout 180 docker run --rm --name "$name" -m 2g --cpus 2 \
       -v "$work/$1:/plugins:ro" "${env[@]}" \
-      -e "POCKETMINE_ARGS=--xbox-auth=false --riftal-dev-bots=$2 --auto-report.enabled=0 --level-type=flat" \
+      -e "POCKETMINE_ARGS=--xbox-auth=false --riftal-dev-bots=$2 --auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat" \
       "$IMAGE" >"$work/log" 2>&1 || status=$?
   if [ "$status" -eq 124 ]; then
     docker stop -t 60 "$name" >/dev/null 2>&1 || true

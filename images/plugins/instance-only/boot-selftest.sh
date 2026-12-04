@@ -155,7 +155,7 @@ boot() {
   RC=0
   LOG="$(timeout 180 docker run --rm --pull never --name "$name" -m 2g --cpus 2 \
       -v "$plugins:/plugins:ro" "$@" \
-      -e "POCKETMINE_ARGS=--auto-report.enabled=0 --level-type=flat" \
+      -e "POCKETMINE_ARGS=--auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat" \
       "$IMAGE" "${chain[@]}" 2>&1)" || RC=$?
   if [ "$RC" -eq 124 ]; then
     docker stop -t 60 "$name" >/dev/null 2>&1 || true

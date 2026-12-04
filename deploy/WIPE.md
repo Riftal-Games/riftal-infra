@@ -136,7 +136,8 @@ survive; the migration run reapplies their grants anyway.
    by the same names the `backup` service mounts them by. Every check, on
    the database and on every volume, runs before anything is cleared, so a
    refusal leaves the database and every volume as they were. A failure after
-   the first clear is not a refusal (see Rollback). On success it prints, for
+   the first clear is not a refusal: it prints `FAILED, not refused` (see
+   Rollback). On success it prints, for
    each volume,
    `wipe <database>: volume <name>: cleared <n> level(s) and the contents of players/ and plugin_data/`,
    then, once every volume is cleared, for each built level
@@ -173,9 +174,11 @@ survive; the migration run reapplies their grants anyway.
    on start, so the first set after the wipe is taken then.
 
 **Rollback**, once step 4 has dropped the database, or on any non-zero exit of
-`wipe.sh` with no `refused:` line: the seed step's `FAILED, not refused`, a clear
-that stops part way, or a lost connection before the drop, which may print no
-`FAILED` line at all. The database may be intact while some or every volume is
+`wipe.sh` with no `wipe <database>: refused:` line. Any error from the first
+clear through the drop and recreate, a failed re-seed among them, ends with one
+line, `wipe <database>: FAILED, not refused: <state>: run restore.sh with the
+step 3 set (WIPE.md, Rollback)`. A run that is killed, or whose host stops, may
+print no line at all. The database may be intact while some or every volume is
 cleared, so go to `restore.sh` with the step 3 set, never to step 7: that starts
 instances on cleared levels against a database that still holds the old
 items. Repeat step 2 first if any instance or the `backup` service is running,
@@ -232,7 +235,12 @@ directly or through a default role. Both scripts require:
 `wipe.sh` also refuses a database name outside `[A-Za-z0-9_]`, a database
 that does not exist, no volume under `WORLDS_DIR`, a tar in the set with no
 volume of its name under `WORLDS_DIR`, and a volume with no tar of its name
-in the set. Every refusal happens before the drop and before any volume is
+in the set. It also refuses when any volume's `worlds/`, `players/` or
+`plugin_data/`, or a directory beneath one, cannot be written or listed, as
+when a volume or a subfolder is mounted read-only: mount it read-write and run
+again. That check does not find a single file mounted on its own, or a
+read-write mount inside those folders; a clear that stops on one is `FAILED`.
+Every refusal happens before the drop and before any volume is
 cleared, and leaves both as they were.
 
 ## Running it

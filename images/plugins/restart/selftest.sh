@@ -182,7 +182,7 @@ cp "$DIR/raknet-ping.php" "$work/gate/"
 chmod -R a+rX "$work/core" "$work/gate"
 docker run -d --rm --pull never --name "$CORE" -m 2g --cpus 2 \
   -v "$work/core:/plugins:ro" -v "$work/gate:/gate:ro" \
-  -e "POCKETMINE_ARGS=--xbox-auth=false --auto-report.enabled=0 --level-type=flat" \
+  -e "POCKETMINE_ARGS=--xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat" \
   "$CORE_IMAGE" >/dev/null
 docker logs -f "$CORE" > "$work/core.log" 2>&1 &
 core_logs=$!

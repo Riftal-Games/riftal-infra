@@ -11,6 +11,12 @@
 # clear the levels, players/ and plugin_data/, and leave every kept file byte
 # for byte.
 #
+# The same two volumes are mounted again under /rovol, the second read-only.
+# /subro holds a link to the first and a folder with a read-only mount inside
+# its plugin_data/. Both must be refused with the first volume untouched.
+# A clear or a DROP that fails once clearing has begun must exit non-zero with
+# one FAILED line and leave the database in place.
+#
 # wipe-check.sh must fail on the seeded volumes, naming each level and folder
 # the wipe clears, and pass after the wipe with every kept file still there. A
 # level or a file that reappears after the wipe must fail it again.
@@ -52,6 +58,8 @@ for v in "${VOLUMES[@]}"; do docker volume create "$v" >/dev/null; done
 docker network create --internal "$NET" >/dev/null
 docker run -d --rm --name "$C" --network "$NET" -m 1g --cpus 1 -v "$SCRIPT_DIR:/deploy:ro" \
   -v "$SCRIPT_DIR/../images/plugins:/images/plugins:ro" -v "${VOLUMES[0]}:/worlds/riftal_smoke_a" -v "${VOLUMES[1]}:/worlds/riftal_smoke_b" \
+  -v "${VOLUMES[0]}:/rovol/riftal_smoke_a" -v "${VOLUMES[1]}:/rovol/riftal_smoke_b:ro" \
+  --tmpfs /subro/riftal_smoke_b/plugin_data/RiftalMines:ro \
   -e MYSQL_ROOT_PASSWORD=selftest -e MYSQL_DATABASE=riftal_dev mysql:8 >/dev/null
 for _ in $(seq 1 90); do
   docker exec "$C" mysql -uroot -pselftest -h 127.0.0.1 -e 'SELECT 1' >/dev/null 2>&1 && break
@@ -72,7 +80,8 @@ sh_in "set -e; for v in a b; do d=/worlds/riftal_smoke_\$v
     head -c 256 /dev/urandom > \$d/\$f
   done
 done
-mkdir -p /tmp/locks"
+mkdir -p /tmp/locks
+ln -s /worlds/riftal_smoke_a /subro/riftal_smoke_a"
 sh_in 'set -e; mkdir -p /tmp/built /tmp/otherlock /tmp/builds/mine_a/db
   head -c 256 /dev/urandom > /tmp/builds/mine_a/level.dat
   head -c 256 /dev/urandom > /tmp/builds/mine_a/db/000.ldb
@@ -108,7 +117,7 @@ TABLES_BEFORE="$(q "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_S
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=100
+EXPECTED_ASSERTIONS=116
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 # wipe <database> <set> [docker exec -e flags]
@@ -124,7 +133,7 @@ refused() {
   shift 2
   if wipe "$@" >"$log" 2>&1; then
     fail "$name: should be refused"; cat "$log"
-  elif grep -F "refused: " "$log" | grep -qF -- "$reason"; then
+  elif grep -F "refused: " "$log" | grep -qF -- "$reason" && ! grep -qF "FAILED, not refused" "$log"; then
     pass "$name: refused, $reason"
   else
     fail "$name: not refused for '$reason'"; cat "$log"
@@ -265,6 +274,10 @@ refused volume-not-in-set "/tmp/missing holds no riftal_smoke_b.tar.gz, so resto
   riftal_dev /tmp/missing "${W[@]}" "${L[@]}" "${DEV[@]}"
 refused set-volume-not-mounted "/tmp/extra/worlds/riftal_smoke_c.tar.gz has no volume under /worlds" \
   riftal_dev /tmp/extra "${W[@]}" "${L[@]}" "${DEV[@]}"
+refused read-only-volume "/rovol/riftal_smoke_b/worlds/ cannot be written, so volume riftal_smoke_b cannot be cleared" \
+  riftal_dev /tmp/set -e WORLDS_DIR=/rovol "${L[@]}" "${DEV[@]}"
+refused read-only-subfolder "/subro/riftal_smoke_b/plugin_data/RiftalMines cannot be written, so volume riftal_smoke_b cannot be cleared" \
+  riftal_dev /tmp/set -e WORLDS_DIR=/subro "${L[@]}" "${DEV[@]}"
 # Run by hand, every key the wipe reads set as on dev, it still clears nothing:
 # its checks are wipe.sh's, and the dev verdict is wipe.sh's alone.
 RUN=(/deploy/wipe-volumes.sh dev)
@@ -349,16 +362,56 @@ else
   pass "a wipe whose seed step fails exits non-zero"
 fi
 if grep -qF "wipe riftal_dev: FAILED, not refused: the seed step stopped on level mine_a after every volume was cleared" "$LOGS/seed-fails.log" \
+  && [ "$(grep -c "FAILED, not refused" "$LOGS/seed-fails.log")" = "1" ] \
   && ! grep -qF "wipe riftal_dev: refused: " "$LOGS/seed-fails.log"; then
-  pass "the failure is reported as FAILED, not as a refusal"
+  pass "the failure is reported as FAILED once, not as a refusal"
 else
-  fail "the failure is not reported as FAILED"; cat "$LOGS/seed-fails.log"
+  fail "the failure is not reported as one FAILED line"; cat "$LOGS/seed-fails.log"
 fi
 [ "$(q "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'riftal_dev' AND TABLE_NAME = 'sentinel'")" = "1" ] \
   && pass "riftal_dev still holds sentinel" || fail "riftal_dev lost sentinel"
 [ "$(sh_in 'ls -A /worlds/riftal_smoke_b/plugin_data | wc -l')" = "0" ] \
   && pass "the second volume was cleared before the first volume's re-seed failed" \
   || fail "the second volume still holds plugin_data after the seed step failed"
+
+printf '\n== any other failure once clearing has begun is FAILED too, and the database stays\n'
+# Each stand-in is first on PATH and fails only the one call its directory names,
+# as an I/O error or a lost connection would.
+sh_in 'set -e
+  stand_in() {
+    mkdir -p /tmp/$1
+    printf "#!/bin/bash\ncase \"\$*\" in %s) echo \"simulated failure\" >&2; exit 1;; esac\nexec /usr/bin/%s \"\$@\"\n" "$2" "$3" > /tmp/$1/$3
+    chmod +x /tmp/$1/$3
+  }
+  stand_in faillevel "*riftal_smoke_b/worlds/*" rm
+  stand_in failempty "*riftal_smoke_b/plugin_data/*" rm
+  stand_in faildrop "*\"DROP DATABASE\"*" mysql'
+# failed_after_clear <stand-in> <state the FAILED line gives>
+failed_after_clear() {
+  local name="$1" state="$2" log="$LOGS/$1.log"
+  sh_in 'set -e; for v in a b; do d=/worlds/riftal_smoke_$v; mkdir -p $d/worlds/mine_$v $d/plugin_data/p
+    printf x > $d/worlds/mine_$v/level.dat; printf x > $d/plugin_data/p/f; done'
+  if wipe riftal_dev /tmp/set "${W[@]}" "${L[@]}" "${DEV[@]}" \
+    -e "PATH=/tmp/$name:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" >"$log" 2>&1; then
+    fail "$name: should exit non-zero"; cat "$log"
+  else
+    pass "$name: exits non-zero"
+  fi
+  if grep -qxF "wipe riftal_dev: FAILED, not refused: $state: run restore.sh with the step 3 set (WIPE.md, Rollback)" "$log" \
+    && [ "$(grep -c "FAILED, not refused" "$log")" = "1" ] && ! grep -qF "wipe riftal_dev: refused: " "$log"; then
+    pass "$name: one FAILED line naming the rollback"
+  else
+    fail "$name: not reported as one FAILED line"; cat "$log"
+  fi
+  [ "$(sh_in '[ -e /worlds/riftal_smoke_a/worlds/mine_a ] && echo there || echo gone')" = "gone" ] \
+    && pass "$name: it failed after the first clear" || fail "$name: the first level was not cleared"
+  [ "$(q "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'riftal_dev' AND TABLE_NAME = 'sentinel'")" = "1" ] \
+    && pass "$name: riftal_dev still holds sentinel" || fail "$name: riftal_dev lost sentinel"
+}
+BEGUN="a step failed after clearing began; the database is intact, the volumes may not be"
+failed_after_clear faillevel "$BEGUN"
+failed_after_clear failempty "$BEGUN"
+failed_after_clear faildrop "the drop and recreate did not finish; the volumes are cleared and the database may be dropped"
 
 ran=$((PASSES + FAILURES))
 if [ "$ran" -ne "$EXPECTED_ASSERTIONS" ]; then

@@ -66,7 +66,7 @@ boot() {
   chmod -R a+rX "$plugins"
   timeout 180 docker run --rm --pull never --name "$name" -m 2g --cpus 2 \
       -v "$plugins:/plugins:ro" -e RIFTAL_DEV_ENV=1 \
-      -e "POCKETMINE_ARGS=--xbox-auth=false $2 --auto-report.enabled=0 --level-type=flat" \
+      -e "POCKETMINE_ARGS=--xbox-auth=false $2 --auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat" \
       "$IMAGE" >"$file" 2>&1 &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do

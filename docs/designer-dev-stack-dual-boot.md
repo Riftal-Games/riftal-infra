@@ -72,7 +72,7 @@ translation that has never been folded into `.claude/skills/dev-stack/SKILL.md`
 because no agent in this environment can edit that file). Run by hand, same shape as
 that doc, adapted to the Docker fallback engine instead of `wslc`:
 
-A copy of this command must append `--auto-report.enabled=0` to `POCKETMINE_ARGS`, or a crash uploads its dump; only `0` disables it, since `(bool) "false"` is `true` (riftal-infra#232).
+A copy of this command must append `--auto-report.enabled=0 --auto-updater.enabled=0` to `POCKETMINE_ARGS`, or a crash uploads its dump and the boot checks for updates over plain http; only `0` disables either, since `(bool) "false"` is `true` (riftal-infra#232, riftal-infra#1298).
 
 The command below publishes on `127.0.0.1`. The one that ran published on `0.0.0.0`,
 so this is not the verbatim command.
@@ -96,7 +96,7 @@ $ docker run -d -i --name riftal-instance-b --network riftal-dev \
 
 ## 3. Designer stack, alongside both
 
-A copy of this command must append `--auto-report.enabled=0` to `POCKETMINE_ARGS`, or a crash uploads its dump; only `0` disables it, since `(bool) "false"` is `true` (riftal-infra#232).
+A copy of this command must append `--auto-report.enabled=0 --auto-updater.enabled=0` to `POCKETMINE_ARGS`, or a crash uploads its dump and the boot checks for updates over plain http; only `0` disables either, since `(bool) "false"` is `true` (riftal-infra#232, riftal-infra#1298).
 
 ```
 $ docker volume create designer-world

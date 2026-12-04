@@ -78,8 +78,10 @@ def test_the_real_compose_file_keeps_its_security_and_bot_defaults() -> None:
     assert default.environment["RIFTAL_DEV_ENV"] == "1"
     args = default.environment["POCKETMINE_ARGS"].split()
     assert "--riftal-dev-bots=off" in args and "--xbox-auth=false" in args
-    # PocketMine casts the value with (bool), so "false" enables crash uploads.
+    # PocketMine casts the value with (bool), so "false" enables crash uploads
+    # and the update check.
     assert [a for a in args if a.startswith("--auto-report.enabled")] == ["--auto-report.enabled=0"]
+    assert [a for a in args if a.startswith("--auto-updater.enabled")] == ["--auto-updater.enabled=0"]
 
     overridden = stack.load_service(env={"DESIGNER_VOLUME": "riftal_smoke_x"})
     assert overridden.volumes[0] == "riftal_smoke_x:/data"

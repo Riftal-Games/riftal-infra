@@ -115,7 +115,7 @@ boot() {
     -v "$name:/data" -v "$run/plugins:/plugins:ro" -v "$cap:/capture:ro" \
     -v "$INDEX:/etc/riftal/world_index.json:ro" \
     -e INSTANCE_ID=capture-harness -e RIFTAL_DEV_ENV=1 \
-    -e "POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-capture-harness --riftal-dev-bots=on --auto-report.enabled=0" \
+    -e "POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-capture-harness --riftal-dev-bots=on --auto-report.enabled=0 --auto-updater.enabled=0" \
     "$IMAGE" bash /plugins/deliver-world-index.sh start-pocketmine <"$run/stdin" >"$log" 2>&1 &
   pid=$!
   exec 3>"$run/stdin"

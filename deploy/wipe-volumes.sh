@@ -11,7 +11,8 @@
 # leaves every volume as it was. A failure after the first clear is not a
 # refusal: the seed step failing to copy or write is one, and a clear that
 # stops part way is another. The database is intact and some or all volumes
-# are cleared, so any non-zero exit with no "refused:" line is a rollback.
+# are cleared, and wipe.sh's EXIT trap reports it as FAILED once wipe_failure
+# is set.
 #
 # The one argument is the dev verdict wipe.sh computes once per run: "dev", or
 # the reason the stack is not dev (riftal-pm#1314). A level with no ADR 009
@@ -58,6 +59,15 @@ wipe_volumes() {
     name="$(basename "$volume")"
     [ -f "$BACKUP_SET/worlds/$name.tar.gz" ] \
       || fail "$BACKUP_SET holds no $name.tar.gz, so restore.sh could not roll volume $name back"
+    # -writable asks access(2), which reports a read-only mount to root too,
+    # where permission bits would not stop it. Removing an entry takes a
+    # writable directory, so directories alone are asked, at every depth.
+    for dir in worlds players plugin_data; do
+      [ -d "$volume$dir" ] || continue
+      odd="$(find "$volume$dir/" -type d ! -writable -print -quit)" \
+        || fail "$volume$dir cannot be listed, so it cannot be checked for writing"
+      [ -z "$odd" ] || fail "$odd cannot be written, so volume $name cannot be cleared"
+    done
     for level in "$volume"worlds/*/; do
       zone="$(basename "$level")"
       lock="$LEVEL_LOCKS_DIR/$zone.lock.json"
@@ -88,6 +98,7 @@ wipe_volumes() {
   done
   shopt -u nullglob dotglob
 
+  wipe_failure="a step failed after clearing began; the database is intact, the volumes may not be"
   for level in "${levels[@]}"; do
     rm -rf -- "$level"
   done
@@ -115,7 +126,7 @@ wipe_volumes() {
     owner="$(stat -c %u:%g "${volume}worlds")"
     if ! RIFTAL_LEVEL_ZONES="$zone" RIFTAL_LEVELS_DIR="$LEVEL_BUILDS_DIR" RIFTAL_WORLDS_DIR="${volume}worlds" \
       RIFTAL_SEED_CHOWN="$owner" bash "$seed" true; then
-      echo "wipe $MYSQL_DATABASE: FAILED, not refused: the seed step stopped on level $zone after every volume was cleared; the database is intact, the volumes are not: run restore.sh with the step 3 set (WIPE.md, Rollback)" >&2
+      wipe_failure="the seed step stopped on level $zone after every volume was cleared; the database is intact, the volumes are not"
       exit 1
     fi
     echo "wipe $MYSQL_DATABASE: volume $name: re-seeded level $zone from $LEVEL_BUILDS_DIR/$zone"
