@@ -6,8 +6,9 @@ the YAML an operator wrote, not the model compose resolves, and refuses
 whatever would let the file drift from that. Which service may publish, on
 which address and with which flags is check_port_policy.py --production's.
 
-  PRODUCTION_SERVICE_UNEXPECTED   a service other than mysql and instance
-  PRODUCTION_SERVICE_MISSING      no mysql or no instance
+  PRODUCTION_SERVICE_UNEXPECTED   a service other than mysql, instance, backup
+                                  and migrate
+  PRODUCTION_SERVICE_MISSING      one of those four is absent
   PRODUCTION_MYSQL_NOT_DIGEST     mysql's image is anything but a literal
                                   mysql@sha256:<64 hex>, so a moving tag such
                                   as mysql:8 cannot reach production
@@ -37,6 +38,21 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_VOLUME_NOT_EXTERNAL  a named data volume, other than riftal-capture,
                                   not declared external: true, so a compose
                                   command could remove it
+  PRODUCTION_OPS_TAG_MISMATCH     backup or migrate is not a literal name:tag
+                                  outside the instance's repository at the tag
+                                  instances/<id>/image records
+  PRODUCTION_MIGRATE_PROFILE      migrate is not under profiles: [ops] alone,
+                                  so `up` would run it
+  PRODUCTION_BACKUP_WIRING        no coordinated set could be taken on a
+                                  schedule: the instance's /data volume is not
+                                  at /worlds/<volume>:ro in backup, no named
+                                  volume at /backups, riftal-capture not
+                                  writable in backup and read-only in the
+                                  instance, or no restart: unless-stopped
+  PRODUCTION_INSTANCE_NO_STDIN    the instance lacks stdin_open: true, so `stop`
+                                  cannot be typed at it
+  PRODUCTION_SECRET_SCOPE         mysql, backup or instance reads a password
+                                  that is not its own
   PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots or
                                   DevTools in the compose file or in the
                                   instance's definition
@@ -71,7 +87,10 @@ from check_alpha_compose import (
 )
 from check_port_policy import Finding
 
-SERVICES = {"mysql", "instance"}
+SERVICES = {"mysql", "instance", "backup", "migrate"}
+OPS_SERVICES = ("backup", "migrate")
+SECRET_REF_RE = re.compile(r"\$\{?([A-Za-z0-9_]*PASSWORD[A-Za-z0-9_]*)")
+BACKUP_SECRET = "RIFTAL_DB_PASSWORD_BACKUP"
 MYSQL_DIGEST_RE = re.compile(r"^mysql@sha256:[0-9a-f]{64}$")
 DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools", re.I)
 # Keyed by the normalised option name. Each value is what
@@ -130,6 +149,97 @@ def command_flags(command):
     return flags
 
 
+def own_secret(service_name, secret):
+    """Whether a service may read the password. migrate provisions every login."""
+    if service_name == "mysql":
+        return secret == "MYSQL_ROOT_PASSWORD"
+    if service_name == "backup":
+        return secret == BACKUP_SECRET
+    if service_name == "instance":
+        return secret.startswith("RIFTAL_DB_PASSWORD_") and secret != BACKUP_SECRET
+    return True
+
+
+def lint_ops(services, recorded, add):
+    """backup and migrate, and what a coordinated set needs of the instance."""
+    for name in OPS_SERVICES:
+        if name not in services:
+            continue
+        image = services[name].get("image")
+        tag = image_tag(image)
+        if tag is None or (
+            recorded is not None
+            and (
+                tag != image_tag(recorded)
+                or image.rpartition(":")[0] == recorded.rpartition(":")[0]
+            )
+        ):
+            add(
+                "PRODUCTION_OPS_TAG_MISMATCH",
+                f"services.{name}",
+                f"image {image!r} is not the ops image under the tag of {recorded}.",
+            )
+
+    migrate = services.get("migrate")
+    if migrate is not None and migrate.get("profiles") != ["ops"]:
+        add(
+            "PRODUCTION_MIGRATE_PROFILE",
+            "services.migrate",
+            "is not under profiles: [ops], so `up` would run it.",
+        )
+
+    for name, service in services.items():
+        environment = str(service.get("environment") or "")
+        for secret in sorted(set(SECRET_REF_RE.findall(environment))):
+            if not own_secret(name, secret):
+                add(
+                    "PRODUCTION_SECRET_SCOPE",
+                    f"services.{name}",
+                    f"reads {secret}, which is not its own.",
+                )
+
+    instance = services.get("instance")
+    if instance is None:
+        return
+    if instance.get("stdin_open") is not True:
+        add(
+            "PRODUCTION_INSTANCE_NO_STDIN",
+            "services.instance",
+            "lacks stdin_open: true, so `stop` cannot be typed at it.",
+        )
+
+    backup = services.get("backup")
+    if backup is None:
+        return
+
+    def wired(detail):
+        add("PRODUCTION_BACKUP_WIRING", "services.backup", detail)
+
+    held = mounts(backup)
+    own = mounts(instance)
+    for mount in own:
+        volume = mount["source"]
+        if mount["target"] == "/data" and not any(
+            h["source"] == volume
+            and h["target"] == f"/worlds/{volume}"
+            and h["read_only"]
+            for h in held
+        ):
+            wired(f"has no {volume}:/worlds/{volume}:ro.")
+    if not any(
+        h["target"] == "/backups" and h["source"] and not h["bind"] for h in held
+    ):
+        wired("mounts no named volume at /backups.")
+    writes = any(
+        h["source"] == CAPTURE_VOLUME and not h["read_only"] for h in held
+    )
+    reads = any(m["source"] == CAPTURE_VOLUME and m["read_only"] for m in own)
+    if not (writes and reads):
+        wired(f"{CAPTURE_VOLUME} is not writable here and read-only on the instance.")
+    if backup.get("restart") != "unless-stopped":
+        wired("restart is not unless-stopped, so a reboot ends the schedule.")
+
+
 def lint(path, root, document, findings):
     compose_dir = Path(path).resolve().parent
     definitions = (Path(root) / "instances").resolve()
@@ -143,7 +253,7 @@ def lint(path, root, document, findings):
         add(
             "PRODUCTION_SERVICE_UNEXPECTED",
             f"services.{name}",
-            "the launch topology is mysql and instance, and nothing else.",
+            "the launch topology is mysql, instance, backup and migrate.",
         )
     for name in sorted(SERVICES - set(services)):
         add("PRODUCTION_SERVICE_MISSING", "services", f"no {name} service.")
@@ -252,6 +362,13 @@ def lint(path, root, document, findings):
                 f"sets {key}, which the release image or the instance "
                 "definition owns.",
             )
+
+    recorded = (
+        read_definition_image(definitions, definition_file.parent.name)
+        if definition_file is not None
+        else None
+    )
+    lint_ops(services, recorded, add)
 
     text = read_text(path)
     if definition_file is not None:

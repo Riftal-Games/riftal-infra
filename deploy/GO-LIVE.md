@@ -154,9 +154,9 @@ log on, `ROW` format, `FULL` row images, 30 days before automatic purge
 `mysql` service. This step reads them back from the running server, since the
 compose says what should happen and the server says what did.
 
-From a checkout of this repository at the release, start `mysql` alone, so no
-instance has connected to it, and wait until it is healthy. Use the same
-`--env-file` for both commands:
+From a checkout of this repository at the release, with the external volumes
+created (step 6, Bring-up), start `mysql` alone, so no instance has connected to
+it, and wait until it is healthy. Use the same `--env-file` for both commands:
 
 ```sh
 docker compose --env-file <the env file> -f deploy/production/compose.yaml \
@@ -215,6 +215,175 @@ open with this step still skipped.
 
 Cite the evidence directory's `report.txt` as the rehearsal. Only a run on the
 chosen host is the go-live result, as in step 1.
+
+## 6. Backup scheduled, taken and restored under the production compose
+
+Spec 016 criterion 5. Every command here that starts or stops the instance,
+takes a set or restores one on a real host is Nasir's. From a checkout of this
+repository at the release, in every new shell:
+
+```sh
+SECRETS=/etc/riftal/production/secrets.env
+TAG=<the release tag>
+dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
+```
+
+`$SECRETS` is placed as `production/secrets.env.example` says. No step sets a
+`PRODUCTION_*_VOLUME` variable, which exist so the self-test can use throwaway
+volumes.
+
+### Bring-up
+
+On a first bring-up the three external volumes do not exist. This prints
+nothing; a name it prints is data already on the host, and is a stop:
+
+```sh
+docker volume ls --format '{{.Name}}' | grep -E '^riftal-(mysql|world|sets)$'
+```
+
+Then create them, and run step 4 before `migrate`:
+
+```sh
+docker volume create riftal-mysql
+docker volume create riftal-world
+docker volume create riftal-sets
+dc up -d mysql
+dc run --rm migrate
+dc up -d
+```
+
+`migrate` passes as in "The alpha host" step 4. LOADS is that section's step 6,
+with `instance` for `alpha`.
+
+### Where the schedule is confirmed
+
+`backup` runs a set at once and then every `BACKUP_INTERVAL_SECONDS`, 21600 by
+default, and comes back after a reboot:
+
+```sh
+docker inspect --format '{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' "$(dc ps -q backup)"
+dc logs --no-color backup | grep -E 'complete at /backups/|backup-loop: run at'
+```
+
+The first prints `running unless-stopped`. The first run races the instance's
+boot, as in "The alpha host" step 5. The schedule is confirmed when a run one
+interval later has logged its own `complete at /backups/<ts>` line. Any `failed`
+line after the first run is a finding. Nothing alerts on one, and the sets are
+on the same host's disk as the data, so they do not survive its loss.
+
+### A set while the instance runs
+
+```sh
+dc exec -T backup bash /opt/riftal/ops/deploy/backup.sh
+SET=<the <ts> of the line "backup <ts>: complete at /backups/<ts>">
+dc exec -T backup grep -E '^capture_(mode|fence)' "/backups/$SET/manifest.txt"
+```
+
+The pass is `capture_mode.riftal-world: held <id>` and `capture_fence: <id>`
+with the same `<id>`.
+
+### Restore
+
+Run the set and the restore once on the chosen host before it takes anyone,
+while it holds no player's data. Stop the instance, then `backup` between two
+runs, exactly as "The alpha host" step 7 does, reading
+`A="$(dc ps -q instance)"`.
+
+With both stopped, mark the instance's volume, take the set to be restored, and
+mark the volume again. This sets `SET` anew: the set restored is this one, not
+the one taken above while the instance ran.
+
+```sh
+docker run --rm -m 1g --cpus 1 --network none -v riftal-world:/data "riftal/backup:$TAG" \
+  bash -c 'date -u +%Y-%m-%dT%H:%M:%SZ | tee /data/riftal-restore-before'
+dc run --rm backup /opt/riftal/ops/deploy/backup.sh
+SET=<the <ts> of the line "backup <ts>: complete at /backups/<ts>">
+docker run --rm -m 1g --cpus 1 --network none -v riftal-sets:/backups:ro "riftal/backup:$TAG" \
+  grep -E '^capture_(mode|fence)' "/backups/$SET/manifest.txt"
+docker run --rm -m 1g --cpus 1 --network none -v riftal-world:/data "riftal/backup:$TAG" \
+  bash -c 'date -u +%Y-%m-%dT%H:%M:%SZ >/data/riftal-restore-after'
+```
+
+The manifest must print `capture_mode.riftal-world: stopped` and a
+`capture_fence: <id>` line. A set without either is not restored.
+
+The next block is conditional, both of its commands. Run it only when
+`riftal-world` was just created, on a replacement host or volume: the first
+command gives the empty volume the instance's owner, the second starts `mysql`,
+which must be healthy before going on. On the host that just took the set above,
+run neither.
+
+```sh
+docker run --rm --network none -v riftal-world:/data --entrypoint true "riftal/pocketmine-mp:$TAG"
+dc up -d mysql
+```
+
+Then restore:
+
+```sh
+NET="$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(dc ps -q mysql)")"
+MYSQL_PASSWORD="$(sed -n 's/^MYSQL_ROOT_PASSWORD=//p' "$SECRETS")" \
+  docker run --rm -m 1g --cpus 1 --user root --network "$NET" \
+  -v riftal-sets:/backups:ro -v riftal-world:/worlds/riftal-world \
+  -e MYSQL_HOST=mysql -e MYSQL_USER=root -e MYSQL_PASSWORD -e MYSQL_DATABASE=riftal_alpha \
+  -e "BACKUP_SET=/backups/$SET" "riftal/backup:$TAG" bash /opt/riftal/ops/deploy/restore.sh
+```
+
+It must print `restore /backups/<ts>: complete, database riftal_alpha and 1
+world volume(s) rebuilt`. Read the state back, then run `migrate` and start the
+stack:
+
+```sh
+docker run --rm -m 1g --cpus 1 --network none -v riftal-world:/data:ro "riftal/backup:$TAG" \
+  bash -c 'cat /data/riftal-restore-before; test ! -e /data/riftal-restore-after && echo after-marker absent'
+dc run --rm migrate
+T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+dc up -d
+docker inspect --format '{{.State.Health.Status}}' "$(dc ps -q instance)"
+```
+
+Repeat the `inspect` until it prints `healthy`, and only then read the boot log:
+
+```sh
+dc logs --no-color --since "$T" instance | grep -E 'seed-levels: .*(present at|seeded at)|LEVEL DIFFERS'
+```
+
+The pass is all of:
+
+- the `restore ... complete` line above;
+- the read prints the time `tee` printed before the set was taken, and
+  `after-marker absent`: the volume holds what it held at backup time and
+  nothing written after;
+- `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
+  already applied` with the same `<n>` the bring-up's `migrate` applied, and the
+  seven `provisioned login` lines ("The alpha host" step 4): the database rows
+  of its migration history came back;
+- the instance reads `healthy`, and LOADS passes over the instance's log since
+  `$T` ("The alpha host" step 6, with `instance` for `alpha`);
+- the boot log holds one `<zone> present at /data/worlds/<zone>; nothing
+  seeded` line for each zone `RIFTAL_LEVEL_ZONES` names in
+  `instances/alpha/instance.env`, which the production compose reads, and no
+  `seeded at` or `LEVEL DIFFERS` line.
+
+Any other result is a stop, and the host takes nobody. The two marker files stay
+on the volume; the server reads neither.
+
+A later restore, such as onto a replacement host or volume, restores a set that
+already exists: set `SET` to it, take no set and write no marker. The pass is
+the list above without the marker read, with `<n>` the count of migrations the
+set's release applied.
+
+### Rehearsal
+
+The staging rehearsal is the `checks` job's step "Production compose runs from
+the loaded images and restores its own backup" (`alpha-selftest.sh
+--production`), run on the pull request for riftal-infra#1427 and on every pull
+request and push to `main` after it. On `production/compose.yaml` as committed
+it takes a held set while the instance runs, stops it, restores onto fresh
+volumes and reads a database row and a file in the level back. Its images carry
+stub plugins and the real `RiftalCapture.php`, so it proves the topology and the
+mechanism, not the production phars. Only a run on the chosen host is the
+go-live result, as in step 1.
 
 ## The alpha host
 
@@ -364,7 +533,7 @@ that stays `starting` or reads `unhealthy` is a stop.
 
 `backup` runs B's `CMD`, `backup-loop.sh`, which runs `backup.sh` at once and
 then every `BACKUP_INTERVAL_SECONDS`, 21600 by default. Its first run races the
-instance's boot (`alpha-selftest.sh:312-313`), so a `backup-loop: run at <time>
+instance's boot (`alpha-selftest.sh:358-359`), so a `backup-loop: run at <time>
 failed` line from that run alone is not a finding. Any later run that logs one
 is, since a failed run is logged and the loop keeps going (spec 008 criterion
 5).
@@ -447,7 +616,7 @@ refuses it, and no step here sets `ALLOW_UNCAPTURED_SET` or
 `ALLOW_UNFENCED_SET` (spec 025 criterion 9).
 
 Restore that set as root in a one-off B container on the compose's network, in
-the form the self-test proves (`alpha-selftest.sh:150-158`). Root's password
+the form the self-test proves (`alpha-selftest.sh:175-183`). Root's password
 comes from the one entry of `$SECRETS` that `mysql` and `migrate` read, into
 that one command's environment only:
 
