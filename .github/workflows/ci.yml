@@ -130,6 +130,10 @@ jobs:
       - name: Image config digest self-test
         run: bash deploy/image-config-digest-selftest.sh
 
+      # A fake docker and fixture logs, so no daemon is involved.
+      - name: Release rehearsal self-test
+        run: bash deploy/release-rehearsal-selftest.sh
+
       # Fixture text and /usr/bin/jq only, so it also runs before any container
       # step.
       - name: Alpha compose self-test checks, prove each can fail

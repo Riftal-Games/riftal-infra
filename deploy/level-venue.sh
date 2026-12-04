@@ -17,6 +17,11 @@
 #   LEVELS_DIR    where the locks are, default designer/levels of the checkout
 #   DESIGNER_CMD  the toolkit's command, default uv run on designer/
 #   RELEASE_SCRIPT  default deploy/release-image.sh
+#   PREV_GAME_COMMIT, PREV_GAME_DIR, PREV_PHARS_DIR and REFS_FILE, release only
+#                 and all four together: also build the rollback tag N-1 from
+#                 that other riftal-game commit, on the same levels, under
+#                 riftal_smoke_prev/, and write N_R, N_B, P_R and P_B to
+#                 REFS_FILE for release-rehearsal.sh
 #
 # The pin is the tag local-pocketmine-mp:<sha>. It must resolve to the given
 # image id on this daemon, or nothing is built. A release is built only on the
@@ -161,8 +166,9 @@ name_phars() {
   done
 }
 
-# Builds the release image and prints what the daemon holds for it.
-release() {
+# Builds the release image from GAME_DIR, PHARS_DIR and GAME_COMMIT and prints
+# what the daemon holds for it. Sets BUILT_R and BUILT_B to the two references.
+build_release() {
   local out="$SCRATCH/release.out" tag id bid
   name_phars
   GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$GAME_DIR/lib/resources/sql/grants.sql" \
@@ -175,8 +181,40 @@ release() {
     printf '::error::release-image.sh printed no release and ops image lines\n'
     return 1
   fi
+  BUILT_R="$tag"
+  BUILT_B="$(sed -n 's/^ops image \([^ ]*\) (\(sha256:[0-9a-f]*\))$/\1/p' "$out")"
   printf 'tag %s\nR %s\nB %s\nrunner %s\n' "$tag" "$id" "$bid" "${RUNNER_NAME:-unknown}"
   docker image inspect --format '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' "$tag" | grep '^org\.riftal\.' | sort
+}
+
+# Builds N and, when the PREV_ variables are set, N-1 under riftal_smoke_prev/
+# on the same date, since rollback-check.sh refuses an N-1 dated after N.
+release() {
+  local n_r n_b
+  export RELEASE_DATE="${RELEASE_DATE:-$(date -u +%F)}"
+  build_release
+  [ -n "${PREV_GAME_COMMIT:-}" ] || return 0
+  n_r="$BUILT_R" n_b="$BUILT_B"
+  printf 'the rollback tag N-1, from riftal-game %s\n' "$PREV_GAME_COMMIT"
+  GAME_COMMIT="$PREV_GAME_COMMIT" GAME_DIR="$PREV_GAME_DIR" PHARS_DIR="$PREV_PHARS_DIR" \
+    RELEASE_IMAGE=riftal_smoke_prev/pocketmine-mp BACKUP_IMAGE=riftal_smoke_prev/backup \
+    build_release
+  printf 'N_R=%s\nN_B=%s\nP_R=%s\nP_B=%s\n' "$n_r" "$n_b" "$BUILT_R" "$BUILT_B" >"$REFS_FILE"
+}
+
+# Succeeds when none of the PREV_ variables and REFS_FILE are set, or all four
+# are and name a riftal-game commit other than GAME_COMMIT. Checked before any
+# level is built.
+check_prev() {
+  [ -n "${PREV_GAME_COMMIT:-}${PREV_GAME_DIR:-}${PREV_PHARS_DIR:-}${REFS_FILE:-}" ] || return 0
+  if ! [[ "${PREV_GAME_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || [ "$PREV_GAME_COMMIT" = "$GAME_COMMIT" ]; then
+    printf '::error::PREV_GAME_COMMIT "%s" is not a full 40-character sha other than GAME_COMMIT\n' "${PREV_GAME_COMMIT:-}"
+    return 1
+  fi
+  if [ ! -d "${PREV_GAME_DIR:-}" ] || [ ! -d "${PREV_PHARS_DIR:-}" ] || [ -z "${REFS_FILE:-}" ]; then
+    printf '::error::N-1 needs the directories PREV_GAME_DIR and PREV_PHARS_DIR and a REFS_FILE\n'
+    return 1
+  fi
 }
 
 main() {
@@ -198,6 +236,7 @@ main() {
       return 1
     fi
     [ -d "${PHARS_DIR:-}" ] || { printf '::error::PHARS_DIR "%s" is not a directory\n' "${PHARS_DIR:-}"; return 1; }
+    check_prev || return 1
   fi
 
   confirm_core "$pin" "$id" || return 1
