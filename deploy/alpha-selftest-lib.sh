@@ -112,6 +112,37 @@ roster_check() {
   return "$bad"
 }
 
+# $1 a first boot's log, $2 R's org.riftal.levels, then the zones of
+# RIFTAL_LEVEL_ZONES. A release bakes every locked zone and a boot seeds only
+# the listed ones, so each listed zone needs a seeded line with the hashes the
+# label records for it. A label zone the instance does not list needs none.
+seeded_check() {
+  local log="$1" labels=",$2," zone hashes bad=0
+  shift 2
+  if [ "$#" -eq 0 ]; then
+    printf '::error::no zone is listed to be seeded\n'
+    return 1
+  fi
+  for zone in "$@"; do
+    if [[ "$labels" != *",$zone="* ]]; then
+      printf '::error::R'"'"'s org.riftal.levels names no %s\n' "$zone"
+      bad=1
+      continue
+    fi
+    hashes="${labels#*",$zone="}"
+    hashes="${hashes%%,*}"
+    if ! grep -qF "seed-levels: $zone seeded at /data/worlds/$zone content_sha256=${hashes%%:*} tree_sha256=${hashes##*:}" "$log"; then
+      printf '::error::the first boot did not seed %s with the hashes of the tag\n' "$zone"
+      bad=1
+    fi
+  done
+  if grep -q 'LEVEL DIFFERS' "$log"; then
+    printf '::error::the first boot logged LEVEL DIFFERS\n'
+    bad=1
+  fi
+  return "$bad"
+}
+
 # $1 a boot log, then the plugin names the roster must enable and no others.
 # Online mode must be reported enabled.
 enabled_check() {
