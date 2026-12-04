@@ -1,8 +1,9 @@
 # Expected: no finding from check_port_policy.py --production or
 # check_production_compose.py.
 #
-# The shape of deploy/production/compose.yaml: mysql by digest, one instance on
-# the release image taking its flags only from its definition's instance.env,
+# The shape of deploy/production/compose.yaml: mysql by digest, backup and the
+# ops-profile migrate on the ops image under the definition's tag, one instance
+# on the release image taking its flags only from its definition's instance.env,
 # every data volume external, and three publishes, 19132/udp, 19132/tcp and
 # 19140-19160/udp, each on a bind that defaults to 127.0.0.1. Each secret is a
 # ${NAME:?} the scan gives a placeholder.
@@ -13,6 +14,8 @@ volumes:
   riftal-mysql:
     external: true
   riftal-world:
+    external: true
+  riftal-sets:
     external: true
   riftal-capture: {}
 
@@ -31,6 +34,27 @@ services:
     mem_limit: 2G
     cpus: 2
 
+  backup:
+    image: riftal/backup:2026.11.12-a
+    environment:
+      MYSQL_PASSWORD: ${RIFTAL_DB_PASSWORD_BACKUP:?set it}
+    volumes:
+      - riftal-sets:/backups
+      - riftal-capture:/capture
+      - riftal-world:/worlds/riftal-world:ro
+    restart: unless-stopped
+    mem_limit: 1G
+    cpus: 1
+
+  migrate:
+    image: riftal/backup:2026.11.12-a
+    profiles: [ops]
+    environment:
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}
+      RIFTAL_DB_PASSWORD_BACKUP: ${RIFTAL_DB_PASSWORD_BACKUP:?set it}
+    mem_limit: 1G
+    cpus: 1
+
   instance:
     image: riftal/pocketmine-mp:2026.11.12-a
     env_file:
@@ -45,6 +69,7 @@ services:
     volumes:
       - riftal-world:/data
       - riftal-capture:/capture:ro
+    stdin_open: true
     restart: on-failure
     mem_limit: 4G
     cpus: 4

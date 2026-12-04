@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=413
+EXPECTED_ASSERTIONS=426
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1208,6 +1208,21 @@ production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" in
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 production_case PRODUCTION_BUILD_KEY add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    build: ./mysql'
 production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-world:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-sets:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"
+
+section "production compose lint, the ops services and what they need of the instance"
+production_case PRODUCTION_SERVICE_MISSING sed -i '/^  migrate:/,/^  instance:/{/^  instance:/!d}' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_OPS_TAG_MISMATCH sed -i '0,/riftal\/backup:2026.11.12-a/s//riftal\/backup:2026.11.12-b/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_OPS_TAG_MISMATCH sed -i '0,/riftal\/backup:/s//riftal\/pocketmine-mp:/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_MIGRATE_PROFILE sed -i '/^    profiles:/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_BACKUP_WIRING sed -i '/riftal-world:\/worlds\/riftal-world:ro/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_BACKUP_WIRING sed -i '/riftal-sets:\/backups/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_BACKUP_WIRING sed -i 's#riftal-capture:/capture:ro#riftal-capture:/capture#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_BACKUP_WIRING sed -i '/^    restart: unless-stopped/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_NO_STDIN sed -i '/^    stdin_open:/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}'
+production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" backup '^    environment:' '      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}'
+production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" mysql '^    environment:' '      OTHER: ${RIFTAL_DB_PASSWORD_BACKUP:?set it}'
 
 section "php lint, broken file at each position in a multi-file batch"
 expect_php_lint_clean "$FIXTURES/good/php-plugins"

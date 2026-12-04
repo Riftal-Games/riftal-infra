@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# CI only (spec 025 criterion 8, ADR 027). Runs deploy/alpha/compose.yaml as
-# committed, from images loaded out of a transfer-images.sh archive, with only
-# variables changed: throwaway riftal_smoke_ volume names, secrets generated for
-# the run, and the bind variable left unset so every publish is on the runner
-# sidecar's 127.0.0.1. No client or bot connects to anything.
+# Usage: alpha-selftest.sh [--production] [--reap]
+#
+# CI only (spec 025 criterion 8, spec 016 criterion 5, ADR 027). Runs
+# deploy/alpha/compose.yaml, or with --production
+# deploy/production/compose.yaml, as committed, from images loaded out of a
+# transfer-images.sh archive, with only variables changed: throwaway
+# riftal_smoke_ volume names, secrets generated for the run, and the bind
+# variable left unset so every publish is on the runner sidecar's 127.0.0.1. No
+# client or bot connects to anything.
 #
 # It builds R and B from this checkout over stub plugins (the real
 # RiftalCapture.php is in R), saves them, removes them, loads them back, and
@@ -12,14 +16,16 @@
 #   runs migrate, then up, so backup starts before the instance;
 #   reads the instance's boot log (LOADS, RiftalCapture enabled, online mode,
 #     the roster against R's labels, the zones seeded) and its published ports,
-#     environment and image ids;
+#     environment and image ids, and that neither the instance nor backup holds
+#     a password that is not its own;
 #   writes an account row and a marker file in the instance's level, and takes
 #     a coordinated backup while the instance runs, whose manifest must carry
 #     capture_mode held and a capture_fence line;
 #   stops the instance with `stop` on its stdin, restores that set as root in a
 #     one-off B container onto fresh volumes with neither ALLOW_UNCAPTURED_SET
-#     nor ALLOW_UNFENCED_SET, after showing restore.sh refuse a copy of the set
-#     that lacks its capture_fence line;
+#     nor ALLOW_UNFENCED_SET, after showing that the fresh volumes hold neither
+#     the table nor the marker, and restore.sh refuse a copy of the set that
+#     lacks its capture_fence line;
 #   runs migrate again, boots the instance on the restored state, and reads the
 #     account balance and the marker back.
 # Everything it creates is named riftal_smoke_ and removed on exit. The compose
@@ -28,9 +34,28 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$DIR/.." && pwd)"
-COMPOSE_FILE="$ROOT/deploy/alpha/compose.yaml"
 RUN_ID="${GITHUB_RUN_ID:-$$}_${GITHUB_RUN_ATTEMPT:-0}"
-PROJECT="riftal_smoke_alpha_$RUN_ID"
+
+# What differs between the two composes: the file, the instance's service name,
+# the network restore joins, the directory backup mounts the instance volume
+# at, and the variables that name the volumes and the bind.
+STACK=alpha
+if [ "${1:-}" = --production ]; then
+  STACK=production
+  shift
+fi
+case "$STACK" in
+  alpha)
+    SHORT=alpha INSTANCE=alpha NETWORK=riftal-alpha DATA_MOUNT=riftal-alpha-data
+    VAR_PREFIX=ALPHA BIND_VAR=ALPHA_BIND
+    ;;
+  production)
+    SHORT=prod INSTANCE=instance NETWORK=default DATA_MOUNT=riftal-world
+    VAR_PREFIX=PRODUCTION BIND_VAR=INSTANCE_BIND
+    ;;
+esac
+COMPOSE_FILE="$ROOT/deploy/$STACK/compose.yaml"
+PROJECT="riftal_smoke_${SHORT}_$RUN_ID"
 
 . "$DIR/release-image.sh"
 . "$DIR/release-fixture.sh"
@@ -151,21 +176,30 @@ sql_root() {
 # neither override of restore.sh set.
 restore_set() {
   MYSQL_PASSWORD="$MYSQL_ROOT_PASSWORD" docker run --rm -m 1g --cpus 1 --user root \
-    --network "${PROJECT}_riftal-alpha" \
-    -v "$ALPHA_SETS_VOLUME:/backups:ro" -v "$ALPHA_DATA_VOLUME:/worlds/riftal-alpha-data" \
+    --network "${PROJECT}_$NETWORK" \
+    -v "$SETS_VOL:/backups:ro" -v "$DATA_VOL:/worlds/$DATA_MOUNT" \
     -e MYSQL_HOST=mysql -e MYSQL_USER=root -e MYSQL_PASSWORD -e MYSQL_DATABASE=riftal_alpha \
     -e "BACKUP_SET=/backups/$1" "$B_COMMITTED" bash /opt/riftal/ops/deploy/restore.sh
 }
 
-section "the committed definitions"
+# $1 the phase. Names its volumes and hands them to the compose.
+name_volumes() {
+  MYSQL_VOL="${PROJECT}_mysql_$1" DATA_VOL="${PROJECT}_data_$1" CAPTURE_VOL="${PROJECT}_capture_$1"
+  export "${VAR_PREFIX}_MYSQL_VOLUME=$MYSQL_VOL" "${VAR_PREFIX}_DATA_VOLUME=$DATA_VOL" \
+    "${VAR_PREFIX}_CAPTURE_VOLUME=$CAPTURE_VOL"
+}
+# $1 a container. Prints its environment.
+env_of() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1"; }
+
+section "the committed definitions of the $STACK compose"
 command -v jq >/dev/null || die "jq is not installed"
 R_COMMITTED="$(tr -d '[:space:]' <"$ROOT/instances/alpha/image")"
 B_COMMITTED="$(service_image backup)"
 MYSQL_REF="$(service_image mysql)"
-[ "$(service_image alpha)" = "$R_COMMITTED" ] || die "the compose's instance image is not the one instances/alpha/image names"
+[ "$(service_image "$INSTANCE")" = "$R_COMMITTED" ] || die "the compose's instance image is not the one instances/alpha/image names"
 [ "$(service_image migrate)" = "$B_COMMITTED" ] || die "backup and migrate name different images"
 [[ "$MYSQL_REF" =~ ^mysql@sha256:[0-9a-f]{64}$ ]] || die "the compose runs MySQL as '$MYSQL_REF', not by digest"
-[[ "$R_COMMITTED" != *:latest && "$B_COMMITTED" != *:latest ]] || die "an alpha image is tagged latest"
+[[ "$R_COMMITTED" != *:latest && "$B_COMMITTED" != *:latest ]] || die "an image of the $STACK compose is tagged latest"
 ok "the compose names $R_COMMITTED, $B_COMMITTED and $MYSQL_REF, as instances/alpha/image does"
 
 for ref in "$R_COMMITTED" "$B_COMMITTED"; do
@@ -184,15 +218,15 @@ level="$(sed -n 's/^POCKETMINE_ARGS=.*--level-name=\([a-z0-9_]*\).*/\1/p' "$ROOT
 [ "${#zones[@]}" -gt 0 ] && [ -n "$level" ] || die "instances/alpha/instance.env names no zones or no --level-name"
 read -ra roster_plugins <<<"$(sed -n 's/^RIFTAL_PLUGINS=//p' "$ROOT/instances/alpha/instance.env")"
 
-prefix="riftal_smoke_alpha_${RUN_ID}_level_"
-new_volume "riftal_smoke_alpha_${RUN_ID}_gen"
-fixture_generate_level "riftal_smoke_alpha_${RUN_ID}_gen" "$level" "$work"
+prefix="${PROJECT}_level_"
+new_volume "${PROJECT}_gen"
+fixture_generate_level "${PROJECT}_gen" "$level" "$work"
 mounts=()
 for zone in "${zones[@]}"; do
   new_volume "$prefix$zone"
   mounts+=(-v "$prefix$zone:/out/$zone")
 done
-docker run --rm -m 1g --cpus 1 --network none --user root -v "riftal_smoke_alpha_${RUN_ID}_gen:/gen:ro" "${mounts[@]}" \
+docker run --rm -m 1g --cpus 1 --network none --user root -v "${PROJECT}_gen:/gen:ro" "${mounts[@]}" \
   --entrypoint bash "$CORE_IMAGE" -c 'for d in /out/*; do cp -R "/gen/worlds/$0/." "$d/"; done' "$level"
 mkdir "$work/locks"
 n=0
@@ -222,8 +256,8 @@ SQL
 GAME_COMMIT=0123456789abcdef0123456789abcdef01234567
 infra_sha="$(infra_commit "$ROOT")"
 tag="$(release_tag 2026-12-02 "${CORE_IMAGE#*:}" "$GAME_COMMIT" "$infra_sha")"
-r_smoke="riftal_smoke_alpha_$RUN_ID/pocketmine-mp:$tag"
-b_smoke="riftal_smoke_alpha_$RUN_ID/backup:$tag"
+r_smoke="$PROJECT/pocketmine-mp:$tag"
+b_smoke="$PROJECT/backup:$tag"
 images+=("$r_smoke" "$b_smoke")
 if ! out="$(GAME_COMMIT="$GAME_COMMIT" GRANTS_SQL="$work/grants.sql" MIGRATIONS_DIR="$work/migrations" \
   LEVEL_LOCKS_DIR="$work/locks" LEVEL_VOLUME_PREFIX="$prefix" RELEASE_DATE=2026-12-02 \
@@ -255,19 +289,20 @@ scripts_label="$(docker image inspect --format '{{index .Config.Labels "org.rift
 levels_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal.levels"}}' "$R_COMMITTED")"
 
 section "the stack on its first volumes"
-for v in $(compgen -e | grep '^ALPHA_' || true); do unset "$v"; done
-unset ALLOW_UNCAPTURED_SET ALLOW_UNFENCED_SET
-export ALPHA_MYSQL_VOLUME="riftal_smoke_alpha_${RUN_ID}_mysql_a" ALPHA_DATA_VOLUME="riftal_smoke_alpha_${RUN_ID}_data_a"
-export ALPHA_SETS_VOLUME="riftal_smoke_alpha_${RUN_ID}_sets" ALPHA_CAPTURE_VOLUME="riftal_smoke_alpha_${RUN_ID}_capture_a"
+for v in $(compgen -e | grep "^${VAR_PREFIX}_" || true); do unset "$v"; done
+unset "$BIND_VAR" ALLOW_UNCAPTURED_SET ALLOW_UNFENCED_SET
+SETS_VOL="${PROJECT}_sets"
+export "${VAR_PREFIX}_SETS_VOLUME=$SETS_VOL"
+name_volumes a
 export MYSQL_ROOT_PASSWORD
 MYSQL_ROOT_PASSWORD="$(rand)"
 for name in ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS BACKUP; do
   export "RIFTAL_DB_PASSWORD_$name=$(rand)"
 done
-new_volume "$ALPHA_MYSQL_VOLUME"
-new_volume "$ALPHA_DATA_VOLUME"
-new_volume "$ALPHA_SETS_VOLUME"
-volumes+=("$ALPHA_CAPTURE_VOLUME")
+new_volume "$MYSQL_VOL"
+new_volume "$DATA_VOL"
+new_volume "$SETS_VOL"
+volumes+=("$CAPTURE_VOL")
 
 run_migrate "$work/migrate-a.log"
 for want in 'binlog-check: PASS' 'applied 2 pending migration(s)' 'provisioned login backup' 'provisioned login accounts'; do
@@ -276,16 +311,16 @@ done
 ok "migrate checked the binlog, applied both migrations and provisioned the logins"
 
 dc up -d >"$work/up-a.log" 2>&1 || die "up failed: $(tail -20 "$work/up-a.log")"
-alpha="$(cid alpha)"
+instance="$(cid "$INSTANCE")"
 backup="$(cid backup)"
-[ -n "$alpha" ] && [ -n "$backup" ] || die "up left no instance or no backup container"
+[ -n "$instance" ] && [ -n "$backup" ] || die "up left no instance or no backup container"
 b_started="$(docker inspect --format '{{.State.StartedAt}}' "$backup")"
-a_started="$(docker inspect --format '{{.State.StartedAt}}' "$alpha")"
+a_started="$(docker inspect --format '{{.State.StartedAt}}' "$instance")"
 [[ "$b_started" < "$a_started" || "$b_started" == "$a_started" ]] \
   || die "backup started at $b_started, after the instance at $a_started"
 ok "backup started at $b_started, no later than the instance at $a_started"
 
-await_done "$alpha" "$work/boot-a.log"
+await_done "$instance" "$work/boot-a.log"
 check "the first boot reached LOADS" bash "$ROOT/images/loads-check.sh" "$work/boot-a.log"
 check "RiftalCapture and the roster are enabled and online mode is on" \
   enabled_check "$work/boot-a.log" RiftalCustody RiftalAccounts RiftalContracts RiftalEffects RiftalDownstreamLimit RiftalCapture RiftalHeartbeat "${roster_plugins[@]}"
@@ -298,16 +333,27 @@ for entry in ${levels_label//,/ }; do
 done
 [ -z "$missing" ] && ! grep -q 'LEVEL DIFFERS' "$work/boot-a.log" || die "the first boot did not seed:$missing or logged LEVEL DIFFERS"
 ok "the first boot seeded every zone with the tag's hashes"
-await_healthy "$alpha" 240
+await_healthy "$instance" 240
 ok "the instance reads healthy by R's HEALTHCHECK"
-check "the instance image is R's recorded id" id_matches "the instance" "$(docker inspect --format '{{.Image}}' "$alpha")" "$R_ID"
+check "the instance image is R's recorded id" id_matches "the instance" "$(docker inspect --format '{{.Image}}' "$instance")" "$R_ID"
 check "backup runs B's recorded id" id_matches "backup" "$(docker inspect --format '{{.Image}}' "$backup")" "$B_ID"
 printf '        recorded R %s, B %s; instance %s, backup %s\n' "$R_ID" "$B_ID" \
-  "$(docker inspect --format '{{.Image}}' "$alpha")" "$(docker inspect --format '{{.Image}}' "$backup")"
+  "$(docker inspect --format '{{.Image}}' "$instance")" "$(docker inspect --format '{{.Image}}' "$backup")"
 check "the instance takes online mode and no dev path from its definition" \
-  instance_env_check "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$alpha")"
+  instance_env_check "$(env_of "$instance")"
 check "the publishes are the three of ADR 056, on 127.0.0.1" \
-  ports_check "$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$alpha")"
+  ports_check "$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$instance")"
+instance_environment="$(env_of "$instance")"
+backup_environment="$(env_of "$backup")"
+if grep -qF -e "$MYSQL_ROOT_PASSWORD" -e "$RIFTAL_DB_PASSWORD_BACKUP" <<<"$instance_environment"; then
+  die "the instance holds the root password or backup's"
+fi
+grep -qF "$RIFTAL_DB_PASSWORD_ACCOUNTS" <<<"$instance_environment" || die "the instance lacks its accounts password"
+grep -qF "$RIFTAL_DB_PASSWORD_BACKUP" <<<"$backup_environment" || die "backup lacks its own password"
+for name in MYSQL_ROOT_PASSWORD RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_ECONOMY; do
+  ! grep -qF "${!name}" <<<"$backup_environment" || die "backup holds $name"
+done
+ok "neither the instance nor backup holds a password that is not its own"
 
 # The loop's first run starts with the container and races the instance's boot.
 # Whatever its result, it is over before the run below takes the backup lock.
@@ -323,32 +369,38 @@ ok "backup's loop ran at once on the same up: $(grep -oE 'complete at /backups/[
 section "a coordinated backup while the instance runs"
 marker="riftal_smoke_marker_$(rand)"
 sql_root 'INSERT INTO accounts (id, balance) VALUES (1, 500)'
-dc exec -T alpha sh -c 'printf "%s\n" "$0" >"/data/worlds/$1/riftal-smoke-marker"' "$marker" "$level"
+dc exec -T "$INSTANCE" sh -c 'printf "%s\n" "$0" >"/data/worlds/$1/riftal-smoke-marker"' "$marker" "$level"
 dc exec -T backup bash /opt/riftal/ops/deploy/backup.sh >"$work/backup-a.log" 2>&1 || die "backup.sh failed: $(tail -20 "$work/backup-a.log")"
 set_dir="$(sed -n 's|.*complete at /backups/\([^ ]*\)$|\1|p' "$work/backup-a.log" | tail -n1)"
 [ -n "$set_dir" ] || die "backup.sh did not report a complete set: $(tail -10 "$work/backup-a.log")"
-grep -qF 'volume riftal-alpha-data is held for request' "$work/backup-a.log" || die "backup.sh did not hold the running instance: $(cat "$work/backup-a.log")"
+grep -qF "volume $DATA_MOUNT is held for request" "$work/backup-a.log" || die "backup.sh did not hold the running instance: $(cat "$work/backup-a.log")"
 manifest="$(dc exec -T backup cat "/backups/$set_dir/manifest.txt")"
-check "the set's manifest holds the volume and carries a capture_fence line" manifest_check "$manifest" riftal-alpha-data
+check "the set's manifest holds the volume and carries a capture_fence line" manifest_check "$manifest" "$DATA_MOUNT"
 printf '        %s\n' "$(grep -E '^capture_(mode|fence)' <<<"$manifest")"
 
-stop_instance "$alpha" "$work/stop-a.log"
+stop_instance "$instance" "$work/stop-a.log"
 ok "the instance stopped on stop and exited 0"
 dc down -t 10 >/dev/null 2>&1 || die "down failed"
 
 section "the set restored onto fresh volumes"
-export ALPHA_MYSQL_VOLUME="riftal_smoke_alpha_${RUN_ID}_mysql_b" ALPHA_DATA_VOLUME="riftal_smoke_alpha_${RUN_ID}_data_b"
-export ALPHA_CAPTURE_VOLUME="riftal_smoke_alpha_${RUN_ID}_capture_b"
-new_volume "$ALPHA_MYSQL_VOLUME"
-new_volume "$ALPHA_DATA_VOLUME"
-volumes+=("$ALPHA_CAPTURE_VOLUME")
+name_volumes b
+new_volume "$MYSQL_VOL"
+new_volume "$DATA_VOL"
+volumes+=("$CAPTURE_VOL")
 # A volume takes its owner from the image path it is first mounted at, and B has
 # no /data, so the instance's user would otherwise find a root-owned one.
-docker run --rm -m 1g --cpus 1 --network none -v "$ALPHA_DATA_VOLUME:/data" --entrypoint true "$R_COMMITTED"
+docker run --rm -m 1g --cpus 1 --network none -v "$DATA_VOL:/data" --entrypoint true "$R_COMMITTED"
 dc up -d mysql >"$work/up-b.log" 2>&1 || die "mysql did not start: $(tail -20 "$work/up-b.log")"
 await_healthy "$(cid mysql)" 120
 
-docker run --rm -m 1g --cpus 1 --network none --user root -v "$ALPHA_SETS_VOLUME:/backups" --entrypoint bash "$B_COMMITTED" -c \
+# What is read back after the restore can then only have come from the set.
+tables="$(sql_root "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'riftal_alpha' AND table_name = 'accounts'")"
+[ "$tables" = 0 ] || die "the fresh database already holds an accounts table"
+docker run --rm -m 1g --cpus 1 --network none -v "$DATA_VOL:/data:ro" --entrypoint test "$B_COMMITTED" \
+  ! -e "/data/worlds/$level/riftal-smoke-marker" || die "the fresh instance volume already holds the marker"
+ok "before the restore the fresh volumes hold neither the accounts table nor the marker"
+
+docker run --rm -m 1g --cpus 1 --network none --user root -v "$SETS_VOL:/backups" --entrypoint bash "$B_COMMITTED" -c \
   'cp -a "/backups/$0" "/backups/$0-unfenced" && sed -i "/^capture_fence:/d" "/backups/$0-unfenced/manifest.txt"' "$set_dir"
 if restore_set "$set_dir-unfenced" >"$work/restore-unfenced.log" 2>&1; then
   die "restore.sh accepted a set with no capture_fence line"
@@ -357,7 +409,7 @@ grep -qF 'the manifest has no capture_fence line' "$work/restore-unfenced.log" \
   || die "restore.sh refused the unfenced set without naming its fence: $(tail -5 "$work/restore-unfenced.log")"
 ok "restore.sh refuses a copy of the set that has no capture_fence line, with no override set"
 printf '        %s\n' "$(grep -F 'no capture_fence line' "$work/restore-unfenced.log")"
-docker run --rm -m 1g --cpus 1 --network none -v "$ALPHA_SETS_VOLUME:/backups" --entrypoint rm "$B_COMMITTED" -rf "/backups/$set_dir-unfenced"
+docker run --rm -m 1g --cpus 1 --network none -v "$SETS_VOL:/backups" --entrypoint rm "$B_COMMITTED" -rf "/backups/$set_dir-unfenced"
 
 restore_set "$set_dir" >"$work/restore.log" 2>&1 || die "restore.sh failed: $(tail -10 "$work/restore.log")"
 grep -qF 'complete, database riftal_alpha and 1 world volume(s) rebuilt' "$work/restore.log" \
@@ -376,27 +428,27 @@ done
 ok "the second migrate provisioned every login the dump does not carry"
 
 dc up -d >"$work/up-b2.log" 2>&1 || die "up failed on the restored state: $(tail -20 "$work/up-b2.log")"
-alpha="$(cid alpha)"
-await_done "$alpha" "$work/boot-b.log"
+instance="$(cid "$INSTANCE")"
+await_done "$instance" "$work/boot-b.log"
 check "the boot on the restored state reached LOADS" bash "$ROOT/images/loads-check.sh" "$work/boot-b.log"
 present="$(grep -c 'seed-levels: [a-z0-9_]* present at' "$work/boot-b.log" || true)"
 if [ "$present" -ne "${#zones[@]}" ] || grep -qE 'seeded at|LEVEL DIFFERS' "$work/boot-b.log"; then
   die "the restored boot seeded or differed instead of finding its levels present: $(grep -E 'seed-levels|LEVEL' "$work/boot-b.log")"
 fi
 ok "the restored boot found every zone present and seeded nothing"
-await_healthy "$alpha" 240
+await_healthy "$instance" 240
 
 balance="$(sql_root 'SELECT balance FROM accounts WHERE id = 1')"
 [ "$balance" = 500 ] || die "the restored balance is '$balance', not 500"
 login_balance="$(dc exec -T -e "MYSQL_PWD=$RIFTAL_DB_PASSWORD_ACCOUNTS" mysql mysql -h127.0.0.1 -uaccounts -N -B riftal_alpha -e 'SELECT balance FROM accounts WHERE id = 1')"
 [ "$login_balance" = 500 ] || die "the accounts login reads '$login_balance', not 500"
 ok "the account balance read back as 500, through root and through the accounts login"
-read_marker="$(dc exec -T alpha cat "/data/worlds/$level/riftal-smoke-marker")"
+read_marker="$(dc exec -T "$INSTANCE" cat "/data/worlds/$level/riftal-smoke-marker")"
 [ "$read_marker" = "$marker" ] || die "the marker file in $level reads '$read_marker', not '$marker'"
 ok "the marker file in level $level read back as it was at backup time"
 
-stop_instance "$alpha" "$work/stop-b.log"
+stop_instance "$instance" "$work/stop-b.log"
 ok "the restored instance stopped on stop and exited 0"
 dc down -t 10 >/dev/null 2>&1 || die "down failed"
 
-printf '\n%s assertions passed: the alpha compose restored its own backup.\n' "$PASSES"
+printf '\n%s assertions passed: the %s compose restored its own backup.\n' "$PASSES" "$STACK"

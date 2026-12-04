@@ -510,7 +510,8 @@ file, and the same PR sets the compose `image:` lines CI holds to it. Each
 service in `alpha/compose.yaml` or `production/compose.yaml` that reads the
 instance's `instance.env` names the file's line. In `alpha/compose.yaml`,
 `backup` and `migrate` name one tag, which some definition names, and the
-definitions name at most one other.
+definitions name at most one other. In `production/compose.yaml`, `backup` and
+`migrate` name `riftal/backup` at the instance's tag, so they change with it.
 
 `instances/alpha/` is the closed alpha's definition: its `image` is the release
 tag the alpha runs, and its `instance.env` is the only source of the zone list,
@@ -1091,8 +1092,9 @@ the script fails it.
 
 ## Production compose
 
-`production/compose.yaml` is the launch topology: `mysql` and one release-image
-`instance`, no proxy. Only the instance publishes, `19132/udp` (RakNet),
+`production/compose.yaml` is the launch topology: `mysql`, one release-image
+`instance`, `backup` and the ops-profile `migrate`, no proxy. Only the instance
+publishes, `19132/udp` (RakNet),
 `19132/tcp` (NetherNet signaling) and `19140-19160/udp` (WebRTC media), each on
 `${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
 as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
@@ -1100,7 +1102,7 @@ go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet
 and the ICE pair, `RIFTAL_NETHERNET_ICE_PORTS=19140-19160` with
 `RIFTAL_NETHERNET_ICE_UDP_MUX=false`. The instance's `environment:` carries
 `RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}`, and no address is
-committed (`GO-LIVE.md`, step 6).
+committed (`GO-LIVE.md`, step 7).
 
 On every boot `start-release.sh` writes `ice-udp-mux`, `port-range` and
 `advertise-addresses` under `transport.nethernet` into `/data/pocketmine.yml`,
@@ -1121,14 +1123,19 @@ flag. The production lint holds the advertise entry to the exact text above.
 - `instance` runs the tag recorded in `instances/alpha/image`, which the lint
   compares with the compose, and takes its flags and zones only from
   `instances/alpha/instance.env`, with `--xbox-auth=true`.
-- `riftal-mysql` and `riftal-world` are external: create each once with
-  `docker volume create`, and `docker compose down -v` cannot remove them.
+- `backup` and `migrate` run `riftal/backup` at the instance's tag. `backup`
+  runs `backup-loop.sh` against the instance's volume and is the only writer of
+  `riftal-capture`. `migrate` runs only by name, `run --rm migrate`.
+- `riftal-mysql`, `riftal-world` and `riftal-sets` are external: create each
+  once with `docker volume create`, and `docker compose down -v` cannot remove
+  them.
 - Secrets come from an env file kept outside the repository and named with
-  `--env-file`: `MYSQL_ROOT_PASSWORD` and one `RIFTAL_DB_PASSWORD_<NAME>` for
-  each login the instance's roster names, plus `RIFTAL_DB_PASSWORD_ACCOUNTS` and
-  `RIFTAL_DB_PASSWORD_EFFECTS`. An unset one stops `docker compose` with its
-  name. The schema and the logins come from the migration runner, not from this
-  file.
+  `--env-file`: `MYSQL_ROOT_PASSWORD`, one `RIFTAL_DB_PASSWORD_<NAME>` for each
+  login the instance's roster names, plus `RIFTAL_DB_PASSWORD_ACCOUNTS`,
+  `RIFTAL_DB_PASSWORD_EFFECTS` and `RIFTAL_DB_PASSWORD_BACKUP`. An unset one
+  stops `docker compose` with its name. `mysql` creates the empty schema, and
+  `migrate` fills it and provisions the logins. `GO-LIVE.md` step 6 gives the
+  commands for a first bring-up, a set and a restore.
 
 ```bash
 docker compose --env-file <secrets file> -f deploy/production/compose.yaml up -d
@@ -1138,10 +1145,13 @@ CI scans the file with `scan.sh compose`, `ports` and `limits`. `ports` applies
 `check_port_policy.py --production`, which refuses a publish on any service but
 `instance` and holds the instance to the alpha publisher rules (xbox-auth on,
 crash upload off, no dev path, the three publishes on a loopback default), and
-`check_production_compose.py`, which refuses a service other than the two, a
+`check_production_compose.py`, which refuses a service other than the four, a
 `mysql` image that is not a digest, an instance image that is `latest` or differs
-from its definition's, `command:` or flags set on the instance, a data volume
-that is not external, and any dev-only name. `selftest.sh` runs each rule against
+from its definition's, an ops image at another tag, `migrate` outside the ops
+profile, mounts that would leave no coordinated set on a schedule, an instance
+with no stdin, a password in a service it does not belong to, `command:` or
+flags set on the instance, a data volume that is not external, and any dev-only
+name. `selftest.sh` runs each rule against
 the fixture tree `.github/ci-fixtures/good/production/` with one mutation.
 
 ## Secrets outside the repository

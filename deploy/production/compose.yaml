@@ -1,24 +1,33 @@
-# The launch topology: one release-image instance and MySQL, no proxy. Only the
-# instance publishes a port, and every secret comes from the env file the
-# operator names with --env-file, never from this repository.
+# The launch topology: one release-image instance and MySQL, with backup and
+# migrate on the ops image under the same tag, and no proxy. Only the instance
+# publishes a port, and every secret comes from the env file the operator names
+# with --env-file, never from this repository.
 #
-# The two data volumes are created once by the operator and are external, so
-# `docker compose down -v` cannot remove them.
+# The three data volumes are created once by the operator and are external, so
+# `docker compose down -v` cannot remove them. Their names are variables so a
+# self-test can point this file at throwaway volumes without editing it.
 #
 # CI holds this file to .github/scripts/check_production_compose.py and to
 # check_port_policy.py --production.
 volumes:
   riftal-mysql:
     external: true
+    name: ${PRODUCTION_MYSQL_VOLUME:-riftal-mysql}
   riftal-world:
     external: true
-  riftal-capture: {}
+    name: ${PRODUCTION_DATA_VOLUME:-riftal-world}
+  riftal-sets:
+    external: true
+    name: ${PRODUCTION_SETS_VOLUME:-riftal-sets}
+  riftal-capture:
+    name: ${PRODUCTION_CAPTURE_VOLUME:-riftal-capture}
 
 services:
   mysql:
     image: mysql@sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it in the env file}
+      MYSQL_DATABASE: riftal_alpha
     # Flags only, so the image's entrypoint still starts mysqld. They hold the
     # binary log retention deploy/binlog-check.sh reads back, since ADR 005
     # names the binlog the only per-change history of a balance.
@@ -62,6 +71,10 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      backup:
+        condition: service_started
+    # The clean shutdown is `stop` typed on this stdin.
+    stdin_open: true
     # on-failure, because the release image's boot gate parks a start loop and
     # a clean `stop` exits 0 and must stay stopped.
     restart: on-failure
@@ -69,3 +82,55 @@ services:
     stop_grace_period: 60s
     mem_limit: 4G
     cpus: 4
+
+  backup:
+    image: riftal/backup:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: backup
+      MYSQL_PASSWORD: ${RIFTAL_DB_PASSWORD_BACKUP:?set it in the env file}
+      MYSQL_DATABASE: riftal_alpha
+      BACKUP_RETENTION: ${BACKUP_RETENTION:-10}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
+      PARTIAL_MAX_AGE_MINUTES: ${PARTIAL_MAX_AGE_MINUTES:-360}
+      LOCK_MAX_AGE_MINUTES: ${LOCK_MAX_AGE_MINUTES:-90}
+      CAPTURE_ACK_TIMEOUT_SECONDS: ${CAPTURE_ACK_TIMEOUT_SECONDS:-60}
+      CAPTURE_HOLD_MAX_SECONDS: ${CAPTURE_HOLD_MAX_SECONDS:-900}
+      CAPTURE_FENCE_MAX_SECONDS: ${CAPTURE_FENCE_MAX_SECONDS:-1800}
+      FENCE_TEST_STALL_SECONDS: ${FENCE_TEST_STALL_SECONDS:-0}
+    volumes:
+      - riftal-sets:/backups
+      - riftal-capture:/capture
+      - riftal-world:/worlds/riftal-world:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    # The schedule has to come back with the host after a reboot.
+    restart: unless-stopped
+    mem_limit: 1G
+    cpus: 1
+
+  migrate:
+    image: riftal/backup:2026-12-02-coree83eb5d-game3d6e5ac-infraec65499
+    profiles: [ops]
+    command: ["bash", "-c", "/opt/riftal/ops/deploy/binlog-check.sh && exec /opt/riftal/ops/migrations/run-migrations.sh"]
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it in the env file}
+      MYSQL_DATABASE: riftal_alpha
+      MIGRATIONS_DIR: /opt/riftal/sql/migrations
+      GRANTS_FILE: /opt/riftal/sql/grants.sql
+      RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?set it in the env file}
+      RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
+      RIFTAL_DB_PASSWORD_BACKUP: ${RIFTAL_DB_PASSWORD_BACKUP:?set it in the env file}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    mem_limit: 1G
+    cpus: 1
