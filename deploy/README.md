@@ -596,7 +596,8 @@ thirteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar` and `RiftalLogo.phar`, from `../images/release/Dockerfile`, and the script
-plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php` and `RiftalCapture.php` from `../images/plugins`. A
+plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and
+`RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
@@ -647,7 +648,8 @@ The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCapture.php` and `RiftalHeartbeat.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCapture.php`,
+`RiftalHeartbeat.php` and `RiftalNetherNetTimeout.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
 separated, and a name outside those nine stops the boot. The instance sets `RIFTAL_DB_HOST`
@@ -759,6 +761,12 @@ after the retries (riftal-infra#1106). `restart: on-failure` does not act on
 `RiftalCapture.php` holds one tick when a backup asks through `/capture/request`
 (ADR 015). Without a `/capture` mount it warns and the server runs on, and no
 backup of that instance succeeds.
+
+`RiftalNetherNetTimeout.php` gives a NetherNet negotiation 30 s to open its data
+channels in place of the 5 s default, so a first join is not lost while the
+client asks whether to trust the server (PocketMine-MP#289). It changes no other
+setting and does nothing on an instance without NetherNet.
+`images/plugins/nethernet-timeout/selftest.sh` holds it.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
