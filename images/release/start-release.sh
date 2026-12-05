@@ -36,9 +36,9 @@
 # Every script plugin in SCRIPTS loads on every instance, and a missing one
 # stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
 # RiftalCapture holds only on a request in /capture, warning without one,
-# RiftalHeartbeat writes the main thread heartbeat the image's healthcheck
-# requires beside the RakNet pong, and RiftalNetherNetTimeout lengthens the
-# NetherNet negotiation, which does nothing on a RakNet-only instance.
+# RiftalNetherNetTimeout lengthens the NetherNet negotiation, which does nothing
+# on a RakNet-only instance, and RiftalHeartbeat writes the main thread
+# heartbeat the image's healthcheck requires beside the RakNet pong.
 #
 # boot-gate.sh in /opt/riftal/boot runs before everything else, so a refused
 # boot counts as a start too. Under a restart policy, three starts each under
@@ -73,7 +73,7 @@ ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects)
 OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo)
 NO_LOGIN=(RiftalAnvil RiftalLogo)
-SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalHeartbeat.php RiftalNetherNetTimeout.php)
+SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalNetherNetTimeout.php RiftalHeartbeat.php)
 BOOT=$ROOT/boot
 DIGESTS=$BOOT/etc-riftal.sha256
 LEVELS=/etc/riftal/levels
