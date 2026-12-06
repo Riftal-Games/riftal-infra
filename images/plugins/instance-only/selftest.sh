@@ -40,7 +40,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=185
+EXPECTED_ASSERTIONS=187
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -810,7 +810,7 @@ dead_doorways() {
     jq -r '(.warps // {}), (.points // {}) | keys[]' "$PIT_INDEX"; } | tr -d '\r' | sort -u)
 }
 check "the delivered indexes hold every doorway region and destination the template names" \
-  '[ "$(doorway_regions "$TEMPLATE" | wc -l)" -eq 6 ] && [ "$(doorway_targets "$TEMPLATE" | wc -l)" -eq 6 ] &&
+  '[ "$(doorway_regions "$TEMPLATE" | wc -l)" -eq 8 ] && [ "$(doorway_targets "$TEMPLATE" | wc -l)" -eq 8 ] &&
     [ -z "$(dead_doorways "$TEMPLATE")" ]'
 check "a doorway region or destination neither index holds is caught" \
   'sed "s/^    portal_farm:/    portal_gone:/; s/\"quarry_spawn\"/\"nowhere\"/" "$TEMPLATE" > "$mutated" &&
@@ -821,8 +821,8 @@ pit_rings() { sed -n '/^pit:/,/^[^[:space:]]/s/^    - layer: \([0-9]*\)$/\1/p' "
 setless_rings() {
   comm -23 <(pit_rings "$1" | sort) <(jq -r '.layers[] | select(.mine.set) | .layer' "$PIT_INDEX" | tr -d '\r' | sort)
 }
-check "the template's pit rings are layers 1 to 3, each with a mine set in the delivered pit index" \
-  '[ "$(pit_rings "$TEMPLATE" | tr "\n" " ")" = "1 2 3 " ] && [ -z "$(setless_rings "$TEMPLATE")" ]'
+check "the template's pit rings are layers 1 to 14, each with a mine set in the delivered pit index" \
+  '[ "$(pit_rings "$TEMPLATE" | tr "\n" " ")" = "1 2 3 4 5 6 7 8 9 10 11 12 13 14 " ] && [ -z "$(setless_rings "$TEMPLATE")" ]'
 check "a pit ring the delivered index holds no mine set for is caught" \
   'sed "s/^    - layer: 3$/    - layer: 99/" "$TEMPLATE" > "$mutated" && [ "$(setless_rings "$mutated")" = 99 ]'
 # Zones in the space-separated list $2 that the worlds section of config $1
@@ -948,6 +948,14 @@ for rank in M N; do
 done
 check "the ranks ladder is A to N and the gangs ladder is the same" \
   '[ "$(ladder "$RANKS_CONFIG" | tr -d "\n")" = ABCDEFGHIJKLMN ] && [ "$(ladder "$GANGS_CONFIG")" = "$(ladder "$RANKS_CONFIG")" ]'
+# The ranks of config $1's pit rings. A rank with no ring has no block that
+# counts toward the next rank.
+ring_ranks() { sed -n '/^pit:/,/^[^[:space:]]/s/^      rank: "\([A-Z]*\)"$/\1/p' "$1"; }
+check "the template's pit rings take the ladder's ranks in order, one layer mine each" \
+  '[ "$(ring_ranks "$TEMPLATE")" = "$(ladder "$RANKS_CONFIG")" ]'
+check "a template without layer 4's ring leaves rank D with no mine" \
+  'sed "/^    - layer: 4\$/,/^      reset_percent:/d" "$TEMPLATE" > "$mutated" &&
+    [ "$(comm -23 <(ladder "$RANKS_CONFIG") <(ring_ranks "$mutated"))" = D ]'
 check "the cells rank-layers names the ladder's ranks in order, one layer each from 1 to 14" \
   '[ "$(layer_ranks "$CELLS_CONFIG")" = "$(ladder "$RANKS_CONFIG")" ] &&
     [ "$(for r in $(ladder "$RANKS_CONFIG"); do rank_layer "$CELLS_CONFIG" "$r"; done | tr "\n" " ")" = "1 2 3 4 5 6 7 8 9 10 11 12 13 14 " ]'

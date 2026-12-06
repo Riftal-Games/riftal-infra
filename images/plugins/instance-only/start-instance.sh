@@ -126,8 +126,9 @@ fi
 if [ -f "$here/RiftalGangs.phar" ]; then
 	# RiftalGangs declares depend: [RiftalContracts], met by contracts.phar as
 	# for RiftalMines above, and fails its enable without a password for the
-	# same reason as RiftalRanks. It also refuses to enable without the
-	# world_index.json deliver-world-index.sh puts in its data folder.
+	# same reason as RiftalRanks. Where the pit is loaded it also refuses to
+	# enable without the pit index and sets deliver-pit-index.sh puts in its
+	# data folder.
 	if [ -z "${RIFTAL_DB_PASSWORD_GANGS:-}" ]; then
 		echo "start-instance.sh: RiftalGangs.phar is built and RIFTAL_DB_PASSWORD_GANGS is not set; the instance takes it from images/.env" >&2
 		exit 1

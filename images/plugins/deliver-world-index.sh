@@ -11,8 +11,8 @@
 # RiftalMines bundles none either: its doorways look their destinations up in
 # this copy and the pit index (spec 026), and a destination in neither stays
 # shut. It loads on instance only, so on instance-b the copy sits unread.
-# RiftalGangs bundles none: it finds the contested mine in this copy alone and
-# refuses to enable if it is missing (riftal-game#328).
+# RiftalGangs gets a copy it does not read: it finds the contested mine in the
+# pit index. A build older than riftal-game#2100 reads this one.
 # RiftalPlots reads its plots_grid and plots_edge regions from this copy
 # (riftal-game#1657, #1656).
 # Copying on every boot keeps each copy the deploy's index, never one left on

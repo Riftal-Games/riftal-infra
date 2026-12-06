@@ -31,6 +31,18 @@ sell-shop:
     "minecraft:andesite": 5
     "minecraft:wheat": 5
     "minecraft:carrot": 5
+    "minecraft:redstone": 5
+    "minecraft:tuff": 5
+    "minecraft:amethyst_block": 5
+    "minecraft:calcite": 5
+    "minecraft:smooth_basalt": 5
+    "minecraft:cobbled_deepslate": 5
+    "minecraft:quartz": 5
+    "minecraft:glowstone_dust": 5
+    "minecraft:gilded_blackstone": 5
+    "minecraft:emerald": 5
+    "minecraft:obsidian": 5
+    "minecraft:blackstone": 5
 
 auction-house:
   listing-tax-percent: 10
