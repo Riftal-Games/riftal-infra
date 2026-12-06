@@ -173,6 +173,7 @@ install -d -m 0700 /etc/riftal/production
 test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_MINES \
   RIFTAL_DB_PASSWORD_RANKS RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_ECONOMY \
+  RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
   RIFTAL_DB_PASSWORD_BACKUP; do
   printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
 done >"$SECRETS")
@@ -181,6 +182,14 @@ dc config --quiet && echo secrets placed
 
 The pass is `secrets placed`. A file already there is kept, since MySQL takes
 its root password from the first start of an empty volume.
+
+The launch roster in `instances/alpha/instance.env` is `RiftalMines RiftalRanks
+RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil
+RiftalLogo`, over the levels `pit lumber quarry farm plots`. Every plugin in it
+but `RiftalAnvil` and `RiftalLogo` has a login, and the start command refuses
+the boot while one of those logins' secrets is missing. The file above holds
+all of them, and the two logins of the always-on `RiftalAccounts` and
+`RiftalEffects`.
 
 CI run:
 
@@ -659,8 +668,8 @@ The pass is all of:
   nothing written after;
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
   already applied` with the same `<n>` the bring-up's `migrate` applied, and the
-  seven `provisioned login` lines ("The alpha host" step 4): the database rows
-  of its migration history came back;
+  ten `provisioned login` lines, one for each login in the secrets file but
+  root's: the database rows of its migration history came back;
 - the instance reads `healthy`, and LOADS passes over the instance's log since
   `$T` ("The alpha host" step 6, with `instance` for `alpha`);
 - the boot log holds one `<zone> present at /data/worlds/<zone>; nothing
