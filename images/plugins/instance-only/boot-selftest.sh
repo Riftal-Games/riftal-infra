@@ -13,8 +13,9 @@
 # check out, and RiftalMines connects to MySQL on enable. A stand-in phar of the
 # same name takes each place. The Mines one logs the password in its config, the
 # password in its environment, and how many files under /data/plugin_data hold
-# the latter. The Gangs one logs the sha1 of the index in its data folder and
-# disables itself when it has none, as the real plugin does.
+# the latter. The Gangs one logs the sha1 of the world index in its data folder
+# and disables itself when it has none, as a gangs build older than
+# riftal-game#2100 does.
 # BootProbe, a script plugin in the shared /plugins, logs the enabled plugins
 # once the server is up and shuts it down cleanly.
 #

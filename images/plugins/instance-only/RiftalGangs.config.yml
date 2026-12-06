@@ -37,7 +37,6 @@ capture_seconds: 600
 capture_round_seconds: 1
 capture_progress_lease_seconds: 15
 capture_alert_poll_seconds: 2
-world_index: "world_index.json"
 
 pit:
   world: "pit"

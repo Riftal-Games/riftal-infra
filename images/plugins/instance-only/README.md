@@ -171,7 +171,7 @@ with `cannot read registered ... resource quarry.json` (riftal-infra#1062).
 
 `RiftalRanks.config.yml` names `pit_index` and `pit_world`, the delivered pit
 index and the world its layer gate reads, and the mines template's `doorways`
-section is the way between the pit and the lumber yard, quarry and farm.
+section is the way between the pit and the lumber yard, quarry, farm and plots.
 
 `selftest.sh` compares this folder's configs and `RiftalMines.config.yml.template`
 with riftal-game's shipped `mines`, `ranks`, `accounts`, `economy`, `plots`,
@@ -307,9 +307,10 @@ matching the level `instance` boots.
 `RiftalMines` registers no `pit` entry in `worlds`, since the pit's mines are the
 position sets `pit_index.json` delivers, so `selftest.sh` exempts `pit` from its
 every-seeded-zone-is-registered check. The mines template's `pit` section declares
-`pit_l01` to `pit_l03` over those sets. Their fill is paced by
+`pit_l01` to `pit_l14` over those sets, one per rank A to N, which
+`selftest.sh` holds. Their fill is paced by
 `ring_refill_blocks_per_tick` and runs after the `Done (` line, so a join is not
-held for it; until a layer's `refill for "pit_l0<n>" complete` line, custody
+held for it; until a layer's `refill for "pit_l<nn>" complete` line, custody
 refuses every break in that layer.
 
 The pit's sell and rank-up blocks are four `world_index.json` locations in
@@ -348,9 +349,8 @@ migration 0044. A refused login does not stop the server: the plugin logs
 
 `RiftalGangs.phar`, gang founding, levels, the vault and the contested mine's
 break gate, loads on `instance` alone, like `RiftalRanks`. `instance` seeds
-the mine levels (`RIFTAL_LEVEL_ZONES` in `compose.yaml`) while `instance-b`
-runs only the flat `plots_b` world, and `designer/world_index.json` lists
-`contested` as a world beside the mines. Build it with the
+the pit, where the contested mine is (`RIFTAL_LEVEL_ZONES` in `compose.yaml`),
+while `instance-b` runs only the flat `plots_b` world. Build it with the
 recipe above, `gangs` in place of `mines` in the copy loop and
 `gangs:instance-only/RiftalGangs` in place of the `mines` pair. It declares
 `depend: [RiftalContracts]` and `softdepend: [RiftalCustody]`, both met at the
@@ -366,24 +366,16 @@ from `images/.env`. Unset, the boot stops before PocketMine starts and names the
 variable. The migration runner provisions `gangs` with `riftal_role_gangs`, as
 for `ranks`.
 
-It finds the contested mine in `/data/plugin_data/RiftalGangs/world_index.json`,
-which `../deliver-world-index.sh` copies there. Missing, it logs an ERROR and
-disables itself, and PocketMine stops the server before `Done`. Verified
-2026-11-13 against riftal-game `137b3ee`, the compose command chain on a fresh
-`/data` and a migrated MySQL. With the index delivered, the log reaches `Done`
-and carries `[RiftalGangs] contested-mine sweep flagged 0 gangs already at the
-eligibility level`. With none mounted and no delivery step:
+It finds the contested mine in `pit_index.json` and the position sets, which
+`../deliver-pit-index.sh` puts in `/data/plugin_data/RiftalGangs/`. Where the
+pit is loaded it does not enable without them. `selftest.sh` holds that
+delivery.
 
-```
-[RiftalGangs] disabling, config or environment error: gangs: cannot read world index "/data/plugin_data/RiftalGangs/world_index.json"
-```
-
-`boot-selftest.sh` repeats both outcomes, and the unset-password refusal, in CI
-with a stand-in phar, since CI cannot read riftal-game.
-
-`../deliver-pit-index.sh` puts `pit_index.json` and the position sets in the same
-folder, for a build that reads the pit index where `pit` is loaded.
-`selftest.sh` holds that delivery.
+It does not read the `world_index.json` that `../deliver-world-index.sh` copies
+into the same folder; a build older than riftal-game#2100 does.
+`boot-selftest.sh` stands in for such a build, since CI cannot read
+riftal-game: its phar enables with a delivered world index and disables itself
+without one. It also checks the unset-password refusal.
 
 ## `RiftalPlots` and the `plots` login
 

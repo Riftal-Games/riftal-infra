@@ -85,18 +85,14 @@ capture_progress_lease_seconds: 15
 # from 1.
 capture_alert_poll_seconds: 2
 
-# The file in this plugin's data folder where riftal-infra delivers the
-# designer's world_index.json; resources/ bundles none. Its one world with
-# role "contested" is where the shield notice counts.
-world_index: "world_index.json"
-
-# docs/pit/plan.md 10.4: the contested mine is the cylinder the pit index
-# names under "contested", a position set in the pit world, and only its
-# positions are gated. Capture presence counts in the hall under the tower
-# (Q14), as the same index zones it. index is a file in this plugin's data
-# folder, its mine_sets/ beside it; resources/ bundles none. Only an instance
-# with the pit world loaded reads them, gates breaks and runs capture rounds,
-# and there the plugin does not enable without them.
+# docs/specs/031-contested-mine-on-the-pit-floor.md: the contested mine is
+# the cylinder the pit index zones "contested" in the pit world, its
+# stairways included, and only breaks there are gated. Capture presence and
+# the shield notice count in zones "hall" and "contested" (Q14). index is a
+# file in this plugin's data folder, its mine_sets/ beside it; resources/
+# bundles none. Only an instance with the pit world loaded reads them, gates
+# breaks, tells shield notices and runs capture rounds, and there the plugin
+# does not enable without them.
 pit:
   world: "pit"
   index: "pit_index.json"

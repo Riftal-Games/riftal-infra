@@ -149,9 +149,9 @@ reads its safe zones from it, and each refuses to enable without it.
 RiftalEconomy bundles none; its sell shop reads the delivered copy.
 RiftalMines bundles none either; its doorways look their destinations up in the
 delivered copy and the pit index. RiftalMines loads on `instance` alone, so on
-`instance-b` that copy sits unread. RiftalGangs bundles none; it finds the contested mine in the
-delivered copy and refuses to enable without it. It loads on `instance` alone
-(riftal-infra#697), so on `instance-b` that copy sits unread. RiftalPlots reads its
+`instance-b` that copy sits unread. RiftalGangs does not read its copy; it finds
+the contested mine in the pit index. A build older than riftal-game#2100 reads
+the copy and refuses to enable without it. RiftalPlots reads its
 `plots_grid` and `plots_edge` regions from the delivered copy (riftal-game#1657, #1656),
 and refuses to enable on an instance that loads the `plots` level unless the copy
 holds exactly one region of each tag. The index names worlds, never instances, so

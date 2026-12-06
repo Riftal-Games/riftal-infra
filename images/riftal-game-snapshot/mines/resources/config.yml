@@ -112,6 +112,97 @@ pit:
         "minecraft:iron_ore": 1.0
         "minecraft:lapis_ore": 0.4
       reset_percent: 60
+    # Layers 4 to 14 are the steward's ladder on riftal-pm#2259, each weight
+    # a percent of its row. Each layer's own material is in no other pit
+    # mine, and no row names a deepslate_*_ore, which riots reads as an
+    # unstable ore twin.
+    - layer: 4
+      rank: "D"
+      ores:
+        "minecraft:iron_ore": 60
+        "minecraft:redstone_ore": 40
+      reset_percent: 60
+    - layer: 5
+      rank: "E"
+      ores:
+        "minecraft:tuff": 45
+        "minecraft:iron_ore": 45
+        "minecraft:gold_ore": 10
+      reset_percent: 60
+    - layer: 6
+      rank: "F"
+      ores:
+        "minecraft:stone": 30
+        "minecraft:iron_ore": 38
+        "minecraft:amethyst_block": 20
+        "minecraft:gold_ore": 12
+      reset_percent: 60
+    - layer: 7
+      rank: "G"
+      ores:
+        "minecraft:calcite": 45
+        "minecraft:iron_ore": 41
+        "minecraft:gold_ore": 14
+      reset_percent: 60
+    - layer: 8
+      rank: "H"
+      ores:
+        "minecraft:smooth_basalt": 45
+        "minecraft:iron_ore": 39
+        "minecraft:gold_ore": 16
+      reset_percent: 60
+    - layer: 9
+      rank: "I"
+      ores:
+        "minecraft:deepslate": 45
+        "minecraft:iron_ore": 37
+        "minecraft:gold_ore": 18
+      reset_percent: 60
+    - layer: 10
+      rank: "J"
+      ores:
+        "minecraft:blackstone": 35
+        "minecraft:iron_ore": 25
+        "minecraft:nether_quartz_ore": 19
+        "minecraft:gold_ore": 20
+        "minecraft:diamond_ore": 1
+      reset_percent: 60
+    - layer: 11
+      rank: "K"
+      ores:
+        "minecraft:blackstone": 35
+        "minecraft:iron_ore": 20
+        "minecraft:glowstone": 21
+        "minecraft:gold_ore": 22
+        "minecraft:diamond_ore": 2
+      reset_percent: 60
+    - layer: 12
+      rank: "L"
+      ores:
+        "minecraft:blackstone": 30
+        "minecraft:gilded_blackstone": 28
+        "minecraft:iron_ore": 15
+        "minecraft:gold_ore": 24
+        "minecraft:diamond_ore": 3
+      reset_percent: 60
+    - layer: 13
+      rank: "M"
+      ores:
+        "minecraft:blackstone": 47
+        "minecraft:iron_ore": 12
+        "minecraft:gold_ore": 25
+        "minecraft:emerald_ore": 12
+        "minecraft:diamond_ore": 4
+      reset_percent: 60
+    - layer: 14
+      rank: "N"
+      ores:
+        "minecraft:blackstone": 45
+        "minecraft:obsidian": 15
+        "minecraft:iron_ore": 10
+        "minecraft:gold_ore": 25
+        "minecraft:diamond_ore": 5
+      reset_percent: 60
   # docs/specs/031-contested-mine-on-the-pit-floor.md: the cylinder in the
   # hall, keyed <name>_contested, its set the pit index's contested entry. It
   # has no layer and no rank, and is declared only once a gate answers its
@@ -148,3 +239,20 @@ doorways:
       to: "farm_spawn"
     farm_exit:
       to: "portal_farm_out"
+    # docs/specs/032-the-prison-gate-to-plots.md: out of the main gate to the
+    # plots overworld, and through the arch there back into the gate hall.
+    portal_plots:
+      to: "prison_gate"
+    plots_exit:
+      to: "gate_hall"
+
+# A player a doorway moves is held still on the landing, with its chunk kept
+# loaded, until the server has sent them that chunk, then settle_ticks more.
+# Nobody is held past timeout_ticks. A held player found more than
+# drift_radius blocks across from the landing was moved by something else and
+# is let go where they are; one nearer is moved back onto the landing. Read
+# only while doorways is on. See mines/docs/tuning-numbers.md.
+doorway_arrival:
+  settle_ticks: 10
+  timeout_ticks: 200
+  drift_radius: 16
