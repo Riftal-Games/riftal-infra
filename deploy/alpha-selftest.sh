@@ -360,7 +360,7 @@ printf '        ticks since boot: backup %s, instance %s\n' "$(start_ticks "$b_s
 await_done "$instance" "$work/boot-a.log"
 check "the first boot reached LOADS" bash "$ROOT/images/loads-check.sh" "$work/boot-a.log"
 check "RiftalCapture and the roster are enabled and online mode is on" \
-  enabled_check "$work/boot-a.log" RiftalCustody RiftalAccounts RiftalContracts RiftalEffects RiftalDownstreamLimit RiftalCapture RiftalHeartbeat "${roster_plugins[@]}"
+  enabled_check "$work/boot-a.log" RiftalCustody RiftalAccounts RiftalContracts RiftalEffects RiftalDownstreamLimit RiftalCapture RiftalHeartbeat RiftalNetherNetTimeout "${roster_plugins[@]}"
 check "the roster files are the ones R's labels name" roster_check "$work/boot-a.log" "$phars_label" "$scripts_label"
 check "the first boot seeded every listed zone with the tag's hashes" \
   seeded_check "$work/boot-a.log" "$levels_label" "${zones[@]}"
