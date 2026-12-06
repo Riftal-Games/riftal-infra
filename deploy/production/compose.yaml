@@ -59,6 +59,9 @@ services:
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
+      RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_PLOTS: ${RIFTAL_DB_PASSWORD_PLOTS:?set it in the env file}
       # The one address NetherNet announces to clients (deploy/GO-LIVE.md).
       RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}
     ports:
@@ -128,6 +131,9 @@ services:
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
+      RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_PLOTS: ${RIFTAL_DB_PASSWORD_PLOTS:?set it in the env file}
       RIFTAL_DB_PASSWORD_BACKUP: ${RIFTAL_DB_PASSWORD_BACKUP:?set it in the env file}
     depends_on:
       mysql:

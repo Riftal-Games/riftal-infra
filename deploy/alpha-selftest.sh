@@ -280,7 +280,7 @@ printf 'CREATE TABLE accounts (id INT NOT NULL PRIMARY KEY, balance BIGINT NOT N
 cp "$DIR/fence-fixture.sql" "$work/migrations/0027_capture_fence.sql"
 cat >"$work/grants.sql" <<'SQL'
 CREATE ROLE IF NOT EXISTS riftal_role_backup, riftal_role_accounts, riftal_role_mines, riftal_role_ranks,
-  riftal_role_economy, riftal_role_cells, riftal_role_effects;
+  riftal_role_economy, riftal_role_cells, riftal_role_effects, riftal_role_gangs, riftal_role_riots, riftal_role_plots;
 GRANT SELECT, INSERT, UPDATE ON riftal_alpha.accounts TO riftal_role_accounts;
 GRANT EXECUTE ON PROCEDURE riftal_alpha.capture_fence_raise TO riftal_role_backup;
 GRANT EXECUTE ON PROCEDURE riftal_alpha.capture_fence_lower TO riftal_role_backup;
@@ -330,7 +330,7 @@ export "${VAR_PREFIX}_SETS_VOLUME=$SETS_VOL"
 name_volumes a
 export MYSQL_ROOT_PASSWORD
 MYSQL_ROOT_PASSWORD="$(rand)"
-for name in ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS BACKUP; do
+for name in ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS GANGS RIOTS PLOTS BACKUP; do
   export "RIFTAL_DB_PASSWORD_$name=$(rand)"
 done
 new_volume "$MYSQL_VOL"

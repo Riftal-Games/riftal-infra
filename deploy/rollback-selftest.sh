@@ -11,7 +11,7 @@ SCRIPT="${ROLLBACK_CHECK:-$DIR/rollback-check.sh}"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=40
+EXPECTED_ASSERTIONS=42
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -206,6 +206,8 @@ expect "both markers come back after the round trip" 0 "database row under $TAG_
 left_nothing "no container, volume or network is left" "$d"
 calls_have "the instance runs under 2g and 2 CPUs" "$d" 'run -d --name riftal_smoke_rb_[0-9]+_instance .*-m 2g --cpus 2 '
 calls_have "MySQL runs under 1g and 1 CPU" "$d" 'run -d --name riftal_smoke_rb_[0-9]+_mysql .*-m 1g --cpus 1 '
+calls_have "the migration run carries a login for each plugin that has one" "$d" 'run --rm .*-e RIFTAL_DB_PASSWORD_MINES .*run-migrations\.sh'
+calls_have "no login is provisioned for RiftalAnvil or RiftalLogo" "$d" '!RIFTAL_DB_PASSWORD_(ANVIL|LOGO)'
 calls_have "nothing is published" "$d" '!(^| )(-p|--publish)[ =]'
 calls_have "nothing is privileged or on the host network" "$d" '!--privileged|--network host|--cap-add'
 calls_have "no container, volume or network lacks the smoke prefix" "$d" '!(--name|network create --internal|volume create) [^r]'
