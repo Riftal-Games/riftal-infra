@@ -19,32 +19,33 @@ The host runs only the tag of the latest release run cited here. A later launch
 candidate needs a new `level-venue` `release` run and a pull request that pins
 its tag and replaces every citation of that run.
 
-The release run is `level-venue` `release` run 47700630665, job 146243628546, on
-riftal-infra `90a6968f2c4838372f7f8b8f8eca30817f94f759`, on the runner
-`riftal-remote-riftal-infra-1`. It built
-`2026-12-06-coree83eb5d-game22e2e45-infra90a6968`, which carries riftal-game
-commit `22e2e4539d71d96723cc1eccd786b7b65501f518`, and rehearsed step 5 against
-an N-1 built from riftal-game `3d6e5ac61fad4d87646c04566c4e52c178324fdc`:
+The release run is `level-venue` `release` run 47810395897, job 146598995237, on
+riftal-infra `fe8ccb5bb666c3b76bddf9c6ba99144a503c7a14`, on the runner
+`riftal-remote-riftal-infra-3`. It built
+`2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5`, which carries riftal-game
+commit `ce2db8636111ac96b5662968cfb1443b628bad04`, and rehearsed it against the
+earlier tag `2026-12-07-coree83eb5d-game22e2e45-infrafe8ccb5`, built from
+riftal-game `22e2e4539d71d96723cc1eccd786b7b65501f518`:
 
 ```text
-RELEASE REHEARSAL PASS: riftal/pocketmine-mp:2026-12-06-coree83eb5d-game22e2e45-infra90a6968 on runner riftal-remote-riftal-infra-1
-  R_ID=189ca9b170f98adcab2ab8dcf32dacb8bb3107bb6298cc7809050e990967bcd8
-  B_ID=e55ecd75340435ff06644ffba7cb6d6ddac30047845f117e9acd918fc2f36c81
-  ARCHIVE_SHA256=9780c0356b2d97324e379a355eeb1baf6a9a4547f3b419b3161ede30c7b528d9
-  step 5 rollback: RESTORE PATH, no tag swap was rehearsed; the step 6 restore on these images stands for it. ROLLBACK CHECK REFUSED: 2026-12-06-coree83eb5d-game22e2e45-infra90a6968 and 2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968 differ in: grants.sql migrations. That rollback is not a tag swap; follow deploy/ROLLOUT.md, "When a restore is a rollback"
+RELEASE REHEARSAL PASS: riftal/pocketmine-mp:2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 on runner riftal-remote-riftal-infra-3
+  R_ID=2c29b846824f759245e348f746c8455944c1293d12264b9648168580e1449447
+  B_ID=8187c99608d2f99509ad62c85f988af21c677811017a5c1c2a7b47b8604986db
+  ARCHIVE_SHA256=85aafd7ba9900d4a24a61838f92e020e68f372d31ec749639eeafaa142a30a33
+  step 5 rollback: TAG SWAP, ROLLBACK CHECK PASS: 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 to 2026-12-07-coree83eb5d-game22e2e45-infrafe8ccb5, proxy image SKIPPED, 600s window
 ```
 
 Its transfer record and image store:
 
 ```text
-R_ID=189ca9b170f98adcab2ab8dcf32dacb8bb3107bb6298cc7809050e990967bcd8
-B_ID=e55ecd75340435ff06644ffba7cb6d6ddac30047845f117e9acd918fc2f36c81
-ARCHIVE_SHA256=9780c0356b2d97324e379a355eeb1baf6a9a4547f3b419b3161ede30c7b528d9
+R_ID=2c29b846824f759245e348f746c8455944c1293d12264b9648168580e1449447
+B_ID=8187c99608d2f99509ad62c85f988af21c677811017a5c1c2a7b47b8604986db
+ARCHIVE_SHA256=85aafd7ba9900d4a24a61838f92e020e68f372d31ec749639eeafaa142a30a33
 image store containerd-overlayfs
 ```
 
 The images exist only on the Docker daemon in the sidecar of
-`riftal-remote-riftal-infra-1`, on Nasir's PC. Nothing was pushed or uploaded.
+`riftal-remote-riftal-infra-3`, on Nasir's PC. Nothing was pushed or uploaded.
 Until a later release run cited here replaces this tag, or the archive has been
 saved again from that daemon ("The release reaches the host"), nobody prunes or
 recreates that sidecar or removes images from it, the conductor included. A CI
@@ -99,7 +100,7 @@ this tag:
 
 ```sh
 git fetch origin
-git diff 90a6968f2c4838372f7f8b8f8eca30817f94f759 "$COMMIT" -- deploy/production instances/alpha
+git diff fe8ccb5bb666c3b76bddf9c6ba99144a503c7a14 "$COMMIT" -- deploy/production instances/alpha
 git archive --format=tar.gz -o riftal-deploy.tar.gz "$COMMIT" deploy instances/alpha
 ```
 
@@ -110,16 +111,16 @@ and this file. Read this copy of the file on the host: the ops image's copy is
 older than the pin.
 
 The release run removes its own archive and leaves the images on the daemon in
-the sidecar of its runner. The runner container `riftal-remote-riftal-infra-1`
+the sidecar of its runner. The runner container `riftal-remote-riftal-infra-3`
 reaches that daemon with its own `docker`. Save the images again from it, while
 the runner has no job. In the shell that runs the runners' containers, from a
 directory holding the extracted tarball:
 
 ```sh
-RUNNER=riftal-remote-riftal-infra-1
-TAG=2026-12-06-coree83eb5d-game22e2e45-infra90a6968
-docker exec "$RUNNER" docker tag sha256:189ca9b170f98adcab2ab8dcf32dacb8bb3107bb6298cc7809050e990967bcd8 "riftal/pocketmine-mp:$TAG"
-docker exec "$RUNNER" docker tag sha256:e55ecd75340435ff06644ffba7cb6d6ddac30047845f117e9acd918fc2f36c81 "riftal/backup:$TAG"
+RUNNER=riftal-remote-riftal-infra-3
+TAG=2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5
+docker exec "$RUNNER" docker tag sha256:2c29b846824f759245e348f746c8455944c1293d12264b9648168580e1449447 "riftal/pocketmine-mp:$TAG"
+docker exec "$RUNNER" docker tag sha256:8187c99608d2f99509ad62c85f988af21c677811017a5c1c2a7b47b8604986db "riftal/backup:$TAG"
 docker cp deploy/transfer-images.sh "$RUNNER:/tmp/transfer-images.sh"
 docker exec "$RUNNER" bash /tmp/transfer-images.sh save "/tmp/release-$TAG" \
   "riftal/pocketmine-mp:$TAG" "riftal/backup:$TAG"
@@ -140,14 +141,14 @@ The release run performed the `save` on that daemon, and this is its output. No
 run performs the `git archive`, the `docker cp` or the copy to the host.
 
 ```text
-saved riftal/pocketmine-mp:2026-12-06-coree83eb5d-game22e2e45-infra90a6968 (189ca9b170f98adcab2ab8dcf32dacb8bb3107bb6298cc7809050e990967bcd8)
-saved riftal/backup:2026-12-06-coree83eb5d-game22e2e45-infra90a6968 (e55ecd75340435ff06644ffba7cb6d6ddac30047845f117e9acd918fc2f36c81)
+saved riftal/pocketmine-mp:2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 (2c29b846824f759245e348f746c8455944c1293d12264b9648168580e1449447)
+saved riftal/backup:2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 (8187c99608d2f99509ad62c85f988af21c677811017a5c1c2a7b47b8604986db)
 image store containerd-overlayfs
-archive /tmp/tmp.UUqDQtQZw7/n/images-2026-12-06-coree83eb5d-game22e2e45-infra90a6968.tar sha256 9780c0356b2d97324e379a355eeb1baf6a9a4547f3b419b3161ede30c7b528d9
-record of 2026-12-06-coree83eb5d-game22e2e45-infra90a6968:
-        R_ID=189ca9b170f98adcab2ab8dcf32dacb8bb3107bb6298cc7809050e990967bcd8
-        B_ID=e55ecd75340435ff06644ffba7cb6d6ddac30047845f117e9acd918fc2f36c81
-        ARCHIVE_SHA256=9780c0356b2d97324e379a355eeb1baf6a9a4547f3b419b3161ede30c7b528d9
+archive /tmp/tmp.VXFRvfYORR/n/images-2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5.tar sha256 85aafd7ba9900d4a24a61838f92e020e68f372d31ec749639eeafaa142a30a33
+record of 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5:
+        R_ID=2c29b846824f759245e348f746c8455944c1293d12264b9648168580e1449447
+        B_ID=8187c99608d2f99509ad62c85f988af21c677811017a5c1c2a7b47b8604986db
+        ARCHIVE_SHA256=85aafd7ba9900d4a24a61838f92e020e68f372d31ec749639eeafaa142a30a33
 ```
 
 ## Place the secrets
@@ -158,7 +159,7 @@ shell on the host:
 ```sh
 cd <the directory the tarball was extracted into>
 SECRETS=/etc/riftal/production/secrets.env
-TAG=2026-12-06-coree83eb5d-game22e2e45-infra90a6968
+TAG=2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 ```
 
@@ -266,8 +267,8 @@ K and W come from the RiftalCustody `config.yml` the instance boots with,
 `pickup-flushes-per-tick` and `tile-moves-per-tick`, the values `custody`
 enforces; the riftal-pm workspace's `docs/tuning-numbers.md` records why. On a
 booted instance that is `plugin_data/RiftalCustody/config.yml` on its volume.
-The shipped config sets both to 2 (riftal-game `custody/resources/config.yml` at
-`22e2e45`). The probe refuses, before starting anything, when either is missing,
+The shipped config sets K to 2 and W to 1 (riftal-game
+`custody/resources/config.yml` at `ce2db86`). The probe refuses, before starting anything, when either is missing,
 set twice or not a positive integer.
 
 On the chosen host, after Bring-up:
@@ -351,7 +352,7 @@ go-live result, as in step 1.
 ```text
 == GO-LIVE step 2: the operator gate
   ok    step 2: custody closed the operator gate on this boot
-        [21:11:22.739] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off. Removed commands: give, enchant, xp, defaultgamemode.
+        [11:48:24.764] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off. Removed commands: give, enchant, xp, defaultgamemode.
 ```
 
 ## 3. Alpha players are told the launch deploy is the last wipe
@@ -488,16 +489,19 @@ release's riftal-game commit and printed `TAG SWAP`. When it printed
 Release run, which of the two these tags have:
 
 ```text
-saved riftal_smoke_prev/pocketmine-mp:2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968 (d4dd4e3def410314339e8b6b1800dfcc538f36e7b30e5dd809114b249d1fdeff)
-saved riftal_smoke_prev/backup:2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968 (71651deca50ea16830b3531dc1c3701a1e3c0a842c213299a865d0e80749ff46)
-image store containerd-overlayfs
-archive /tmp/tmp.UUqDQtQZw7/p/images-2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968.tar sha256 65563b14a4f95e59cf291bb6b9193c957d9ab16a279fd6f4ebf506385ee84f1a
-record of 2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968:
-        R_ID=d4dd4e3def410314339e8b6b1800dfcc538f36e7b30e5dd809114b249d1fdeff
-        B_ID=71651deca50ea16830b3531dc1c3701a1e3c0a842c213299a865d0e80749ff46
-        ARCHIVE_SHA256=65563b14a4f95e59cf291bb6b9193c957d9ab16a279fd6f4ebf506385ee84f1a
-ROLLBACK CHECK REFUSED: 2026-12-06-coree83eb5d-game22e2e45-infra90a6968 and 2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968 differ in: grants.sql migrations. That rollback is not a tag swap; follow deploy/ROLLOUT.md, "When a restore is a rollback"
-step 5 rollback: RESTORE PATH, no tag swap was rehearsed; the step 6 restore on these images stands for it. ROLLBACK CHECK REFUSED: 2026-12-06-coree83eb5d-game22e2e45-infra90a6968 and 2026-12-06-coree83eb5d-game3d6e5ac-infra90a6968 differ in: grants.sql migrations. That rollback is not a tag swap; follow deploy/ROLLOUT.md, "When a restore is a rollback"
+proxy image: SKIPPED, no proxy image exists (riftal-infra#2); set PROXY_REF_N, PROXY_ID_N, PROXY_REF_PREV and PROXY_ID_PREV to check it
+rollback check: N 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5, N-1 2026-12-07-coree83eb5d-game22e2e45-infrafe8ccb5
+  running image id sha256:2c29b846824f759245e348f746c8455944c1293d12264b9648168580e1449447 equals the recorded id
+    org.riftal.game-commit=ce2db8636111ac96b5662968cfb1443b628bad04
+  running image id sha256:77fb12067527bc0299f208dcb627328070803f4bb404de347c8f32374f1df81e equals the recorded id
+    org.riftal.game-commit=22e2e4539d71d96723cc1eccd786b7b65501f518
+rollback window: 600s, sampled every 5s
+  119 samples: running and healthy, RestartCount, StartedAt and image id unchanged
+  riftal_smoke_rb_492230_instance log clean, in /tmp/tmp.VXFRvfYORR/evidence/instance-prev.log
+  instance data marker survived: 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 09cbc2d08128e273c911e9f67efa128ec490902ae2ab22b3
+  database row under 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 survived
+ROLLBACK CHECK PASS: 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 to 2026-12-07-coree83eb5d-game22e2e45-infrafe8ccb5, proxy image SKIPPED, 600s window
+step 5 rollback: TAG SWAP, ROLLBACK CHECK PASS: 2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5 to 2026-12-07-coree83eb5d-game22e2e45-infrafe8ccb5, proxy image SKIPPED, 600s window
 ```
 
 CI run, the check's self-test on a fake runtime:
@@ -556,7 +560,7 @@ Release run:
   ok    the instance reads healthy by R's HEALTHCHECK
   ok    the instance image is R's recorded id
   ok    backup runs B's recorded id
-  ok    backup's loop ran at once on the same up: complete at /backups/20261206T211118923364989Z
+  ok    backup's loop ran at once on the same up: complete at /backups/20261207T114821661511953Z
 ```
 
 ### Where the schedule is confirmed
@@ -705,8 +709,8 @@ plugins and levels:
 ```text
 == a coordinated backup while the instance runs
   ok    the set's manifest holds the volume and carries a capture_fence line
-        capture_mode.riftal-world: held 20261206T211138795522093Z
-capture_fence: 20261206T211138795522093Z
+        capture_mode.riftal-world: held 20261207T114832578736326Z
+capture_fence: 20261207T114832578736326Z
   ok    the instance stopped on stop and exited 0
   ok    the set restored as root onto fresh volumes with neither override
   ok    the boot on the restored state reached LOADS
@@ -753,8 +757,8 @@ Release run:
         CLIENT disconnect You need to authenticate to Xbox Live.
         Server closed connection: undefined
         CLIENT close
-        [21:11:36.273] [Server thread/INFO]: [NetworkSession: 127.0.0.1 44245] Player: RiftalRefused
-        [21:11:36.333] [Server thread/INFO]: [NetworkSession: RiftalRefused] Session closed: Not authenticated
+        [11:48:31.701] [Server thread/INFO]: [NetworkSession: 127.0.0.1 56940] Player: RiftalRefused
+        [11:48:31.714] [Server thread/INFO]: [NetworkSession: RiftalRefused] Session closed: Not authenticated
   ok    criterion 2: the unsigned client is refused as not authenticated and never joins
 ```
 
