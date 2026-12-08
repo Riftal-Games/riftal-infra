@@ -673,7 +673,7 @@ check "a zone list on instance-b is caught" \
   '[ "$(levelled "$(edited "/INSTANCE_ID: \${INSTANCE_B_ID}/a\      RIFTAL_LEVEL_ZONES: lumber")")" = "instance=lumber mine_a mine_b mine_c quarry farm pit plots
 instance-b=lumber" ]'
 
-printf '\n== instance boots the pit at view distance 16 (riftal-infra#1508)\n'
+printf '\n== instance boots the pit at view distance 12 (riftal-infra#1649)\n'
 # Tokens of instance's POCKETMINE_ARGS that start with $2, in $1's model.
 instance_flag() {
   jq -r '.services.instance.environment.POCKETMINE_ARGS // "" | split(" ")[] | select(startswith($f))' --arg f "$2" <<<"$1"
