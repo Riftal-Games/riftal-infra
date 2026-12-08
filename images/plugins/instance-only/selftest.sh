@@ -678,9 +678,9 @@ printf '\n== instance boots the pit at view distance 16 (riftal-infra#1508)\n'
 instance_flag() {
   jq -r '.services.instance.environment.POCKETMINE_ARGS // "" | split(" ")[] | select(startswith($f))' --arg f "$2" <<<"$1"
 }
-check "instance's one --level-name is the pit, with view-distance 16 and max-players 1869, the pit's cell count" \
+check "instance's one --level-name is the pit, with view-distance 12 and max-players 1869, the pit's cell count" \
   '[ "$(instance_flag "$real" --level-name)" = --level-name=pit ] &&
-    [ "$(instance_flag "$real" --view-distance)" = --view-distance=16 ] &&
+    [ "$(instance_flag "$real" --view-distance)" = --view-distance=12 ] &&
     [ "$(instance_flag "$real" --max-players)" = --max-players=1869 ]'
 check "a default level other than the pit is caught" \
   '[ "$(instance_flag "$(edited "s/--level-name=pit/--level-name=mine_a/")" --level-name)" != --level-name=pit ]'

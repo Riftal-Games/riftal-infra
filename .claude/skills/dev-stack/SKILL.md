@@ -266,7 +266,7 @@ wslc run -d -i --name riftal-instance --network riftal-dev \
   -e "RIFTAL_DB_PASSWORD_PLOTS=${RIFTAL_DB_PASSWORD_PLOTS}" \
   -e "RIFTAL_DB_PASSWORD_ACCOUNTS=${RIFTAL_DB_PASSWORD_ACCOUNTS}" \
   -e "RIFTAL_DB_PASSWORD_EFFECTS=${RIFTAL_DB_PASSWORD_EFFECTS}" \
-  -e "POCKETMINE_ARGS=--level-name=pit --level-type=normal --xbox-auth=false --motd=riftal-dev --riftal-dev-bots=on --auto-report.enabled=0 --view-distance=16 --max-players=1869" \
+  -e "POCKETMINE_ARGS=--level-name=pit --level-type=normal --xbox-auth=false --motd=riftal-dev --riftal-dev-bots=on --auto-report.enabled=0 --view-distance=12 --max-players=1869" \
   local-pocketmine-mp bash /plugins/restart/boot-gate.sh \
   bash /plugins/deliver-world-index.sh bash /plugins/deliver-pit-index.sh \
   bash /plugins/seed-levels.sh bash /plugins/require-accounts.sh \

@@ -300,7 +300,7 @@ The password comes from `RIFTAL_DB_PASSWORD_CELLS`, which compose passes
 The migration runner provisions `cells` with `riftal_role_cells`, as for
 `ranks`. A `wslc run` of `instance` needs `-e RIFTAL_DB_PASSWORD_CELLS`.
 
-`instance` boots `--level-name=pit --view-distance=16 --max-players=1869`.
+`instance` boots `--level-name=pit --view-distance=12 --max-players=1869`.
 The `cells` config's `pit-world` and custody's shipped `static-worlds` name
 `pit`; `custody` is not configured here, and `selftest.sh` fails if either stops
 matching the level `instance` boots.

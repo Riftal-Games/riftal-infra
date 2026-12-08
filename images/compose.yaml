@@ -200,10 +200,11 @@ services:
       # plain http at boot, which has no use where a deploy is an image tag
       # (riftal-infra#1298). It has to be 0 for the same cast.
       #
-      # view-distance 16 is docs/pit/plan.md section 13's default: the pit's top
-      # is 240 blocks wide and 16 chunks reach across it from a layer 1 cell,
-      # with 12 and 8 as the fallbacks. max-players is the pit's cell count,
-      # the most a join can always find a cell for (plan section 8.1).
+      # view-distance 12 is the first fallback docs/pit/plan.md section 13
+      # gives for its default of 16. A measured client fell to 4 to 5 FPS at
+      # 16 and held 60 at 12, so the pit boots at 12 (riftal-infra#1649).
+      # max-players is the pit's cell count, the most a join can always find a
+      # cell for (plan section 8.1).
       #
       # memory.global-limit, in MiB, is where PocketMine unloads chunks and
       # collects garbage, so it acts before mem_limit's OOM kill halts the
@@ -223,7 +224,7 @@ services:
         --auto-report.enabled=0
         --auto-updater.enabled=0
         --memory.global-limit=1536
-        --view-distance=16
+        --view-distance=12
         --max-players=1869
     # Rollout order, the same one /deploy-release uses: database, then
     # instances. With RiftalMines.phar built, the plugin connects to MySQL

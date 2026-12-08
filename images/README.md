@@ -193,7 +193,7 @@ the `seed-levels:` line that names
 volume is a cache, and losing it costs one build run. A `riftal-world` that
 already holds a zone, generated or built, is never reseeded.
 
-`instance` boots `--level-name=pit` with `--view-distance=16` and
+`instance` boots `--level-name=pit` with `--view-distance=12` and
 `--max-players=1869`, the pit's cell count. A `riftal-world` that lacks `pit`
 is seeded with the built level on the next boot. `lumber`, `mine_a`, `mine_b`,
 `mine_c`, `quarry` and `farm` stay seeded and loaded for the plugins that still
