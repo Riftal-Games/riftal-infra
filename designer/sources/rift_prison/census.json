@@ -9,9 +9,10 @@
  },
  "block_entities_holding_items": {},
  "block_names": {
-  "minecraft:air": 6224293,
+  "minecraft:air": 5942631,
   "minecraft:andesite": 1526712,
   "minecraft:barrel": 52,
+  "minecraft:barrier": 293143,
   "minecraft:basalt": 65008,
   "minecraft:bed": 3738,
   "minecraft:blackstone": 190056,
@@ -19,7 +20,7 @@
   "minecraft:campfire": 4,
   "minecraft:cauldron": 14,
   "minecraft:chest": 1869,
-  "minecraft:chiseled_deepslate": 1696,
+  "minecraft:chiseled_deepslate": 1912,
   "minecraft:chiseled_polished_blackstone": 208,
   "minecraft:chiseled_stone_bricks": 1035,
   "minecraft:coarse_dirt": 3083,
@@ -36,8 +37,8 @@
   "minecraft:dark_oak_stairs": 14,
   "minecraft:deepslate": 1030226,
   "minecraft:deepslate_brick_slab": 2088,
-  "minecraft:deepslate_brick_stairs": 3470,
-  "minecraft:deepslate_brick_wall": 2099,
+  "minecraft:deepslate_brick_stairs": 4070,
+  "minecraft:deepslate_brick_wall": 2151,
   "minecraft:deepslate_bricks": 147326,
   "minecraft:deepslate_tile_slab": 256,
   "minecraft:deepslate_tiles": 197710,
@@ -47,27 +48,27 @@
   "minecraft:gravel": 1181,
   "minecraft:hardened_clay": 5824,
   "minecraft:hopper": 54,
-  "minecraft:iron_bars": 34731,
-  "minecraft:iron_block": 122,
-  "minecraft:iron_chain": 5304,
+  "minecraft:iron_bars": 35243,
+  "minecraft:iron_block": 11410,
+  "minecraft:iron_chain": 5368,
   "minecraft:iron_door": 3738,
   "minecraft:ladder": 2174,
-  "minecraft:lantern": 3499,
+  "minecraft:lantern": 3511,
   "minecraft:lava": 268,
   "minecraft:magma": 60,
   "minecraft:moss_block": 6254,
   "minecraft:mossy_cobblestone": 274752,
   "minecraft:mossy_stone_bricks": 27441,
   "minecraft:packed_mud": 175194,
-  "minecraft:polished_andesite": 112069,
+  "minecraft:polished_andesite": 117845,
   "minecraft:polished_basalt": 7023,
-  "minecraft:polished_blackstone": 51470,
+  "minecraft:polished_blackstone": 64742,
   "minecraft:polished_blackstone_brick_slab": 5959,
   "minecraft:polished_blackstone_brick_stairs": 3248,
   "minecraft:polished_blackstone_brick_wall": 1124,
   "minecraft:polished_blackstone_bricks": 74148,
   "minecraft:polished_blackstone_wall": 2707,
-  "minecraft:polished_deepslate": 85708,
+  "minecraft:polished_deepslate": 88164,
   "minecraft:polished_tuff": 2460,
   "minecraft:rail": 1542,
   "minecraft:scaffolding": 291,
@@ -92,10 +93,10 @@
   "minecraft:waxed_weathered_cut_copper": 2898,
   "minecraft:yellow_terracotta": 1464
  },
- "cells": 47111706,
+ "cells": 52013502,
  "cells_without_state": {
-  "layer_0": 33037189,
-  "layer_1": 47111706
+  "layer_0": 37893256,
+  "layer_1": 52013502
  },
  "entities": {},
  "resolution": {
@@ -103,7 +104,7 @@
   "block_entities_unknown": [],
   "block_entity_types_checked": 6,
   "core_image": "e83eb5d407782cd6bb6b279e3e5deaf9787ed33a",
-  "states_checked": 297,
+  "states_checked": 298,
   "unresolved": [
    {
     "count": 65679,
@@ -124,13 +125,13 @@
  },
  "size": [
   369,
-  346,
+  382,
   369
  ],
- "source_sha256": "e21a724c3fa38a0f663d7439d4d98cb37de462fec995c2809a99d6167abda295",
+ "source_sha256": "0b25137d2a7120347de0caf1b1283cd2ed8c2acfd4c449b2e3df3a1a461159df",
  "states": [
   {
-   "count": 6224293,
+   "count": 5942631,
    "count_layer_1": 0,
    "key": "minecraft:air",
    "name": "minecraft:air",
@@ -154,6 +155,14 @@
     "facing_direction": 1,
     "open_bit": false
    },
+   "version": 18496512
+  },
+  {
+   "count": 293143,
+   "count_layer_1": 0,
+   "key": "minecraft:barrier",
+   "name": "minecraft:barrier",
+   "states": {},
    "version": 18496512
   },
   {
@@ -354,7 +363,7 @@
    "version": 18496512
   },
   {
-   "count": 1696,
+   "count": 1912,
    "count_layer_1": 0,
    "key": "minecraft:chiseled_deepslate",
    "name": "minecraft:chiseled_deepslate",
@@ -891,7 +900,7 @@
    "version": 18496512
   },
   {
-   "count": 705,
+   "count": 781,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=0]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -903,7 +912,7 @@
    "version": 18496512
   },
   {
-   "count": 695,
+   "count": 771,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=1]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -915,7 +924,7 @@
    "version": 18496512
   },
   {
-   "count": 555,
+   "count": 631,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=2]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -927,7 +936,7 @@
    "version": 18496512
   },
   {
-   "count": 535,
+   "count": 611,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=3]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -939,7 +948,7 @@
    "version": 18496512
   },
   {
-   "count": 300,
+   "count": 374,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=true,weirdo_direction=0]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -951,7 +960,7 @@
    "version": 18496512
   },
   {
-   "count": 300,
+   "count": 374,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=true,weirdo_direction=1]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -963,7 +972,7 @@
    "version": 18496512
   },
   {
-   "count": 190,
+   "count": 264,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=true,weirdo_direction=2]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -975,7 +984,7 @@
    "version": 18496512
   },
   {
-   "count": 190,
+   "count": 264,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_stairs[minecraft:corner=none,upside_down_bit=true,weirdo_direction=3]",
    "name": "minecraft:deepslate_brick_stairs",
@@ -987,7 +996,7 @@
    "version": 18496512
   },
   {
-   "count": 40,
+   "count": 72,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1029,7 +1038,7 @@
    "version": 18496512
   },
   {
-   "count": 220,
+   "count": 223,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=short,wall_connection_type_west=short,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1071,7 +1080,7 @@
    "version": 18496512
   },
   {
-   "count": 219,
+   "count": 222,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=none,wall_connection_type_north=short,wall_connection_type_south=none,wall_connection_type_west=short,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1113,7 +1122,7 @@
    "version": 18496512
   },
   {
-   "count": 57,
+   "count": 58,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=none,wall_connection_type_north=short,wall_connection_type_south=short,wall_connection_type_west=short,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1211,7 +1220,7 @@
    "version": 18496512
   },
   {
-   "count": 217,
+   "count": 220,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=short,wall_connection_type_north=none,wall_connection_type_south=short,wall_connection_type_west=none,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1225,7 +1234,7 @@
    "version": 18496512
   },
   {
-   "count": 61,
+   "count": 62,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=short,wall_connection_type_north=none,wall_connection_type_south=short,wall_connection_type_west=short,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1239,7 +1248,7 @@
    "version": 18496512
   },
   {
-   "count": 220,
+   "count": 223,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=short,wall_connection_type_north=short,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1253,7 +1262,7 @@
    "version": 18496512
   },
   {
-   "count": 59,
+   "count": 60,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=short,wall_connection_type_north=short,wall_connection_type_south=none,wall_connection_type_west=short,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1267,7 +1276,7 @@
    "version": 18496512
   },
   {
-   "count": 58,
+   "count": 59,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=short,wall_connection_type_north=short,wall_connection_type_south=short,wall_connection_type_west=none,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1281,7 +1290,7 @@
    "version": 18496512
   },
   {
-   "count": 39,
+   "count": 43,
    "count_layer_1": 0,
    "key": "minecraft:deepslate_brick_wall[wall_connection_type_east=short,wall_connection_type_north=short,wall_connection_type_south=short,wall_connection_type_west=short,wall_post_bit=true]",
    "name": "minecraft:deepslate_brick_wall",
@@ -1534,7 +1543,7 @@
    "version": 18496512
   },
   {
-   "count": 11266,
+   "count": 11522,
    "count_layer_1": 0,
    "key": "minecraft:iron_bars[minecraft:connection_east=false,minecraft:connection_north=true,minecraft:connection_south=true,minecraft:connection_west=false]",
    "name": "minecraft:iron_bars",
@@ -1573,7 +1582,7 @@
    "version": 18496512
   },
   {
-   "count": 12434,
+   "count": 12690,
    "count_layer_1": 0,
    "key": "minecraft:iron_bars[minecraft:connection_east=true,minecraft:connection_north=false,minecraft:connection_south=false,minecraft:connection_west=true]",
    "name": "minecraft:iron_bars",
@@ -1664,7 +1673,7 @@
    "version": 18496512
   },
   {
-   "count": 122,
+   "count": 11410,
    "count_layer_1": 0,
    "key": "minecraft:iron_block",
    "name": "minecraft:iron_block",
@@ -1672,7 +1681,7 @@
    "version": 18496512
   },
   {
-   "count": 5304,
+   "count": 5368,
    "count_layer_1": 0,
    "key": "minecraft:iron_chain[pillar_axis=y]",
    "name": "minecraft:iron_chain",
@@ -1836,7 +1845,7 @@
    "version": 18496512
   },
   {
-   "count": 1992,
+   "count": 2004,
    "count_layer_1": 0,
    "key": "minecraft:lantern[hanging=true]",
    "name": "minecraft:lantern",
@@ -1896,7 +1905,7 @@
    "version": 18496512
   },
   {
-   "count": 112069,
+   "count": 117845,
    "count_layer_1": 0,
    "key": "minecraft:polished_andesite",
    "name": "minecraft:polished_andesite",
@@ -1934,7 +1943,7 @@
    "version": 18496512
   },
   {
-   "count": 51470,
+   "count": 64742,
    "count_layer_1": 0,
    "key": "minecraft:polished_blackstone",
    "name": "minecraft:polished_blackstone",
@@ -2628,7 +2637,7 @@
    "version": 18496512
   },
   {
-   "count": 85708,
+   "count": 88164,
    "count_layer_1": 0,
    "key": "minecraft:polished_deepslate",
    "name": "minecraft:polished_deepslate",

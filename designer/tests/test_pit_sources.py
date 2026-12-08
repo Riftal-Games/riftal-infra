@@ -135,7 +135,15 @@ def test_committed_census_holds_the_hand_off_headline() -> None:
     assert names["minecraft:chest"] >= 1869
     assert census["block_entities"]["Chest"] == names["minecraft:chest"]
     assert census["block_entities"]["Bed"] == names["minecraft:bed"]
-    assert sum(names.values()) + census["cells_without_state"]["layer_0"] == census["cells"] == 47111706
+    assert sum(names.values()) + census["cells_without_state"]["layer_0"] == census["cells"] == 52013502
+    assert census["size"] == [369, 382, 369]
+
+
+def test_committed_census_holds_the_fall_guards_and_the_letters() -> None:
+    names = json.loads((SOURCES / "census.json").read_text())["block_names"]
+    assert names["minecraft:barrier"] == 293143
+    assert names["minecraft:iron_block"] == 11410
+    assert names["minecraft:polished_blackstone"] == 64742
 
 
 def test_committed_resolution_names_exactly_the_listed_unresolved_states() -> None:
