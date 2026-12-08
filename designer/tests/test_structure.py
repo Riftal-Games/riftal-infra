@@ -332,7 +332,7 @@ def test_a_recipe_without_a_structure_step_converts_nothing(level_root: Path) ->
 def test_the_committed_pit_recipe_covers_chunks_minus_12_to_11_and_agrees_with_the_index() -> None:
     recipe = load_recipe("pit")
     check_index(recipe, WorldIndex.load())
-    assert (recipe.generator, recipe.bounds) == ("void", Bounds((-184, -63, -184), (184, 282, 184)))
+    assert (recipe.generator, recipe.bounds) == ("void", Bounds((-184, -63, -184), (184, 318, 184)))
     pre = pregen_bounds(recipe.bounds)
     assert pre.min[0] >> 4 <= -12 and pre.min[1] >> 4 <= -12 and pre.max[0] >> 4 >= 11 and pre.max[1] >> 4 >= 11
     spec = StructureSpec.from_dict(json.loads((pit_census.SOURCE_DIR.parents[1] / recipe.steps[0].spec).read_text()))
