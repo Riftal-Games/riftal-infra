@@ -874,7 +874,7 @@ instance's own, `INSTANCE_BIND`: there is no proxy (the steward's ruling on
 riftal-pm#2258, comment 7222452543).
 
 1. Choose and pay for the host. Make the tarball and the image archive, bring
-   them to it ("The release reaches the host"), and run items 2 to 10 of "Order
+   them to it ("The release reaches the host"), and run items 2 to 11 of "Order
    on the host" there.
 2. Send the wipe date announcement (section 3).
 3. Set a firewall outside the host that admits only his own address to
@@ -1270,13 +1270,17 @@ the release.
 
 Before the new tag's images are loaded, read its `items.yml` against the
 outgoing tag's. Every entry of the old file must be in the new one, unchanged
-and in the same order, with entries only after them, and the new
-`registry_version` must be higher than the old one. A rename, a reuse, a
+and in the same order, with entries only after them. A rename, a reuse, a
 removal or a reorder stops the release: stored items under a moved id decode to
-air, and the new tag's boot would stop at enable on the stored hash. A release
-that changes no id list keeps its `registry_version`, and its row stays as it
-is. Step 6's third read then shows a second row, the new version's, written by
-the first instance to boot it, and the old row unchanged.
+air, and the new tag's boot would stop at enable on the stored hash. Two cases
+pass:
+
+- A release that appends entries has a `registry_version` higher than the old
+  one. Step 6's third read then shows a second row, the new version's, written
+  by the first instance to boot it, and the old row unchanged.
+- A release that changes no id list keeps its `registry_version`, and its row
+  stays as it is. Step 6's third read then shows the same single latest row,
+  unchanged.
 
 An older tag whose `registry_version` is below the highest row in
 `item_registry` does not boot (spec 036, boot test), so section 5's tag swap
