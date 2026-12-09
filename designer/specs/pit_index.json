@@ -26,6 +26,10 @@
     "station_enchanting": [18, 2, 100],
     "station_furnace": [20, 2, 95],
     "station_anvil": [18, 2, 95],
+    "board_gate_hall": [0, 5, 100],
+    "board_rim_south": [0, 164, 127],
+    "forge_gate_hall": [18, 2, 95],
+    "forge_rim_south": [12, 162, 127],
     "portal_lumber_out": [53, 162, 117],
     "portal_quarry_out": [-23, -1, 169],
     "portal_farm_out": [23, -1, 169]

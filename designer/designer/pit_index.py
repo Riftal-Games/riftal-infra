@@ -8,7 +8,7 @@ ring, and ``contested.bin`` the ``terracotta`` of the contested cylinder, all of
 structure: the same bytes ``pit_matches_handoff`` checks 02 to 04 hold the built level to.
 
     python -m designer.pit_index write    # regenerate designer/pit/ from designer/sources/
-    python -m designer.pit_index check    # regenerate and compare with the committed files
+    python -m designer.pit_index check    # regenerate and compare with the committed files, then the named places and the ore count
 """
 
 from __future__ import annotations
@@ -43,6 +43,21 @@ POSITIONS = (
 )
 BANDS = {"south": ("z", 1), "north": ("z", -1), "east": ("x", 1), "west": ("x", -1)}
 HALF_BAND = 16
+RIM_HEIGHT = 4
+DECK_HEIGHT = 3
+# The two blocks spec 035 reserves for rare ore. The pit build holds none, so a count above zero is a stray.
+ORES = ("minecraft:nether_gold_ore", "minecraft:deepslate_gold_ore")
+# Each place a plugin or a trail reads by name: its section of the index, its name and the zone it must lie in.
+PLACES = (
+    ("points", "board_gate_hall", "gate_hall"),
+    ("points", "forge_gate_hall", "gate_hall"),
+    ("points", "board_rim_south", "rim_south"),
+    ("points", "forge_rim_south", "rim_south"),
+    ("points", "sell_rim", "rim_south"),
+    ("points", "rankup_rim", "rim_south"),
+    ("doorways", "portal_lumber", "rim"),
+    *(("landings", f"landing_1_{bearing}", "deck_1") for bearing in ("east", "north", "south", "west")),
+)
 
 Vec = tuple[int, int, int]
 
@@ -249,6 +264,102 @@ def transit_regions(routes: dict[str, Any], layout: dict[str, Any], origin: Vec)
     return out + [{"name": n, "kind": "gate", **_box(b["min"], b["max"], origin)} for n, b in layout["transit"].items()]
 
 
+def zones(routes: dict[str, Any], layout: dict[str, Any], origin: Vec) -> dict[str, dict[str, Any]]:
+    """The regions ``PLACES`` must lie in. ``r`` is an inclusive range of the pit radius, as for a transit flight."""
+    rim, deck = routes["rim"], routes["terraces"][0]
+    reach, wall, ring = rim["walkway_r"][1], deck["wall_radius"], rim["walkway_r"]
+    top, floor = rim["walkway_y"], deck["surface_y"]
+    hall = layout["transit"]["gate_hall"]
+    return {
+        "gate_hall": _box(hall["min"], hall["max"], origin),
+        "rim": {**_box([-reach, top, -reach], [reach, top + RIM_HEIGHT, reach], origin), "r": list(ring)},
+        "rim_south": {**_box([-HALF_BAND, top, 0], [HALF_BAND, top + RIM_HEIGHT, reach], origin), "r": list(ring)},
+        "deck_1": {**_box([-wall, floor, -wall], [wall, floor + DECK_HEIGHT, wall], origin), "r": [0, wall]},
+    }
+
+
+def _extent(index: dict[str, Any], section: str, name: str) -> tuple[list[int], list[int]] | None:
+    if section == "landings":
+        found = next((b["landing"] for b in index["bridges"] if b["landing"]["name"] == name), None)
+    else:
+        found = index.get(section, {}).get(name)
+    if found is None:
+        return None
+    return (found, found) if section == "points" else (found["min"], found["max"])
+
+
+def _radii(low: list[int], high: list[int], origin: list[int]) -> tuple[float, float]:
+    """Nearest and farthest pit radius of the x and z rectangle between ``low`` and ``high``."""
+    xs, zs = (range(low[i] - origin[i], high[i] - origin[i] + 1) for i in (0, 2))
+    near = math.hypot(min(xs, key=abs), min(zs, key=abs))
+    far = math.hypot(max(abs(xs[0]), abs(xs[-1])), max(abs(zs[0]), abs(zs[-1])))
+    return near, far
+
+
+def place_problems(index: dict[str, Any]) -> list[str]:
+    """Every place in ``PLACES`` the index lacks or puts outside its zone; empty when none."""
+    problems: list[str] = []
+    for section, name, zone_name in PLACES:
+        extent = _extent(index, section, name)
+        if extent is None:
+            problems.append(f"{section}.{name}: not in the index")
+            continue
+        zone = index.get("zones", {}).get(zone_name)
+        if zone is None:
+            problems.append(f"{section}.{name}: the index has no zone {zone_name}")
+            continue
+        low, high = extent
+        held = all(zone["min"][i] <= low[i] and high[i] <= zone["max"][i] for i in range(3))
+        if held and "r" in zone:
+            near, far = _radii(low, high, index["origin"])
+            held = zone["r"][0] <= near and far <= zone["r"][1]
+        if not held:
+            problems.append(f"{section}.{name} {low}..{high} lies outside zone {zone_name}")
+    return problems
+
+
+def count_blocks(path: Path, names: tuple[str, ...]) -> dict[str, int]:
+    """How many cells of the structure, in either layer, hold each of ``names``."""
+    with open_structure(path) as stream:
+        structure = read_structure(stream, _drain)
+    wanted = {name: [i for i, state in enumerate(structure.palette) if state.name == name] for name in names}
+    totals = dict.fromkeys(names, 0)
+
+    def collect(_layer: int, chunks: Any) -> None:
+        for _, chunk in chunks:
+            for name, ids in wanted.items():
+                if ids:
+                    totals[name] += int(np.isin(chunk, ids).sum())
+
+    with open_structure(path) as stream:
+        read_structure(stream, collect)
+    return totals
+
+
+def level_blocks(root: Path, names: tuple[str, ...], pit: Path) -> dict[str, int]:
+    """Blocks of ``names`` the pit level's own fill steps write on top of the structure."""
+    totals = dict.fromkeys(names, 0)
+    for step in read_json(root / "levels" / "pit.json")["steps"]:
+        spec = read_json(root / step["spec"])
+        name = spec.get("block", "").split("[")[0]
+        if name not in totals:
+            continue
+        if step["build"] == "fill_box":
+            low, high = spec["bounds"]["min"], spec["bounds"]["max"]
+            totals[name] += math.prod(h - m + 1 for m, h in zip(low, high, strict=True))
+        elif step["build"] == "fill_sets":
+            totals[name] += sum(HEADER.unpack_from((pit / set_name(k)).read_bytes())[7] for k in spec["layers"])
+    return totals
+
+
+def ore_problems(source: Path = SOURCE_DIR, root: Path = ROOT, pit: Path = OUT_DIR) -> list[str]:
+    """One line per rare-ore block name the pit build holds; empty when it holds none."""
+    found = count_blocks(source / STRUCTURE, ORES)
+    for name, count in level_blocks(root, ORES, pit).items():
+        found[name] += count
+    return [f"{name}: {count} in the pit build, spec 035 reserves it for minted ore" for name, count in found.items() if count]
+
+
 def index_document(
     source: Path, layout: dict[str, Any], world_index: dict[str, Any], origin: Vec, files: dict[str, bytes], gate: ArchSpec
 ) -> dict[str, Any]:
@@ -299,6 +410,7 @@ def index_document(
         "warps": {n: {"pos": _w(w["local"], origin), "yaw": w["yaw"]} for n, w in routes["warps"].items()},
         "doorways": doorways,
         "points": {n: _w(p, origin) for n, p in layout["points"].items()},
+        "zones": zones(routes, layout, origin),
     }
 
 
@@ -333,6 +445,7 @@ def verify(directory: Path, source: Path = SOURCE_DIR) -> list[str]:
     if problems:
         return problems
     index = json.loads((directory / INDEX).read_text(encoding="utf-8"))
+    problems += place_problems(index)
     entries = [*(layer["mine"]["set"] for layer in index["layers"]), index["contested"]["set"]]
     for mine, entry in zip(wanted, entries, strict=True):
         try:
@@ -360,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         problems = [f"{name} differs from the structure it is built from" for name, data in files.items() if not (OUT_DIR / name).is_file() or (OUT_DIR / name).read_bytes() != data]
     problems += verify(OUT_DIR)
+    problems += ore_problems()
     for problem in problems:
         print(f"::error::{problem}")
     return 1 if problems else 0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import shutil
 import subprocess
@@ -325,3 +326,160 @@ def test_the_quarry_and_farm_out_points_stand_in_front_of_their_doorways_inside_
         assert out[1] == door["min"][1] and out[0] == (door["min"][0] + door["max"][0]) // 2
         assert out[2] < door["min"][2]
         assert not all(door["min"][i] <= out[i] <= door["max"][i] for i in range(3))
+
+
+NAMED_PLACES = [
+    ("points", "board_gate_hall"), ("points", "board_rim_south"), ("doorways", "portal_lumber"),
+    ("landings", "landing_1_east"), ("landings", "landing_1_north"), ("landings", "landing_1_south"), ("landings", "landing_1_west"),
+    ("points", "sell_rim"), ("points", "rankup_rim"), ("points", "forge_rim_south"), ("points", "forge_gate_hall"),
+]
+ZONE_OF = {name: zone for _, name, zone in pit_index.PLACES}
+
+
+def test_the_index_names_every_place_the_walkthrough_the_boards_and_the_forges_read() -> None:
+    index = committed_index()
+    assert {(section, name) for section, name, _ in pit_index.PLACES} == set(NAMED_PLACES)
+    assert pit_index.place_problems(index) == []
+    for section, name in NAMED_PLACES:
+        assert pit_index._extent(index, section, name) is not None, name
+    assert sorted(index["zones"]) == ["deck_1", "gate_hall", "rim", "rim_south"]
+
+
+@pytest.mark.parametrize(("section", "name"), NAMED_PLACES)
+def test_a_missing_place_is_named(section: str, name: str) -> None:
+    index = committed_index()
+    if section == "landings":
+        index["bridges"] = [b for b in index["bridges"] if b["landing"]["name"] != name]
+    else:
+        del index[section][name]
+    assert pit_index.place_problems(index) == [f"{section}.{name}: not in the index"]
+
+
+def test_a_missing_zone_is_named() -> None:
+    index = committed_index()
+    del index["zones"]["gate_hall"]
+    assert pit_index.place_problems(index) == [
+        "points.board_gate_hall: the index has no zone gate_hall", "points.forge_gate_hall: the index has no zone gate_hall",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "local"),
+    [
+        ("board_gate_hall", [0, 5, 60]),
+        ("forge_gate_hall", [18, 20, 95]),
+        ("board_rim_south", [0, 164, -127]),
+        ("forge_rim_south", [40, 162, 127]),
+        ("forge_rim_south", [12, 140, 127]),
+        ("sell_rim", [-4, 161, 100]),
+        ("rankup_rim", [4, 161, 140]),
+    ],
+)
+def test_a_point_outside_its_zone_is_named(name: str, local: list[int]) -> None:
+    index = committed_index()
+    index["points"][name] = [local[i] + index["origin"][i] for i in range(3)]
+    assert pit_index.place_problems(index) == [f"points.{name} {index['points'][name]}..{index['points'][name]} lies outside zone {ZONE_OF[name]}"]
+
+
+def test_the_lumber_doorway_off_the_rim_is_outside_its_zone() -> None:
+    index = committed_index()
+    door = index["doorways"]["portal_lumber"]
+    for end in ("min", "max"):
+        door[end][2] -= 60
+    problems = pit_index.place_problems(index)
+    assert len(problems) == 1 and problems[0].endswith("lies outside zone rim")
+
+
+def test_a_landing_of_deck_1_off_the_deck_is_outside_its_zone() -> None:
+    index = committed_index()
+    landing = next(b["landing"] for b in index["bridges"] if b["landing"]["name"] == "landing_1_east")
+    landing["min"][1] += 20
+    landing["max"][1] += 20
+    assert pit_index.place_problems(index) == [f"landings.landing_1_east {landing['min']}..{landing['max']} lies outside zone deck_1"]
+    landing["min"][1] -= 20
+    landing["max"][1] -= 20
+    landing["max"][0] += 8
+    assert len(pit_index.place_problems(index)) == 1
+
+
+def test_the_verifier_reports_a_place_missing_from_an_index_whose_manifest_agrees(tmp_path: Path) -> None:
+    copy = tmp_path / "pit"
+    shutil.copytree(OUT_DIR, copy)
+    index = committed_index()
+    del index["points"]["board_rim_south"]
+    body = (json.dumps(index, separators=(",", ":")) + "\n").encode("utf-8")
+    (copy / "pit_index.json").write_bytes(body)
+    lines = (copy / MANIFEST).read_text(encoding="utf-8").splitlines(keepends=True)
+    digest = hashlib.sha256(body).hexdigest()
+    (copy / MANIFEST).write_text(
+        "".join(f"{digest}  pit_index.json\n" if line.endswith("  pit_index.json\n") else line for line in lines), encoding="utf-8", newline="\n"
+    )
+    assert pit_index.verify(copy) == ["points.board_rim_south: not in the index"]
+
+
+def test_forge_gate_hall_is_the_anvil_the_level_places() -> None:
+    spec = read_json(Path(__file__).resolve().parents[1] / "specs" / "pit_station_anvil.json")
+    points = committed_index()["points"]
+    assert spec["bounds"]["min"] == spec["bounds"]["max"] == points["forge_gate_hall"] == points["station_anvil"]
+    assert spec["block"].startswith("minecraft:anvil[")
+
+
+@pytest.fixture
+def ores(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcstructure, "BULK_MIN", 4)
+    monkeypatch.setattr(mcstructure, "CHUNK_CELLS", 5)
+    monkeypatch.setattr(test_structure, "PALETTE", ["minecraft:air", "minecraft:stone", *pit_index.ORES])
+
+
+def pit_source(tmp_path: Path, placed: dict[tuple[int, int, int], int], layer1: int = -1) -> Path:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / pit_index.STRUCTURE).write_bytes(gzip.compress(structure_bytes((3, 2, 4), placed, {}, layer1), mtime=0))
+    return source
+
+
+def level_root(tmp_path: Path, steps: list[dict[str, str]], specs: dict[str, dict[str, Any]]) -> Path:
+    root = tmp_path / "root"
+    (root / "levels").mkdir(parents=True)
+    (root / "specs").mkdir()
+    (root / "levels" / "pit.json").write_text(json.dumps({"steps": steps}), encoding="utf-8")
+    for name, body in specs.items():
+        (root / "specs" / name).write_text(json.dumps(body), encoding="utf-8")
+    return root
+
+
+def test_the_committed_pit_build_holds_no_rare_ore() -> None:
+    assert pit_index.ore_problems() == []
+    assert pit_index.count_blocks(SOURCE_DIR / pit_index.STRUCTURE, pit_index.ORES) == {"minecraft:nether_gold_ore": 0, "minecraft:deepslate_gold_ore": 0}
+
+
+def test_each_ore_in_either_layer_of_the_structure_is_counted_and_fails_the_check(ores: None, tmp_path: Path) -> None:
+    source = pit_source(tmp_path, {(0, 0, 0): 2, (1, 1, 1): 2, (2, 1, 3): 3, (1, 0, 0): 1}, layer1=3)
+    assert pit_index.count_blocks(source / pit_index.STRUCTURE, pit_index.ORES) == {"minecraft:nether_gold_ore": 2, "minecraft:deepslate_gold_ore": 2}
+    assert pit_index.ore_problems(source, level_root(tmp_path, [], {}), tmp_path) == [
+        "minecraft:nether_gold_ore: 2 in the pit build, spec 035 reserves it for minted ore",
+        "minecraft:deepslate_gold_ore: 2 in the pit build, spec 035 reserves it for minted ore",
+    ]
+
+
+def test_a_structure_without_ore_passes_the_check(ores: None, tmp_path: Path) -> None:
+    source = pit_source(tmp_path, {(0, 0, 0): 1, (1, 1, 1): 1})
+    assert pit_index.ore_problems(source, level_root(tmp_path, [], {}), tmp_path) == []
+
+
+def test_an_ore_a_level_fill_step_writes_counts_as_in_the_pit_build(ores: None, tmp_path: Path) -> None:
+    source = pit_source(tmp_path, {(0, 0, 0): 1})
+    box = {"bounds": {"min": [0, 0, 0], "max": [1, 1, 2]}, "block": "minecraft:deepslate_gold_ore[x=1]"}
+    root = level_root(
+        tmp_path, [{"build": "fill_box", "spec": "specs/ore.json"}, {"build": "fill_box", "spec": "specs/stone.json"}],
+        {"ore.json": box, "stone.json": {**box, "block": "minecraft:stone"}},
+    )
+    assert pit_index.ore_problems(source, root, tmp_path) == ["minecraft:deepslate_gold_ore: 12 in the pit build, spec 035 reserves it for minted ore"]
+
+
+def test_an_ore_a_level_set_fill_writes_counts_as_in_the_pit_build(ores: None, tmp_path: Path) -> None:
+    source = pit_source(tmp_path, {(0, 0, 0): 1})
+    (tmp_path / "mine_sets").mkdir()
+    (tmp_path / set_name(2)).write_bytes(FIXTURE.read_bytes())
+    root = level_root(tmp_path, [{"build": "fill_sets", "spec": "specs/sets.json"}], {"sets.json": {"layers": [2], "block": "minecraft:nether_gold_ore"}})
+    assert pit_index.ore_problems(source, root, tmp_path) == ["minecraft:nether_gold_ore: 5 in the pit build, spec 035 reserves it for minted ore"]

@@ -10,3 +10,12 @@ flight or balcony is a band box plus `r`, an inclusive range of the pit radius; 
 strip. Only the gate, doorway and point region bounds, and the sell and rank-up positions, are in
 `specs/pit_index.json`; the flight and balcony bounds (`HALF_BAND`, each terrace's wall radius) are in
 `designer/pit_index.py`.
+
+`points` names the places a board, a forge or a trail reads: `board_gate_hall`, `board_rim_south`, `forge_gate_hall`,
+`forge_rim_south`, `sell_rim`, `rankup_rim`. With `doorways.portal_lumber` and deck 1's four landings (`landing_1_east`,
+`_north`, `_south`, `_west`, under `bridges`) they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
+index's `zones` (`gate_hall`, `rim`, `rim_south`, `deck_1`; `r` is the same inclusive pit radius). `check` fails a place
+the index lacks or puts outside its zone, and fails when the pit build, the structure and the level's own fill steps
+together, holds any `minecraft:nether_gold_ore` or `minecraft:deepslate_gold_ore`, the blocks spec 035 gives to minted
+ore. An index point is a position, not a block: `forge_gate_hall` is the anvil `specs/pit_station_anvil.json` places,
+and `forge_rim_south` is a cell on the south rim with no anvil in it until the build gains one.
