@@ -75,18 +75,24 @@ PY
   fi
 done
 
-# Every atlas entry of the items pack names an icon the pack holds, and every
-# png under textures/ is 16x16, which is what the client's item atlas expects.
+# Every atlas entry of the items pack names a texture the pack holds, the
+# terrain atlas overrides the two carrier ores of spec 035 under their vanilla
+# keys, and every png under textures/ is 16x16, which is what the client's
+# atlases expect.
 icons="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
 import json, struct, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = set(z.namelist())
 bad = []
 data = json.loads(z.read("textures/item_texture.json"))["texture_data"]
-for key, entry in data.items():
+terrain = json.loads(z.read("textures/terrain_texture.json"))["texture_data"]
+for key, entry in list(data.items()) + list(terrain.items()):
     ref = entry["textures"]
     if ref + ".png" not in names:
         bad.append(key + " has no file " + ref + ".png")
+for key in ("nether_gold_ore", "deepslate_gold_ore"):
+    if key not in terrain:
+        bad.append("terrain_texture.json does not override " + key)
 pngs = sorted(n for n in names if n.startswith("textures/") and n.endswith(".png"))
 for n in pngs:
     head = z.read(n)[:24]
@@ -94,11 +100,11 @@ for n in pngs:
         bad.append(n + " is not a png")
     elif struct.unpack(">II", head[16:24]) != (16, 16):
         bad.append(n + " is %dx%d" % struct.unpack(">II", head[16:24]))
-print("; ".join(bad) if bad else "ok %d entries, %d pngs" % (len(data), len(pngs)))
+print("; ".join(bad) if bad else "ok %d items, %d blocks, %d pngs" % (len(data), len(terrain), len(pngs)))
 PY
 )"
 case "$icons" in
-  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file and every png is 16x16 (${icons#ok })" ;;
+  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden and every png is 16x16 (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
 esac
 
