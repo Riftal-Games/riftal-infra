@@ -532,7 +532,7 @@ if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 6 ]; then
 else
   fail "a rendered config holds a password: $cfg"
 fi
-resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
+resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack riftal_items_RP.mcpack)
 want_sums="$(cd "$DIR/../images/plugins/resource_packs" && sha256sum "${resource_packs[@]}")"
 staged="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir /data/resource_packs --entrypoint sh "$image:$tag_n" -c \
   "sha256sum ${resource_packs[*]}; cat resource_packs.yml" || true)"

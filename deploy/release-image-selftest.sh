@@ -71,7 +71,7 @@ fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
 boot_scripts=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh
   restart/boot-gate.sh restart/raknet-ping.php)
-resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack)
+resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack riftal_items_RP.mcpack)
 
 git_fixture() {
   git -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false "$@"
