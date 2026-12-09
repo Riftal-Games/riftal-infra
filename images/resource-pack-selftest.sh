@@ -2,7 +2,8 @@
 # Self-test for the resource packs an instance sends (riftal-infra#1534,
 # riftal-infra#1538). Holds images/plugins/resource_packs to what the studio
 # handed over and to what PocketMine reads: it holds exactly the listed packs,
-# each matches its own .sha256 and carries the studio's header uuid,
+# each matches its own .sha256 and carries the studio's header uuid, the
+# items pack holds a 16x16 icon for every item_texture.json entry,
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
@@ -19,6 +20,7 @@ SRC="$DIR/plugins/resource_packs"
 PACKS=(
   "bbstudio_RP.mcpack 4a2c1634-abd2-599e-90ed-eb065aea1b96"
   "riftal_effects_RP.mcpack 660a2563-b2f2-5082-8f93-af0aa910b22a"
+  "riftal_items_RP.mcpack 668ecf5c-6621-5543-b5cf-8631b7448751"
 )
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
@@ -26,7 +28,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((10 + 5 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((11 + 5 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -72,6 +74,33 @@ PY
     fail "the manifest of $name reads: $manifest"
   fi
 done
+
+# Every atlas entry of the items pack names an icon the pack holds, and every
+# png under textures/ is 16x16, which is what the client's item atlas expects.
+icons="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
+import json, struct, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+bad = []
+data = json.loads(z.read("textures/item_texture.json"))["texture_data"]
+for key, entry in data.items():
+    ref = entry["textures"]
+    if ref + ".png" not in names:
+        bad.append(key + " has no file " + ref + ".png")
+pngs = sorted(n for n in names if n.startswith("textures/") and n.endswith(".png"))
+for n in pngs:
+    head = z.read(n)[:24]
+    if head[1:4] != b"PNG":
+        bad.append(n + " is not a png")
+    elif struct.unpack(">II", head[16:24]) != (16, 16):
+        bad.append(n + " is %dx%d" % struct.unpack(">II", head[16:24]))
+print("; ".join(bad) if bad else "ok %d entries, %d pngs" % (len(data), len(pngs)))
+PY
+)"
+case "$icons" in
+  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file and every png is 16x16 (${icons#ok })" ;;
+  *) fail "riftal_items_RP.mcpack icons: $icons" ;;
+esac
 
 yml="$SRC/resource_packs.yml"
 if [ "$(grep -c '^force_resources: true$' "$yml")" -eq 1 ] && ! grep -q '^force_resources: false' "$yml"; then

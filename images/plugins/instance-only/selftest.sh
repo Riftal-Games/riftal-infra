@@ -244,6 +244,7 @@ boot() {
     mkdir -p "$root/data/resource_packs"
     : > "$root/data/resource_packs/bbstudio_RP.mcpack"
     : > "$root/data/resource_packs/riftal_effects_RP.mcpack"
+    : > "$root/data/resource_packs/riftal_items_RP.mcpack"
     : > "$root/data/resource_packs/resource_packs.yml"
   fi
   # A source folder DevTools would load, and two it would refuse.
@@ -405,10 +406,11 @@ check "without RiftalLogo.phar the roster has no logo and the boot still reaches
 
 printf '\n== RIFTAL_RESOURCE_PACK stages and forces the packs, or leaves none (riftal-infra#1534, #1538)\n'
 packs="$DIR/../resource_packs"
-check "with RIFTAL_RESOURCE_PACK=on the data folder holds both packs and the forcing yml byte for byte" \
+check "with RIFTAL_RESOURCE_PACK=on the data folder holds every pack and the forcing yml byte for byte" \
   'boot "$me" RIFTAL_RESOURCE_PACK=on &&
     cmp -s "$packs/bbstudio_RP.mcpack" "$b/data/resource_packs/bbstudio_RP.mcpack" &&
     cmp -s "$packs/riftal_effects_RP.mcpack" "$b/data/resource_packs/riftal_effects_RP.mcpack" &&
+    cmp -s "$packs/riftal_items_RP.mcpack" "$b/data/resource_packs/riftal_items_RP.mcpack" &&
     cmp -s "$packs/resource_packs.yml" "$b/data/resource_packs/resource_packs.yml"'
 check "with RIFTAL_RESOURCE_PACK unset or off no resource_packs folder is made" \
   'boot "$me" && [ ! -e "$b/data/resource_packs" ] &&
@@ -416,7 +418,8 @@ check "with RIFTAL_RESOURCE_PACK unset or off no resource_packs folder is made" 
 check "with RIFTAL_RESOURCE_PACK off the packs and yml an earlier boot staged are removed" \
   'STALE=1 boot "$me" RIFTAL_RESOURCE_PACK=off &&
     [ ! -e "$b/data/resource_packs/resource_packs.yml" ] && [ ! -e "$b/data/resource_packs/bbstudio_RP.mcpack" ] &&
-    [ ! -e "$b/data/resource_packs/riftal_effects_RP.mcpack" ]'
+    [ ! -e "$b/data/resource_packs/riftal_effects_RP.mcpack" ] &&
+    [ ! -e "$b/data/resource_packs/riftal_items_RP.mcpack" ]'
 check "RIFTAL_RESOURCE_PACK=yes stops the boot before php, naming the variable" \
   '! boot "$me" RIFTAL_RESOURCE_PACK=yes && [ ! -e "$b/args" ] && grep -q "RIFTAL_RESOURCE_PACK is \"yes\"" "$b/out"'
 check "with RIFTAL_RESOURCE_PACK=on a pack that differs from its sha256 stops the boot before php" \

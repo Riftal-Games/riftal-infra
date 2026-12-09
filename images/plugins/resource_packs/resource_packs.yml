@@ -10,3 +10,4 @@ force_resources: true
 resource_stack:
   - bbstudio_RP.mcpack
   - riftal_effects_RP.mcpack
+  - riftal_items_RP.mcpack
