@@ -77,14 +77,15 @@ This is the order:
 3. Check and load the images, and pull MySQL.
 4. Section 3: read the wipe notice in the image.
 5. Section 6, Bring-up, with section 4's binlog read before `migrate`.
-6. Section 2: read the operator gate line.
-7. Section 1: the write-latency probe.
-8. The join check.
-9. Section 6: a set, then the restore.
-10. Section 5: the rollback path.
-11. Section 7: advertise, bind, join signed in, open.
+6. The packs and the item registry, once the instance is healthy.
+7. Section 2: read the operator gate line.
+8. Section 1: the write-latency probe.
+9. The join check.
+10. Section 6: a set, then the restore.
+11. Section 5: the rollback path.
+12. Section 7: advertise, bind, join signed in, open.
 
-Items 1 to 10 run with `INSTANCE_BIND` and `INSTANCE_ADVERTISE` unset, so the
+Items 1 to 11 run with `INSTANCE_BIND` and `INSTANCE_ADVERTISE` unset, so the
 instance publishes on the host's `127.0.0.1` only.
 
 ## The release reaches the host
@@ -722,6 +723,107 @@ capture_fence: 20261207T114832578736326Z
 34 assertions passed: the production compose restored its own backup.
 ```
 
+## The packs and the item registry
+
+The riftal-pm workspace's spec 036 (custom item registrar and items). This
+section cites what that spec names. The third pack `riftal_items_RP.mcpack`
+and its `.sha256`, `RiftalItems.phar`, `require-items.sh` and migration 0047
+(`item_registry`) are not in this tree yet, and no run cited above shows them.
+The reads below are the ones the first release that carries them passes, and
+a release that carries any of them but not all is not opened. Every read
+runs on the chosen host after Bring-up or step 5 of "The alpha host", with
+`instance` for `alpha`.
+
+**Why the registry is checked here.** An instance that decodes a stored item
+whose id it has not registered turns it into air. Every instance loads
+`RiftalItems` at startup from the same `items.yml`, and the boot test compares
+the id list's hash with the one row `item_registry` holds for its
+`registry_version`.
+
+**`items.yml` is append-only.** An entry is only ever added at the end. An id
+is never renamed, reused or reordered, and `registry_version` only rises.
+Numeric ids follow file order, so a reorder or a rename moves every id after
+it: each stored item under a moved id, in a cell stash, an inventory or an
+auction listing, decodes to air on the next boot, and the items are gone. The
+hash row exists to stop that boot (spec 036 criterion 5), and it is the last
+guard, not the first. Hand-checking the file is the first.
+
+**1. Three packs, each at its recorded sha256.** Each pack sits beside a
+`<pack>.sha256` file that holds its digest. The instance's own `stage-resource-pack.sh`
+already refuses a boot when a pack differs from its file, so this read shows
+the three digests and that the copy staged for clients is the same:
+
+```sh
+dc exec -T instance bash -c '
+  sed -n "s/^  - //p" /opt/riftal/resource_packs/resource_packs.yml
+  cd /opt/riftal/resource_packs && cat bbstudio_RP.mcpack.sha256 \
+    riftal_effects_RP.mcpack.sha256 riftal_items_RP.mcpack.sha256 \
+    && sha256sum --check bbstudio_RP.mcpack.sha256 \
+    riftal_effects_RP.mcpack.sha256 riftal_items_RP.mcpack.sha256
+  cd /data/resource_packs && sha256sum bbstudio_RP.mcpack \
+    riftal_effects_RP.mcpack riftal_items_RP.mcpack'
+```
+
+The pass is all of: the first three lines name `bbstudio_RP.mcpack`,
+`riftal_effects_RP.mcpack` and `riftal_items_RP.mcpack` and no other pack, each
+`.sha256` file prints one 64-hex digest followed by its own pack's name, each
+`sha256sum --check` line ends in `OK`, and the last three digests equal the
+three the files printed, pack for pack. A missing file, a `FAILED` line or a
+digest that differs from its file is a stop, and the instance does not open.
+This text holds no digest: the file beside each pack is the record, and a new
+studio export replaces the pack and its file together.
+
+**2. `RiftalItems` loaded.** LOADS (step 6 of "The alpha host") must pass as
+before. Beside it, the instance's boot log from this start carries one
+enable line from `RiftalItems`, before `RiftalCustody`'s, since `custody`
+and the other item-reading plugins list it under `depend`:
+
+```sh
+dc logs --no-color --since "$T" instance | grep -nE '\]: Enabling (RiftalItems|RiftalCustody) v'
+```
+
+The pass is exactly one `RiftalItems` line, on a lower line number than the
+`RiftalCustody` line. No `RiftalItems` line, or a critical line from it, means
+the plugin did not enable, and the instance does not open. `loads-check.sh`
+in this tree names `RiftalCustody` only, so this read is the one that names
+`RiftalItems`.
+
+**3. `item_registry` holds the shipped version.** The first instance to boot
+a `registry_version` writes its row, so on a first bring-up the table is empty
+until the instance reaches enable, and the read follows that boot:
+
+```sh
+dc exec -T mysql bash -c \
+  'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot riftal_alpha \
+    -e "SELECT registry_version, ids_sha256 FROM item_registry"'
+```
+
+The pass is one row per `registry_version` the host has ever booted, and for
+the release being opened the row whose `registry_version` is the integer at
+the top of that release's `items.yml` and is the highest in the table. Its
+`ids_sha256` is a 64-hex digest. Spec 036 names no file that holds the
+expected digest, so this read records it: Nasir notes the pair when it first
+appears, and a later boot of the same version on any instance that reaches
+Done shows the stored row accepted it, since a differing hash stops the boot
+at enable with an error naming the first differing id. An empty table after
+the instance reached Done, or a `registry_version` below the release's, is a
+stop. The table is never emptied and a row is never deleted or edited by
+hand to get past a boot refusal: the refusal is the table doing its work.
+
+**4. The boot refusal, seen once on purpose.** Spec 036 criterion 4: an
+instance started without `RiftalItems.phar` does not reach Done, and
+`require-items.sh`, which runs beside `require-accounts.sh`, stops it and
+names the missing plugin. The step is read once on the chosen host, on the
+release image and a throwaway data volume that is never `riftal-alpha-data`,
+`riftal-world` or the volume of any instance holding data. The pass is a
+container that exits non-zero without printing `Done`, whose log carries one
+`require-items.sh:` line that names `RiftalItems`, and whose throwaway volume
+holds no level. The spec and this tree give no command for leaving the phar
+out, and this text does not invent one: the form is written with
+`require-items.sh`, and until then no release passes this read.
+
+Only the run on the chosen host is the go-live result, as in step 1.
+
 ## Join check, before the bind is widened
 
 Spec 016 criterion 2. Read the running instance, not the compose file:
@@ -989,6 +1091,13 @@ The same log answers section 2's dev gate line:
 dc logs --no-color --since "$T" alpha | grep -F 'Dev gate closed'
 ```
 
+From the first release that carries spec 036's items, LOADS is not the whole
+of this step. The four reads of "The packs and the item registry" run after
+it, with `alpha` for `instance`: the three packs at their sha256, `RiftalItems`
+loaded, `item_registry` holding the shipped version, and the boot refusal seen
+once. Any one of them failing stops the alpha from opening, as a LOADS FAIL
+does.
+
 ### Step 7. The restore, before the alpha opens
 
 Nasir's rehearsal of the restore on this host, with this tag, before anyone
@@ -1126,8 +1235,9 @@ here.
 ### Step 9. Each release after the first
 
 From the alpha's second release on, the new tag goes through, in this order:
-the custody check and the grants check below, step 3, step 4, the stop of the
-outgoing instance and `backup` below, step 5, step 6 and step 8. Steps 1 and 2
+the custody check and the grants check below, the `items.yml` comparison below,
+step 3, step 4, the stop of the outgoing instance and `backup` below, step 5,
+step 6 with its item reads and step 8. Steps 1 and 2
 do not repeat: the secrets and the volumes stay. Step 7 does not repeat
 either: it is the rehearsal on a host that holds no player's data yet, and a
 later restore takes its form only when Nasir calls for one.
@@ -1157,6 +1267,21 @@ EOF
 
 The pass is exit 0 and one `CUSTODY OK:` line. `CUSTODY ALERT` or exit 2 holds
 the release.
+
+Before the new tag's images are loaded, read its `items.yml` against the
+outgoing tag's. Every entry of the old file must be in the new one, unchanged
+and in the same order, with entries only after them, and the new
+`registry_version` must be higher than the old one. A rename, a reuse, a
+removal or a reorder stops the release: stored items under a moved id decode to
+air, and the new tag's boot would stop at enable on the stored hash. A release
+that changes no id list keeps its `registry_version`, and its row stays as it
+is. Step 6's third read then shows a second row, the new version's, written by
+the first instance to boot it, and the old row unchanged.
+
+An older tag whose `registry_version` is below the highest row in
+`item_registry` does not boot (spec 036, boot test), so section 5's tag swap
+back across a version bump stops at enable. That is a stop reported to Nasir.
+No row is deleted or edited to get the older tag up.
 
 Before `migrate` runs on the new tag, run `grants-revoke-check.sh` from the
 extracted copy with the host's own `docker`. Each older tag still in use gives
