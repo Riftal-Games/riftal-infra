@@ -727,7 +727,8 @@ capture_fence: 20261207T114832578736326Z
 
 The riftal-pm workspace's spec 036 (custom item registrar and items). This
 section cites what that spec names. The third pack `riftal_items_RP.mcpack`
-and its `.sha256`, `RiftalItems.phar`, `require-items.sh` and migration 0047
+and its `.sha256`, `RiftalItems.phar`, its place among the phars
+`images/release/start-release.sh` requires, and migration 0047
 (`item_registry`) are not in this tree yet, and no run cited above shows them.
 The reads below are the ones the first release that carries them passes, and
 a release that carries any of them but not all is not opened. Every read
@@ -811,16 +812,39 @@ stop. The table is never emptied and a row is never deleted or edited by
 hand to get past a boot refusal: the refusal is the table doing its work.
 
 **4. The boot refusal, seen once on purpose.** Spec 036 criterion 4: an
-instance started without `RiftalItems.phar` does not reach Done, and
-`require-items.sh`, which runs beside `require-accounts.sh`, stops it and
-names the missing plugin. The step is read once on the chosen host, on the
-release image and a throwaway data volume that is never `riftal-alpha-data`,
-`riftal-world` or the volume of any instance holding data. The pass is a
-container that exits non-zero without printing `Done`, whose log carries one
-`require-items.sh:` line that names `RiftalItems`, and whose throwaway volume
-holds no level. The spec and this tree give no command for leaving the phar
-out, and this text does not invent one: the form is written with
-`require-items.sh`, and until then no release passes this read.
+instance started without `RiftalItems.phar` does not reach Done. The release
+image's own start command refuses it: for every phar the roster needs,
+`start-release.sh` stops with `start-release.sh: <path> is missing from this
+image` when the file is absent or empty (`images/release/start-release.sh:296-297`),
+and the phars are baked into the image, so the read hides the file with an empty
+one, as `deploy/release-start-selftest.sh:356-358` does for `RiftalCapture.php`.
+The read starts the release image once, with the alpha definition's environment
+and the secrets file, and is `--network none` with no data mount, so it publishes
+nothing, reaches no database and can touch no volume of any instance:
+
+```sh
+EMPTY="$(mktemp)"
+rc=0
+out="$(docker run --rm --network none -m 1g --cpus 1 \
+  --env-file "$REL/instances/alpha/instance.env" --env-file "$SECRETS" \
+  -v "$EMPTY:/opt/riftal/plugins/RiftalItems.phar:ro" \
+  "riftal/pocketmine-mp:$TAG" 2>&1)" || rc=$?
+echo "exit $rc"
+printf '%s\n' "$out" | tail -n 3
+printf '%s\n' "$out" | grep -cE '^roster |Done'
+```
+
+`REL` is the tree's root under Bring-up, and `SECRETS` and `TAG` are the names
+that section sets. The pass is all of: `exit 1`, a last line that is exactly
+`start-release.sh: /opt/riftal/plugins/RiftalItems.phar is missing from this
+image`, and a final count of `0`, since the refusal comes before the roster's
+`roster <sha256>` lines and before PocketMine starts. Any other first refusal
+means the alpha definition is at fault, not the phar, and the read is not
+passed. `exit 0`, or a boot that gets as far as a `roster` line, means this
+release's `start-release.sh` does not require `RiftalItems`, which is the
+failure this read exists to catch, and the instance does not open. The refusal
+comes before `/data` is written (`images/release/start-release.sh:21`), and
+`--rm` removes the anonymous volume the base image declares for it.
 
 Only the run on the chosen host is the go-live result, as in step 1.
 
@@ -1093,10 +1117,11 @@ dc logs --no-color --since "$T" alpha | grep -F 'Dev gate closed'
 
 From the first release that carries spec 036's items, LOADS is not the whole
 of this step. The four reads of "The packs and the item registry" run after
-it, with `alpha` for `instance`: the three packs at their sha256, `RiftalItems`
-loaded, `item_registry` holding the shipped version, and the boot refusal seen
-once. Any one of them failing stops the alpha from opening, as a LOADS FAIL
-does.
+it, with `alpha` for `instance` and `$REL`, `$SECRETS` and `$TAG` as set above:
+the three packs at their sha256, `RiftalItems` loaded, `item_registry` holding
+the shipped version, and the boot refusal seen once, which is a one-off
+container of the release image and not a read of the running `alpha`. Any one
+of them failing stops the alpha from opening, as a LOADS FAIL does.
 
 ### Step 7. The restore, before the alpha opens
 
