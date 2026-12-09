@@ -4,11 +4,12 @@
 # in /plugins or in a reused /plugins volume is ever loaded, and the image tag
 # decides which build runs.
 #
-# RiftalCustody, RiftalAccounts, contracts and RiftalEffects load on every
-# instance; RiftalEffects keeps each player's effect settings in the shared
-# database (spec 030). The instance adds RiftalMines, RiftalRanks, RiftalCells,
-# RiftalEconomy, RiftalGangs, RiftalRiots, RiftalPlots, RiftalAnvil and
-# RiftalLogo by naming them in RIFTAL_PLUGINS, separated by spaces or commas.
+# RiftalCustody, RiftalAccounts, contracts, RiftalEffects and RiftalItems load on
+# every instance; RiftalEffects keeps each player's effect settings in the shared
+# database (spec 030), and an instance without RiftalItems decodes a stored
+# riftal: item as air (spec 036). The instance adds RiftalMines, RiftalRanks,
+# RiftalCells, RiftalEconomy, RiftalGangs, RiftalRiots, RiftalPlots, RiftalAnvil
+# and RiftalLogo by naming them in RIFTAL_PLUGINS, separated by spaces or commas.
 # Each plugin with a database login has its config go to /data/plugin_data on
 # every boot with the database host and schema from RIFTAL_DB_HOST and
 # RIFTAL_DB_SCHEMA, and an image config it would render without exactly one host
@@ -70,7 +71,7 @@
 set -euo pipefail
 
 ROOT=/opt/riftal
-ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects)
+ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects RiftalItems)
 OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo)
 NO_LOGIN=(RiftalAnvil RiftalLogo)
 SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalNetherNetTimeout.php RiftalHeartbeat.php)

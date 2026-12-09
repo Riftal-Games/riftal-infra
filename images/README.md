@@ -335,3 +335,19 @@ resets its password to that value on every run, so after editing it in
 `images/.env` run the runner again before the next boot. Booted before that,
 the plugin logs `Access denied for user 'accounts'` and PocketMine shuts the
 server down.
+
+## RiftalItems
+
+Every instance loads riftal-game's `items` plugin, `RiftalItems`, which
+registers the `riftal:` item ids (riftal-pm spec 036). An instance without it
+decodes a stored item of one as air. Its item list, `items.yml`, is a resource
+inside the phar, so every instance on one phar registers the same ids. It sits
+at the top of `plugins/`, and both instances start through
+`plugins/require-items.sh`, which stops the boot before PocketMine when
+`plugins/RiftalItems.phar` is missing or empty. It depends on
+`contracts.phar` and has no database login. Build it with the `RiftalCustody`
+recipe above, adding `items` to the `git archive` paths, then:
+
+```sh
+cp "$OUT/items.phar" plugins/RiftalItems.phar
+```

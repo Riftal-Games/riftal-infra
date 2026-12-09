@@ -592,8 +592,8 @@ built on top of the pinned core image, `../images/core-image.sha`, which is
 builds or pulls it. The ops image is built from `../images/backup/Dockerfile`,
 which pulls `ubuntu:24.04` and its MySQL client packages, so that build needs the
 network or a warm cache. The release image adds
-thirteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
-`RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
+fourteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+`RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalItems.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar` and `RiftalLogo.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and
@@ -648,7 +648,7 @@ The image's command is `/opt/riftal/start-release.sh` (`../images/release/`),
 not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
-RiftalAccounts, contracts, RiftalEffects, `RiftalDownstreamLimit.php`, `RiftalCapture.php`,
+RiftalAccounts, contracts, RiftalEffects, RiftalItems, `RiftalDownstreamLimit.php`, `RiftalCapture.php`,
 `RiftalHeartbeat.php` and `RiftalNetherNetTimeout.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil` and `RiftalLogo`, space or comma
@@ -823,7 +823,7 @@ GAME=../riftal-game
   pairs=(custody:RiftalCustody accounts:RiftalAccounts contracts:contracts
     effects:RiftalEffects mines:RiftalMines ranks:RiftalRanks cells:RiftalCells
     economy:RiftalEconomy gangs:RiftalGangs riots:RiftalRiots plots:RiftalPlots
-    anvil:RiftalAnvil logo:RiftalLogo)
+    anvil:RiftalAnvil logo:RiftalLogo items:RiftalItems)
   git -C "$GAME" archive "$GAME_COMMIT" lib .github/scripts/packages.sh "${pairs[@]%%:*}" |
     tar -x -C "$BUILD"
   curl -fsSLo "$BUILD/pharynx.phar" \
@@ -932,7 +932,7 @@ list checks and lists the index and each manifest, that everything under
 `pocketmine` can write none of it. A pit index that differs from `pit.sha256` is
 refused before a build. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, thirteen of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, fourteen of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its

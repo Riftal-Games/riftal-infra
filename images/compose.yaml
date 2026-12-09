@@ -88,7 +88,7 @@ services:
     # RiftalCustody loads on every instance from the top of ./plugins, and
     # require-custody.sh stops a boot where it is not built (ADR 013 item 11).
     # RiftalAccounts and contracts.phar load the same way, guarded by
-    # require-accounts.sh.
+    # require-accounts.sh, and RiftalItems by require-items.sh.
     command:
       - bash
       - /plugins/restart/boot-gate.sh
@@ -100,6 +100,8 @@ services:
       - /plugins/seed-levels.sh
       - bash
       - /plugins/require-accounts.sh
+      - bash
+      - /plugins/require-items.sh
       - bash
       - /plugins/require-custody.sh
       - bash
@@ -264,7 +266,7 @@ services:
     # See RiftalCustody on `instance`, above. instance-b/start.sh loads
     # RiftalEconomy, RiftalPlots and RiftalEffects beside the shared plugins
     # and none of RiftalMines, RiftalRanks or RiftalGangs.
-    command: ["bash", "/plugins/restart/boot-gate.sh", "bash", "/plugins/deliver-world-index.sh", "bash", "/plugins/deliver-pit-index.sh", "bash", "/plugins/require-accounts.sh", "bash", "/plugins/require-custody.sh", "bash", "/plugins/instance-b/start.sh"]
+    command: ["bash", "/plugins/restart/boot-gate.sh", "bash", "/plugins/deliver-world-index.sh", "bash", "/plugins/deliver-pit-index.sh", "bash", "/plugins/require-accounts.sh", "bash", "/plugins/require-items.sh", "bash", "/plugins/require-custody.sh", "bash", "/plugins/instance-b/start.sh"]
     # See restart and healthcheck on `instance`, above.
     restart: on-failure
     healthcheck: *raknet-health
