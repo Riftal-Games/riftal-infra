@@ -99,6 +99,43 @@ Dropping the schema also removes the stored procedures and `schema_migrations`,
 which the migrations recreate. MySQL roles and logins are server-level and
 survive; the migration run reapplies their grants anyway.
 
+## The item registry
+
+`item_registry` is the table of the riftal-pm workspace's spec 036, created by
+migration 0047 in riftal-game's migrations, which this tree does not carry yet.
+Its columns are `registry_version` (the primary key), `ids_sha256` and
+`written_at`. It holds one row per `items.yml` id list the server has booted,
+the first instance to boot a version writes it, and every later boot of that
+version compares its own id list's hash with the row and stops at enable on a
+difference.
+
+It is never emptied or edited on its own. No statement, script or hand edit
+here touches that table alone, and a row is never deleted or changed to get
+past a boot refusal: the refusal is the table doing its work, and the answer to
+it is the `items.yml` that matches the row, not a different row.
+
+`wipe.sh` does not preserve it. It drops the whole database, so the table goes
+with the schema, and migration 0047 recreates it empty at step 5. The first
+instance to boot at step 7 writes its row. Step 6's `wipe-check.sh` passes on an
+empty `item_registry` like any other empty table, and fails with
+`FAIL item_registry holds <n> row(s)` if one is there before an instance has
+started.
+
+That is safe only because the same wipe clears every stored item: the database
+rows that hold them, and the contents of `players/` and every level, on every
+instance, together (Scope). The hash row guards stored items against an id list
+that no longer matches, and after a wipe none is left to guard. A wipe that
+cleared the table and kept any stored item would let a changed `items.yml` boot
+over it. A rollback restores the database and the volumes from the step 3 set
+together, so the table returns as it was with the items it matched.
+
+`items.yml` is append-only in every release, wipe or none. An id is never
+renamed, reused or reordered, because numeric ids follow file order. A reorder
+moves every id after it, each stored item under a moved id decodes to air on the
+next boot, and the items are gone; on an instance whose row survives, the hash
+row stops that boot first. A wipe empties the row and does not relax the rule,
+and starting a new id list at a wipe is a decision, not a step here.
+
 ## Steps
 
 1. **Announce** the window in Discord, per the policy and `../CLAUDE.md`'s
