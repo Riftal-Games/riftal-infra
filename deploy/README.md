@@ -977,7 +977,8 @@ variable and that the image's own Mines config, unused then, stops no boot.
 
 The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo (spec
 028), `riftal_effects_RP.mcpack` holds the effects and `riftal_items_RP.mcpack`
-holds the icons of the items the server registers (spec 036). The image carries
+holds the icons of the items the server registers (spec 036) and the textures of
+the two ore blocks it retextures (spec 035). The image carries
 all three, a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
 whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
 to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every
