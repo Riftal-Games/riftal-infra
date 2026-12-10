@@ -214,7 +214,7 @@ fi
 if [ -f "$here/RiftalEnchants.phar" ]; then
 	# RiftalEnchants declares depend: [RiftalContracts, RiftalItems], both at the
 	# top of /plugins (spec 037). It holds no table, so it has no login, and its
-	# config.yml is the one the phar saves on first enable.
+	# config.yml is the one the phar saves.
 	cp "$here/RiftalEnchants.phar" "$roster/"
 fi
 
@@ -223,6 +223,10 @@ if [ -f "$here/RiftalLogo.phar" ]; then
 	# is rendered onto the volume.
 	cp "$here/RiftalLogo.phar" "$roster/"
 fi
+
+# RiftalAnvil and RiftalEnchants save their phar's config.yml only where none
+# exists, so a file kept on the volume would override the build being started.
+rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml
 
 # RIFTAL_RESOURCE_PACK=on stages the packs in /plugins/resource_packs into
 # /data/resource_packs, with the resource_packs.yml that forces them, so a

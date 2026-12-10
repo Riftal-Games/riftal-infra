@@ -711,7 +711,10 @@ a source that lacks exactly one `host` and one `schema` line, or that keeps
 but Anvil, Logo and Enchants comes from
 `RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|ITEMS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS|RARES|WELCOME>`, and a missing one stops the
 boot before PocketMine starts. Anvil, Logo and Enchants have no login, so they get no
-variable, no config and no rendered file. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
+variable and no rendered config. Every boot removes
+`/data/plugin_data/RiftalAnvil/config.yml` and
+`/data/plugin_data/RiftalEnchants/config.yml`, so each of the two plugins saves its
+phar's own again and the image tag decides their numbers. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with. The instance also sets `INSTANCE_ID`, 1 to
 64 bytes, all ASCII, the rule the plugins apply when they enable. A missing,
@@ -899,7 +902,8 @@ Mines, Ranks, Cells and Economy.
 Gangs, Riots and Plots each have a login (ADR 008, `gangs`, `riots`, `plots`), a
 config baked into `/opt/riftal/plugin_data` and a password variable. Anvil, Logo
 and Enchants have none of the three, so `start-release.sh` writes nothing into
-their data folders. The Gangs and Plots configs are the dev stack's, in
+their data folders; it only removes the Anvil and Enchants `config.yml` there.
+The Gangs and Plots configs are the dev stack's, in
 `../images/plugins/instance-only/`, as for Mines, Ranks and Economy. The dev stack
 loads no Riots, so its config is `../images/release/config/RiftalRiots.config.yml`,
 a byte-for-byte copy of riftal-game's `riots/resources/config.yml`. A change to that
@@ -1009,8 +1013,9 @@ check. A last boot naming Gangs, Riots, Plots, Anvil, Logo, Rares, Welcome and
 Enchants must enable all eight, render the configs of all but Anvil, Logo and
 Enchants with the
 given host and schema and no password, leave Gangs, Riots and Plots holding the
-image's own `world_index.json`, with nothing mounted under `/etc/riftal`, and
-leave Anvil's, Logo's and Enchants' data folders without a file. All twelve rendered configs
+image's own `world_index.json`, with nothing mounted under `/etc/riftal`, remove
+the `config.yml` the volume holds for Anvil and Enchants while keeping the other
+file beside each, and write nothing into Logo's data folder. All twelve rendered configs
 then carry the given host and schema and no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads
