@@ -83,11 +83,12 @@ while IFS= read -r line || [ -n "$line" ]; do
 done <"$example"
 
 for name in ${secrets[@]+"${secrets[@]}"}; do
-  printf '%s\n' ${named[@]+"${named[@]}"} | grep -q -x -F -- "$name" ||
+  # grep -q exits at the first match, so a pipe into it fails under pipefail.
+  grep -q -x -F -- "$name" <<<"$(printf '%s\n' ${named[@]+"${named[@]}"})" ||
     fail "$example does not name $name, which $compose reads"
 done
 for name in ${named[@]+"${named[@]}"}; do
-  printf '%s\n' ${secrets[@]+"${secrets[@]}"} | grep -q -x -F -- "$name" ||
+  grep -q -x -F -- "$name" <<<"$(printf '%s\n' ${secrets[@]+"${secrets[@]}"})" ||
     fail "$example names $name, which $compose does not read as a required secret"
 done
 dups="$(printf '%s\n' ${named[@]+"${named[@]}"} | sort | uniq -d)"
