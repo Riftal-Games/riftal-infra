@@ -19,12 +19,13 @@
 # gate's file onto /data. Both health cases shorten the image's timings, which
 # release-image-selftest.sh holds.
 #
-# A last boot names Gangs, Riots, Plots, Anvil, Logo, Rares and Welcome. It must
-# enable all seven, render the Gangs, Riots, Plots, Rares and Welcome configs
-# with the given host and schema and no password, hold in each of the first three
-# a world_index.json equal to the image's own, with nothing mounted at or below
-# /etc/riftal, and leave Anvil's and Logo's data folders without a file. All
-# twelve rendered configs then carry the given host and schema and no comment
+# A last boot names Gangs, Riots, Plots, Anvil, Logo, Rares, Welcome and
+# Enchants. It must enable all eight, render the Gangs, Riots, Plots, Rares and
+# Welcome configs with the given host and schema and no password, hold in each of
+# the first three a world_index.json equal to the image's own, with nothing
+# mounted at or below /etc/riftal, remove the config.yml the volume holds for
+# Anvil and Enchants, keeping the other file beside each, and write nothing into
+# Logo's data folder. All twelve rendered configs then carry the given host and schema and no comment
 # line, riftal_dev or "mysql".
 #
 # The tags carry two zones, built from one level the core image generates into
@@ -160,6 +161,7 @@ $files = [
   'RiftalItems.phar' => ['RiftalItems', 'RiftalContracts'],
   'RiftalRares.phar' => ['RiftalRares', 'RiftalContracts, RiftalAccounts, RiftalItems'],
   'RiftalWelcome.phar' => ['RiftalWelcome', 'RiftalContracts, RiftalAccounts'],
+  'RiftalEnchants.phar' => ['RiftalEnchants', 'RiftalContracts, RiftalItems'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
@@ -630,7 +632,11 @@ else
   fail "the differing zone was not logged as '$want_differs': $(grep -E 'LEVEL' "$log_n")"
 fi
 
-check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome" 1.0.0
+# A config.yml an earlier build saved, which the boot below must not keep. The
+# stub plugins save none, so any left afterwards is this one.
+docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
+  'for p in RiftalAnvil RiftalEnchants; do mkdir -p /data/plugin_data/$p && echo "enchants: {}" >/data/plugin_data/$p/config.yml && touch /data/plugin_data/$p/other; done'
+check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants" 1.0.0
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
   /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml \
   /data/plugin_data/RiftalRares/config.yml /data/plugin_data/RiftalWelcome/config.yml)"
@@ -664,11 +670,11 @@ else
   fail "the twelve rendered configs are: $cfg"
 fi
 stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
-  'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo -type f 2>/dev/null; true')"
-if [ -z "$stray" ]; then
-  pass "Anvil and Logo, enabled, have no file in their data folders"
+  'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo /data/plugin_data/RiftalEnchants -type f 2>/dev/null; true' | sort)"
+if [ "$stray" = "$(printf '%s\n' /data/plugin_data/RiftalAnvil/other /data/plugin_data/RiftalEnchants/other)" ]; then
+  pass "the Anvil and Enchants config.yml did not survive the boot, the file beside each did, and Logo has none"
 else
-  fail "files in the Anvil or Logo data folders: $stray"
+  fail "the files in the Anvil, Logo and Enchants data folders are: $stray"
 fi
 
 # $1 a config. Prints what the start command renders from it in these boots.

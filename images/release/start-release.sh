@@ -9,16 +9,16 @@
 # database (spec 030), and an instance without RiftalItems decodes a stored
 # riftal: item as air (spec 036). The instance adds RiftalMines, RiftalRanks,
 # RiftalCells, RiftalEconomy, RiftalGangs, RiftalRiots, RiftalPlots, RiftalAnvil,
-# RiftalLogo, RiftalRares and RiftalWelcome by naming them in RIFTAL_PLUGINS,
-# separated by spaces or commas.
+# RiftalLogo, RiftalRares, RiftalWelcome and RiftalEnchants by naming them in
+# RIFTAL_PLUGINS, separated by spaces or commas.
 # Each plugin with a database login has its config go to /data/plugin_data on
 # every boot with the database host and schema from RIFTAL_DB_HOST and
 # RIFTAL_DB_SCHEMA, and an image config it would render without exactly one host
 # line and one schema line to rewrite stops the boot. The password of each plugin's
 # login comes only from RIFTAL_DB_PASSWORD_<PLUGIN> (ADR 008) and a missing one
 # stops the boot here, because a plugin that fails to enable takes the whole
-# server down. RiftalAnvil and RiftalLogo have no login, so they get no
-# password, no config and no file from this script. A missing or invalid
+# server down. RiftalAnvil, RiftalLogo and RiftalEnchants have no login, so
+# they get no password and no rendered config. A missing or invalid
 # INSTANCE_ID stops the boot for the same reason as a missing password. /data is
 # untouched until every check has passed. A file under /data that pocketmine does
 # not own is named in a warning and the boot goes on.
@@ -73,8 +73,8 @@ set -euo pipefail
 
 ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects RiftalItems)
-OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome)
-NO_LOGIN=(RiftalAnvil RiftalLogo)
+OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants)
+NO_LOGIN=(RiftalAnvil RiftalLogo RiftalEnchants)
 SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalNetherNetTimeout.php RiftalHeartbeat.php)
 BOOT=$ROOT/boot
 DIGESTS=$BOOT/etc-riftal.sha256
@@ -376,6 +376,10 @@ for name in "${with_login[@]}"; do
 		-e "s/^  schema: .*/  schema: \"$RIFTAL_DB_SCHEMA\"/" \
 		"$config" >"/data/plugin_data/$name/config.yml"
 done
+
+# RiftalAnvil and RiftalEnchants save their phar's config.yml only where none
+# exists, so a file kept on the volume would override this image's.
+rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml
 
 for zone in "${zones[@]}"; do
 	if [ -e "/data/worlds/$zone" ]; then

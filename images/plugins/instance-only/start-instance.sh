@@ -6,9 +6,10 @@
 # shares, so the roster is assembled in the container's own disposable
 # filesystem: every plugin at the top of /plugins, plus RiftalMines.phar,
 # RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
-# RiftalCells.phar, RiftalEffects.phar, RiftalRares.phar, RiftalWelcome.phar
-# and RiftalLogo.phar once built. It mounts nothing and runs as uid 1000, so
-# /data/plugin_data on a fresh volume stays writable by PocketMine.
+# RiftalCells.phar, RiftalEffects.phar, RiftalRares.phar, RiftalWelcome.phar,
+# RiftalEnchants.phar and RiftalLogo.phar once built. It mounts nothing and runs
+# as uid 1000, so /data/plugin_data on a fresh volume stays writable by
+# PocketMine.
 # RiftalItems.phar sits at the top of /plugins, so its config and login are
 # handled here without a phar beside this script.
 #
@@ -210,11 +211,22 @@ if [ -f "$here/RiftalWelcome.phar" ]; then
 	cp "$here/RiftalWelcome.phar" "$roster/"
 fi
 
+if [ -f "$here/RiftalEnchants.phar" ]; then
+	# RiftalEnchants declares depend: [RiftalContracts, RiftalItems], both at the
+	# top of /plugins (spec 037). It holds no table, so it has no login, and its
+	# config.yml is the one the phar saves.
+	cp "$here/RiftalEnchants.phar" "$roster/"
+fi
+
 if [ -f "$here/RiftalLogo.phar" ]; then
 	# RiftalLogo opens no database connection and carries no login, so nothing
 	# is rendered onto the volume.
 	cp "$here/RiftalLogo.phar" "$roster/"
 fi
+
+# RiftalAnvil and RiftalEnchants save their phar's config.yml only where none
+# exists, so a file kept on the volume would override the build being started.
+rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml
 
 # RIFTAL_RESOURCE_PACK=on stages the packs in /plugins/resource_packs into
 # /data/resource_packs, with the resource_packs.yml that forces them, so a

@@ -214,7 +214,7 @@ for call in 'run -d --name riftal_smoke_rb_[0-9]+_instance ' 'run --rm .*run-mig
   done
   if [ -z "$missing" ]; then pass "every instance's logins are on: $call"; else fail "$call lacks$missing"; fi
 done
-calls_have "no login is provisioned for RiftalAnvil or RiftalLogo" "$d" '!RIFTAL_DB_PASSWORD_(ANVIL|LOGO)'
+calls_have "no login is provisioned for RiftalAnvil, RiftalLogo or RiftalEnchants" "$d" '!RIFTAL_DB_PASSWORD_(ANVIL|LOGO|ENCHANTS)'
 calls_have "nothing is published" "$d" '!(^| )(-p|--publish)[ =]'
 calls_have "nothing is privileged or on the host network" "$d" '!--privileged|--network host|--cap-add'
 calls_have "no container, volume or network lacks the smoke prefix" "$d" '!(--name|network create --internal|volume create) [^r]'

@@ -150,7 +150,8 @@ logged "volume rm -f riftal_smoke_level_pit" && pass "volumes are removed after 
 
 # The plugin.yml names riftal-game has, one folder each; lib has no plugin.yml.
 real="accounts:RiftalAccounts anvil:RiftalAnvil cells:RiftalCells contracts:RiftalContracts custody:RiftalCustody
-designbridge:DesignBridge economy:RiftalEconomy effects:RiftalEffects gangs:RiftalGangs logo:RiftalLogo
+designbridge:DesignBridge economy:RiftalEconomy effects:RiftalEffects enchants:RiftalEnchants
+gangs:RiftalGangs logo:RiftalLogo
 items:RiftalItems mines:RiftalMines plots:RiftalPlots ranks:RiftalRanks rares:RiftalRares riots:RiftalRiots
 welcome:RiftalWelcome"
 mkdir -p "$TMP/real/game" "$TMP/real/phars"
@@ -161,13 +162,13 @@ for pair in $real lib:; do
   printf 'phar' > "$TMP/real/phars/$folder.phar"
 done
 got="$(GAME_DIR="$TMP/real/game" PHARS_DIR="$TMP/real/phars" bash -c '. "$1"; name_phars; ls "$PHARS_DIR/named"' _ "$SCRIPT" | tr '\n' ' ')"
-want="DesignBridge.phar RiftalAccounts.phar RiftalAnvil.phar RiftalCells.phar RiftalCustody.phar RiftalEconomy.phar RiftalEffects.phar RiftalGangs.phar RiftalItems.phar RiftalLogo.phar RiftalMines.phar RiftalPlots.phar RiftalRanks.phar RiftalRares.phar RiftalRiots.phar RiftalWelcome.phar contracts.phar "
+want="DesignBridge.phar RiftalAccounts.phar RiftalAnvil.phar RiftalCells.phar RiftalCustody.phar RiftalEconomy.phar RiftalEffects.phar RiftalEnchants.phar RiftalGangs.phar RiftalItems.phar RiftalLogo.phar RiftalMines.phar RiftalPlots.phar RiftalRanks.phar RiftalRares.phar RiftalRiots.phar RiftalWelcome.phar contracts.phar "
 [ "$got" = "$want" ] && pass "phars are named for their plugins, contracts.phar for the contracts folder, lib skipped" || fail "named phars: $got"
 missing=""
-for name in RiftalCustody RiftalAccounts contracts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalItems RiftalRares RiftalWelcome; do
+for name in RiftalCustody RiftalAccounts contracts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalItems RiftalRares RiftalWelcome RiftalEnchants; do
   [[ " $got " == *" $name.phar "* ]] || missing+=" $name.phar"
 done
-[ -z "$missing" ] && pass "the sixteen phars release-image.sh requires are all produced" || fail "missing${missing}"
+[ -z "$missing" ] && pass "the seventeen phars release-image.sh requires are all produced" || fail "missing${missing}"
 
 rm "$TMP/plugins/DevTools.phar"
 run_venue x relock "$PIN" "$ID"

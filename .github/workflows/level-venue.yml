@@ -94,7 +94,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Riftal-Games/riftal-game
-          ref: 2adc3c19a5e0745e45832fe247fc4411526fea8a
+          ref: a21fadcb77eb339fb99212f1a454734417b19ce7
           path: .game-src
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
