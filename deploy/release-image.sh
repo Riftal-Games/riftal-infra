@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the thirteen production phars in
+# pinned by images/core-image.sha plus the fourteen production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS and CAPTURE_SCRIPT go
 # in the same place, and a build without the latter is refused.
@@ -83,7 +83,7 @@ REQUIRED_PHARS=(
   RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar
   RiftalMines.phar RiftalRanks.phar RiftalCells.phar RiftalEconomy.phar
   RiftalGangs.phar RiftalRiots.phar RiftalPlots.phar RiftalAnvil.phar
-  RiftalLogo.phar
+  RiftalLogo.phar RiftalItems.phar
 )
 
 # Script plugins read from images/plugins in this repository. The phars come
@@ -129,6 +129,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/rollback-check.sh deploy/rollback-selftest.sh migrations/selftest.sh
   images/core-image.sh images/core-image-selftest.sh
   images/custody-selftest.sh images/devtools-image.sh images/dump-login-selftest.sh
+  images/items-selftest.sh
   images/refresh-riftal-game-snapshot.sh images/resource-pack-selftest.sh
   deploy/alpha-selftest.sh deploy/alpha-selftest-lib.sh deploy/alpha-selftest-lib-selftest.sh
   deploy/secrets-check.sh deploy/secrets-selftest.sh

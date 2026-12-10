@@ -55,7 +55,8 @@ wslc run -d -i --name riftal-instance-b --network riftal-dev \
   -e "POCKETMINE_ARGS=--level-name=plots_b --level-type=flat --xbox-auth=false --motd=riftal-dev-b --riftal-dev-bots=on --auto-report.enabled=0 --auto-updater.enabled=0 --memory.global-limit=1536" \
   local-pocketmine-mp bash /plugins/restart/boot-gate.sh \
   bash /plugins/deliver-world-index.sh bash /plugins/deliver-pit-index.sh \
-  bash /plugins/require-accounts.sh bash /plugins/require-custody.sh \
+  bash /plugins/require-accounts.sh bash /plugins/require-items.sh \
+  bash /plugins/require-custody.sh \
   bash /plugins/instance-b/start.sh
 
 wslc logs riftal-instance-b
@@ -91,7 +92,8 @@ writable layer, and a manual start comes long after the last one
 empty, so build it first (`images/README.md`, RiftalCustody), and
 `require-accounts.sh` does the same for `RiftalAccounts.phar`,
 `contracts.phar` and `RIFTAL_DB_PASSWORD_ACCOUNTS` (`images/README.md`,
-RiftalAccounts). `images/plugins/instance-b/start.sh` loads
+RiftalAccounts), and `require-items.sh` for `RiftalItems.phar`
+(`images/README.md`, RiftalItems). `images/plugins/instance-b/start.sh` loads
 `RiftalEconomy.phar`, `RiftalPlots.phar` and `RiftalEffects.phar` from
 `images/plugins/instance-only/` once built, and then stops the boot without
 `RIFTAL_DB_PASSWORD_ECONOMY`, `RIFTAL_DB_PASSWORD_PLOTS` or

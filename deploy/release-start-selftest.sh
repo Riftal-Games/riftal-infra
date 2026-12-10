@@ -155,6 +155,7 @@ $files = [
   'RiftalPlots.phar' => ['RiftalPlots', 'RiftalContracts'],
   'RiftalAnvil.phar' => ['RiftalAnvil', 'RiftalContracts'],
   'RiftalLogo.phar' => ['RiftalLogo', 'RiftalContracts'],
+  'RiftalItems.phar' => ['RiftalItems', 'RiftalContracts'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
@@ -448,7 +449,7 @@ boot() {
 # $1 tag, $2 RIFTAL_PLUGINS, $3 version the tag's stub phars carry.
 check_boot() {
   local tag="$1" plugins="$2" version="$3" log="$work/boot-$1-$$.log"
-  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar "${SHIPPED_PLUGINS[@]}" RiftalCapture.php) p
+  local label want_roster got_roster want_enabled got_enabled files=(RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar RiftalItems.phar "${SHIPPED_PLUGINS[@]}" RiftalCapture.php) p
   for p in ${plugins//,/ }; do files+=("$p.phar"); done
   boot "$tag" "$plugins" "$log"
 
