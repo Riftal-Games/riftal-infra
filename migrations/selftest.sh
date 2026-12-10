@@ -89,7 +89,7 @@ docker exec "$CONTAINER" mysql -uroot -pselftest -e \
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=66
+EXPECTED_ASSERTIONS=76
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 # The closing summary lists these titles, so a new section cannot be left out of it.
@@ -790,9 +790,103 @@ else
   cat "$LOGS"/out-prov-backup-trg-trust.log
 fi
 
+section "the items, rares and welcome logins hold only their own privileges and cannot read each other's tables"
+PW_I=selftestPasswordItems0000008
+PW_R=selftestPasswordRares0000009
+PW_W=selftestPasswordWelcome00010
+SCHEMA=riftal_selftest_logins
+docker exec "$CONTAINER" mysql -uroot -pselftest -e "CREATE DATABASE $SCHEMA" 2>/dev/null
+
+# $1 login, $2 password, $3 SQL.
+in_logins() {
+  docker exec -e MYSQL_PWD="$2" "$CONTAINER" mysql -h 127.0.0.1 -u"$1" -N -B "$SCHEMA" -e "$3"
+}
+# $1 login, $2 password, then each privilege as SHOW GRANTS spells it between
+# GRANT and TO. Anything the login holds beyond these fails.
+holds_only() {
+  local login="$1" pw="$2" want got
+  shift 2
+  want="$({
+    printf 'GRANT USAGE ON *.* TO `%s`@`%%`\n' "$login"
+    printf "GRANT %s TO \`$login\`@\`%%\`\n" "$@"
+    printf 'GRANT `riftal_role_%s`@`%%` TO `%s`@`%%`\n' "$login" "$login"
+  } | sort)"
+  got="$(in_logins "$login" "$pw" 'SHOW GRANTS' 2>&1 | sort)"
+  if [ "$got" = "$want" ]; then
+    pass "$login holds exactly the privileges its spec names"
+  else
+    fail "$login does not hold exactly its privileges"
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
+  fi
+}
+# $1 login, $2 password, then the tables of other plugins. Only ERROR 1142, a
+# refused privilege, counts as a refusal.
+refused_reads() {
+  local login="$1" pw="$2" table out bad=()
+  shift 2
+  for table in "$@"; do
+    out="$(in_logins "$login" "$pw" "SELECT COUNT(*) FROM $table" 2>&1 || true)"
+    [[ "$out" == *"ERROR 1142"* ]] || bad+=("$table: $out")
+  done
+  if [ "${#bad[@]}" -eq 0 ]; then
+    pass "$login is refused a read of $*"
+  else
+    fail "$login was not refused: ${bad[*]}"
+  fi
+}
+
+logins_rc=0
+run_migrations "$FIXTURES/logins" "$SCHEMA" "selftest-prov-logins-$SUFFIX" \
+  -v "$FIXTURES/logins-grants:/grants:ro" -e GRANTS_FILE=/grants/grants.sql \
+  -e RIFTAL_DB_PASSWORD_ITEMS="$PW_I" -e RIFTAL_DB_PASSWORD_RARES="$PW_R" \
+  -e RIFTAL_DB_PASSWORD_WELCOME="$PW_W" >"$LOGS"/out-prov-logins.log 2>&1 || logins_rc=$?
+applied_ids="$(query "$SCHEMA" "SELECT GROUP_CONCAT(LEFT(id, 4) ORDER BY id) FROM schema_migrations")"
+if [ "$logins_rc" -eq 0 ] && [ "$applied_ids" = "0001,0048,0049,0050,0051" ]; then
+  pass "0048 to 0051 apply and the three logins are provisioned"
+else
+  fail "expected exit 0 with 0048 to 0051 applied, got exit $logins_rc, applied: $applied_ids"
+  cat "$LOGS"/out-prov-logins.log
+fi
+
+on="ON \`$SCHEMA\`"
+holds_only items "$PW_I" "SELECT, INSERT $on.\`item_registry\`"
+holds_only rares "$PW_R" \
+  "SELECT $on.\`rare_seeds\`" "SELECT $on.\`rare_caps\`" "SELECT $on.\`rare_ledger\`" \
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_seed_claim\`" \
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_break_claim\`" \
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_serial_move\`" \
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_seed_place\`" \
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_seed_lose\`"
+holds_only welcome "$PW_W" "SELECT, INSERT, UPDATE (\`step\`) $on.\`account_onboarding\`"
+
+seen="$(in_logins items "$PW_I" "INSERT IGNORE INTO item_registry (registry_version, ids_sha256, ids) VALUES (1, REPEAT('a', 64), 'riftal:x'); SELECT COUNT(*) FROM item_registry" 2>&1 || true)"
+if [ "$seen" = "1" ]; then
+  pass "items writes its registry row and reads it back"
+else
+  fail "items should write and read item_registry, got: $seen"
+fi
+seen="$(in_logins rares "$PW_R" "SET @o = NULL; CALL rare_serial_move('none', 'live', 'burned', NULL, NULL, UUID(), @o); SELECT @o, (SELECT COUNT(*) FROM rare_seeds), (SELECT COUNT(*) FROM rare_caps), (SELECT COUNT(*) FROM rare_ledger)" 2>&1 || true)"
+if [ "$seen" = "$(printf 'unknown_serial\t0\t0\t0')" ]; then
+  pass "rares calls a procedure and reads its three tables"
+else
+  fail "rares should call rare_serial_move and read its tables, got: $seen"
+fi
+query "$SCHEMA" 'INSERT INTO accounts (id) VALUES (1)'
+upsert="INSERT INTO account_onboarding (account_id, step) VALUES (1, %s) AS reached ON DUPLICATE KEY UPDATE step = GREATEST(account_onboarding.step, reached.step)"
+seen="$(in_logins welcome "$PW_W" "$(printf "$upsert" 3); $(printf "$upsert" 2); SELECT step FROM account_onboarding" 2>&1 || true)"
+if [ "$seen" = "3" ]; then
+  pass "welcome inserts, updates and reads its onboarding row"
+else
+  fail "welcome should upsert account_onboarding and read step 3, got: $seen"
+fi
+
+refused_reads items "$PW_I" accounts rare_seeds rare_caps rare_ledger account_onboarding
+refused_reads rares "$PW_R" accounts item_registry account_onboarding
+refused_reads welcome "$PW_W" accounts item_registry rare_seeds rare_caps rare_ledger
+
 section "no provisioning run ever prints a password"
 if grep -l -e "$PW_A" -e "$PW_B" -e "$PW_C" -e "$PW_D" -e "$PW_E" -e "$PW_T" -e 'Quote00001' -e selftestShort1 \
-     "$LOGS"/out-prov*.log; then
+     -e "$PW_I" -e "$PW_R" -e "$PW_W" "$LOGS"/out-prov*.log; then
   fail "a password appeared in the log files above"
 else
   pass "no password in any provisioning log"
