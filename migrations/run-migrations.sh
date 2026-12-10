@@ -3,7 +3,7 @@
 # then, under the same lock, provisions the per-plugin logins of ADR 008
 # (riftal-pm docs/decisions/008-per-plugin-mysql-users.md, item 4) and the
 # `backup` login ../deploy/backup.sh dumps with (../deploy/README.md, The dump
-# login).
+# login) and the `census` login ../deploy/rare-census.sh reads with.
 #
 # The lock exists because more than one instance container can boot at once
 # against the shared database (CLAUDE.md hard rule 5: one shared database
@@ -77,14 +77,14 @@ while IFS= read -r var; do
     exit 1
   fi
   logins+=("${name,,}")
-  [ "$name" = BACKUP ] || needs_grants=1
+  [ "$name" = BACKUP ] || [ "$name" = CENSUS ] || needs_grants=1
 done < <(compgen -e | grep '^RIFTAL_DB_PASSWORD_' || true)
 
 # A run that names a grants file or provisions a plugin login depends on the
 # grants reaching the roles, and a bind mount of a missing host path arrives
 # as an empty directory rather than as nothing. Only a run asking for neither
 # may go without, which keeps the sibling-checkout default optional. The
-# backup login's role is created below, not by the grants file.
+# backup and census logins' roles are created below, not by the grants file.
 if { [ -n "$grants_explicit" ] || [ "$needs_grants" -eq 1 ]; } \
    && { [ ! -f "$GRANTS_FILE" ] || [ ! -r "$GRANTS_FILE" ]; }; then
   echo "grants file $GRANTS_FILE is not a readable regular file, and GRANTS_FILE or a plugin's RIFTAL_DB_PASSWORD_* is set" >&2
@@ -328,6 +328,21 @@ if ! printf '%s\n' \
     "GRANT SHOW_ROUTINE ON *.* TO riftal_role_backup;" | run_sql; then
   echo "creating role riftal_role_backup failed, stopping" >&2
   exit 1
+fi
+
+# The role for ../deploy/rare-census.sh, SELECT on the ledger and on the tables
+# that hold items, and nothing else. Created only when its login is asked for,
+# since a table grant fails on a schema without riftal-game's tables.
+if [[ " ${logins[*]-} " == *" census "* ]]; then
+  if ! {
+    printf '%s\n' "CREATE ROLE IF NOT EXISTS riftal_role_census;"
+    for table in rare_ledger rare_seeds cell_stash_slots gang_vault_slots listings; do
+      printf '%s\n' "GRANT SELECT ON \`$schema\`.$table TO riftal_role_census;"
+    done
+  } | run_sql; then
+    echo "creating role riftal_role_census failed, stopping" >&2
+    exit 1
+  fi
 fi
 
 for login in "${logins[@]+"${logins[@]}"}"; do

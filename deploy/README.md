@@ -465,6 +465,52 @@ A log left out of the middle of the list makes two stops look consecutive or
 hides one between them, so give it every lifetime in order.
 `custody-alert-check-selftest.sh` proves each rule in CI against fixture logs.
 
+## Rare census
+
+`rare-census.sh` reads `rare_ledger` against every row that holds an item:
+`cell_stash_slots`, `gang_vault_slots` and the `listings` nobody has collected
+(riftal-pm spec 035). It reads all of them in one read-only consistent
+snapshot, and it finds a serial by walking each item's NBT, container contents
+included. It prints:
+
+- `RARE CENSUS DOUBLED:` a serial held more than once, with each place
+  (`stash/<account>:<slot>`, `gang_vault/<gang>:<slot>`,
+  `auction_house/<listing>`). Exit 1.
+- `RARE CENSUS UNREADABLE:` a row that holds a serial tag and is not a whole
+  item. Exit 2.
+- `RARE CENSUS STORED WITH NO ROW:` a `stored` serial no row holds. No plugin
+  moves a serial in one transaction with its item, so this is a move in flight,
+  or an item a failure destroyed. Read it against `changed_at` and run again.
+  The exit status does not change.
+- `RARE CENSUS DAY:` the serials minted and burned per cap day, shard and
+  material, beside the shard's cap, marked `OVER CAP` above it. Only embers and
+  cores carry a serial, so Rift Shards are not counted.
+
+The caps and the day rollover come from the `config.yml` named by
+`RARES_CONFIG`. A running build takes them from its RiftalRares phar, so read
+them from the release image of the tag in use. The login is `census`, which
+holds `SELECT` on the five tables and nothing else. Provision it once with the
+migration runner, after the release's migrations have run, with
+`RIFTAL_DB_PASSWORD_CENSUS` added to the secrets file; run it again to rotate
+the password. With `TAG`, `NET`, the database name in `MYSQL_DATABASE`, a
+release directory `REL`, and `MYSQL_PASSWORD` and `RIFTAL_DB_PASSWORD_CENSUS`
+exported:
+
+```bash
+docker run --rm -m 1g --cpus 1 --user root --network "$NET" \
+  -e MYSQL_HOST=mysql -e MYSQL_PASSWORD -e MYSQL_DATABASE -e RIFTAL_DB_PASSWORD_CENSUS \
+  "riftal/backup:$TAG" bash /opt/riftal/ops/migrations/run-migrations.sh
+docker run --rm -m 1g --cpus 1 --network none --entrypoint php "riftal/pocketmine-mp:$TAG" -r \
+  'readfile("phar:///opt/riftal/plugins/RiftalRares.phar/resources/config.yml");' >"$REL/rares.yml"
+MYSQL_PASSWORD="$RIFTAL_DB_PASSWORD_CENSUS" docker run --rm -m 1g --cpus 1 --network "$NET" \
+  -e MYSQL_HOST=mysql -e MYSQL_PASSWORD -e MYSQL_DATABASE -e RARES_CONFIG=/rares.yml \
+  -v "$REL/rares.yml:/rares.yml:ro" "riftal/backup:$TAG" bash /opt/riftal/ops/deploy/rare-census.sh
+```
+
+`rare-census-selftest.sh` runs in CI against `mysql:8` with
+`rare-census-fixture.sql`, a copy of the tables, and item bytes the pinned core
+wrote.
+
 ## Grants REVOKE check
 
 `grants-revoke-check.sh <new-grants.sql> <release-tag> [<tag>=<grants.sql> ...]`
@@ -1006,12 +1052,12 @@ container on it never runs without an explicit command, which replaces that
 default. All of it is owned by root,
 scripts 0555, other files 0444, directories 0755.
 
-- `/opt/riftal/ops/`, which mirrors this repository's paths: the 14 scripts of
+- `/opt/riftal/ops/`, which mirrors this repository's paths: the 15 scripts of
   `HOST_SCRIPTS` (`deploy/backup.sh`, `backup-loop.sh`, `restore.sh`, `wipe.sh`,
   `wipe-volumes.sh`, `wipe-check.sh`, `wipe-lib.sh`, `binlog-check.sh`,
   `custody-alert-check.sh`, `grants-revoke-check.sh`, `write-latency-probe.sh`,
-  `write-latency-check.sh`, `migrations/run-migrations.sh` and
-  `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
+  `write-latency-check.sh`, `rare-census.sh`, `migrations/run-migrations.sh`
+  and `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
   `deploy/*.md` that git tracks at the commit (an untracked file is never
   carried), `migrations/README.md`, `images/README.md` and
   `designer/levels/<zone>.lock.json` for every lock.

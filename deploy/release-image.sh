@@ -108,7 +108,7 @@ HOST_SCRIPTS=(
   deploy/backup.sh deploy/backup-loop.sh deploy/restore.sh deploy/wipe.sh
   deploy/wipe-volumes.sh deploy/wipe-check.sh deploy/wipe-lib.sh deploy/binlog-check.sh
   deploy/custody-alert-check.sh deploy/grants-revoke-check.sh
-  deploy/write-latency-probe.sh deploy/write-latency-check.sh
+  deploy/write-latency-probe.sh deploy/write-latency-check.sh deploy/rare-census.sh
   migrations/run-migrations.sh images/loads-check.sh
 )
 
@@ -118,7 +118,7 @@ HOST_SCRIPTS=(
 NOT_CARRIED_SCRIPTS=(
   deploy/bot-proofs.sh deploy/capture-proofs.sh deploy/instance-levels-check.sh
   deploy/ops-image-selftest.sh deploy/release-image.sh deploy/release-fixture.sh
-  deploy/binlog-selftest.sh deploy/custody-alert-check-selftest.sh
+  deploy/binlog-selftest.sh deploy/custody-alert-check-selftest.sh deploy/rare-census-selftest.sh
   deploy/grants-revoke-check-selftest.sh deploy/instance-levels-check-selftest.sh
   deploy/level-replace-selftest.sh deploy/release-image-selftest.sh
   deploy/release-start-selftest.sh deploy/restore-selftest.sh deploy/selftest.sh

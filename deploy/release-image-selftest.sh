@@ -55,7 +55,7 @@
 # from the checkout, a MIGRATIONS_DIR with no .sql file and one holding a file
 # that cannot be copied, and an existing ops image tag is refused. The ops image
 # is on ubuntu 24.04, carries the runbooks git tracks and no untracked one, and
-# HOST_SCRIPTS is ADR 045's list of 13 and wipe-lib.sh.
+# HOST_SCRIPTS is ADR 045's list of 13, wipe-lib.sh and rare-census.sh.
 # Builds on the local daemon under riftal_smoke_ names and removes them. Needs
 # the core image pinned in images/core-image.sha.
 set -euo pipefail
@@ -356,10 +356,10 @@ fi
 adr_host="deploy/backup.sh deploy/backup-loop.sh deploy/restore.sh deploy/wipe.sh deploy/wipe-volumes.sh
   deploy/wipe-check.sh deploy/wipe-lib.sh deploy/binlog-check.sh deploy/custody-alert-check.sh
   deploy/grants-revoke-check.sh deploy/write-latency-probe.sh deploy/write-latency-check.sh
-  migrations/run-migrations.sh images/loads-check.sh"
+  migrations/run-migrations.sh images/loads-check.sh deploy/rare-census.sh"
 # shellcheck disable=SC2086
 if [ "$(printf '%s\n' "${HOST_SCRIPTS[@]}" | LC_ALL=C sort)" = "$(printf '%s\n' $adr_host | LC_ALL=C sort)" ]; then
-  pass "HOST_SCRIPTS is the 13 scripts ADR 045 item 1 lists and wipe-lib.sh, which two of them source"
+  pass "HOST_SCRIPTS is the 13 scripts ADR 045 item 1 lists, wipe-lib.sh, which two of them source, and rare-census.sh"
 else
   fail "HOST_SCRIPTS is not ADR 045's list: ${HOST_SCRIPTS[*]}"
 fi
