@@ -35,12 +35,14 @@ MINES_PW=selftestMinesPassword0001
 PLOTS_PW=selftestPlotsPassword0001
 CELLS_PW=selftestCellsPassword0001
 EFFECTS_PW=selftestEffectsPassword01
-printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\n' \
-  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" > "$work/env"
+RARES_PW=selftestRaresPassword0001
+WELCOME_PW=selftestWelcomePassword01
+printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\nRIFTAL_DB_PASSWORD_RARES=%s\nRIFTAL_DB_PASSWORD_WELCOME=%s\n' \
+  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" "$RARES_PW" "$WELCOME_PW" > "$work/env"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=187
+EXPECTED_ASSERTIONS=199
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -194,7 +196,8 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # the volume holds one an earlier boot rendered as root. With RANKS set,
 # RiftalRanks.phar is built, with ECONOMY set, RiftalEconomy.phar, and with
 # PLOTS set, RiftalPlots.phar, with GANGS set, RiftalGangs.phar, and with
-# CELLS set, RiftalCells.phar, and with EFFECTS set, RiftalEffects.phar.
+# CELLS set, RiftalCells.phar, and with EFFECTS set, RiftalEffects.phar, with
+# RARES set, RiftalRares.phar, and with WELCOME set, RiftalWelcome.phar.
 ROOT_PW=rootPasswordFromAnEarlierBoot
 boot() {
   local owner="$1" root="$work/boot"
@@ -204,7 +207,14 @@ boot() {
   : > "$root/plugins/Cached.phar"
   cp "$DIR/render-config.sh" "$DIR/RiftalMines.config.yml.template" "$DIR/RiftalRanks.config.yml" \
     "$DIR/RiftalEconomy.config.yml" "$DIR/RiftalPlots.config.yml" "$DIR/RiftalGangs.config.yml" \
-    "$DIR/RiftalCells.config.yml" "$DIR/RiftalEffects.config.yml" "$root/"
+    "$DIR/RiftalCells.config.yml" "$DIR/RiftalEffects.config.yml" "$DIR/RiftalRares.config.yml" \
+    "$DIR/RiftalWelcome.config.yml" "$root/"
+  if [ -n "${RARES:-}" ]; then
+    : > "$root/RiftalRares.phar"
+  fi
+  if [ -n "${WELCOME:-}" ]; then
+    : > "$root/RiftalWelcome.phar"
+  fi
   if [ -n "${MINES:-}" ]; then
     : > "$root/RiftalMines.phar"
     : > "$root/plugins/contracts.phar"
@@ -397,6 +407,31 @@ check "with RiftalEffects.phar built, an unset RIFTAL_DB_PASSWORD_EFFECTS stops 
   '! EFFECTS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_EFFECTS is not set" "$b/out"'
 check "without RiftalEffects.phar, no effects config lands and no effects password is needed" \
   'boot "$me" && [ ! -e "$effects_on_volume" ] && ! grep -q RiftalEffects "$b/roster"'
+
+printf '\n== RiftalRares and RiftalWelcome load on `instance` alone, each as its own login (riftal-infra#1662)\n'
+for pit_plugin in Rares:RARES Welcome:WELCOME; do
+  name="Riftal${pit_plugin%%:*}"
+  flag="${pit_plugin#*:}"
+  login="${flag,,}"
+  password="${flag}_PW"
+  config="$DIR/$name.config.yml"
+  on_volume="$b/data/plugin_data/$name/config.yml"
+  check "the $login config is a database section alone, naming the compose mysql, its schema and the $login login, with no password" \
+    '[ "$(grep -E "^[^[:space:]#]" "$config")" = "database:" ] &&
+      [ "$(db host "$config")" = mysql ] && [ "$(db username "$config")" = "$login" ] &&
+      [ "$(db schema "$config")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+      grep -qx "  password: \"\"" "$config"'
+  check "instance gets RIFTAL_DB_PASSWORD_$flag from images/.env and instance-b gets none" \
+    'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_$flag == \"${!password}\"
+      and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_$flag == null" <<<"$real" >/dev/null'
+  check "with $name.phar built, the tracked config lands on the volume with no password and the phar joins the roster" \
+    'declare -x "$flag=1" && boot "$me" "RIFTAL_DB_PASSWORD_$flag=${!password}" && grep -qx "$name.phar" "$b/roster" &&
+      cmp -s "$config" "$on_volume" && ! grep -rqF "${!password}" "$b/data"'
+  check "with $name.phar built, an unset RIFTAL_DB_PASSWORD_$flag stops the boot before php, naming it" \
+    'declare -x "$flag=1" && ! boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_$flag is not set" "$b/out"'
+  check "without $name.phar, no $login config lands and no $login password is needed" \
+    'boot "$me" && [ ! -e "$on_volume" ] && ! grep -q "$name" "$b/roster"'
+done
 
 printf '\n== RiftalLogo joins the roster when built and is absent otherwise (riftal-infra#1534)\n'
 check "with RiftalLogo.phar built it joins the roster" \
@@ -618,16 +653,16 @@ pit_deliver() {
 # different copy of, a file the pit manifest names.
 unfilled() {
   local plugin file
-  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects; do
+  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome; do
     while read -r _ file; do
       cmp -s "$PIT_DIR/$file" "$work/pit-deliver/data/plugin_data/$plugin/$file" || { echo "$plugin"; break; }
     done < "$PIT_DIR/pit.sha256"
   done
 }
-check "RiftalMines, RiftalRanks, RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects each get the pit index and all 15 sets byte for byte, and the start command runs" \
+check "every plugin the delivery serves gets the pit index and all 15 sets byte for byte, and the start command runs" \
   '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 16 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
     [ -z "$(unfilled)" ] && [ "$(cat "$work/pit-deliver/out")" = "a|b c|" ]'
-for skipped in RiftalGangs RiftalRiots RiftalEffects; do
+for skipped in RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome; do
   check "a pit delivery that skips $skipped is caught" \
     'sed "/^for plugin in /s/ $skipped//" "$DIR/../deliver-pit-index.sh" > "$work/skips.sh" &&
       ! cmp -s "$DIR/../deliver-pit-index.sh" "$work/skips.sh" && pit_deliver "$work/skips.sh" true &&

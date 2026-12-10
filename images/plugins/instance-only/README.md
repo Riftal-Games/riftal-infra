@@ -38,11 +38,12 @@ fails on either.
 
 `*.phar` is gitignored by the repo root's `.gitignore`, and
 `RiftalMines.config.yml` by this folder's own, so a copy edited by hand to
-hold a database password is never committed. Seven config files are tracked:
+hold a database password is never committed. Nine config files are tracked:
 `RiftalMines.config.yml.template`, and `RiftalRanks.config.yml`,
 `RiftalEconomy.config.yml`, `RiftalPlots.config.yml`,
-`RiftalGangs.config.yml`, `RiftalCells.config.yml` and
-`RiftalEffects.config.yml`, which hold no password because each login's comes
+`RiftalGangs.config.yml`, `RiftalCells.config.yml`,
+`RiftalEffects.config.yml`, `RiftalRares.config.yml` and
+`RiftalWelcome.config.yml`, which hold no password because each login's comes
 from the environment (see below).
 
 ## Build `RiftalMines.phar` and `contracts.phar`
@@ -344,6 +345,26 @@ naming it when it is unset. The migration runner provisions `effects` with
 `riftal_role_effects`, as for `ranks`; `player_effect_prefs` is riftal-game's
 migration 0044. A refused login does not stop the server: the plugin logs
 `effects: preferences are off` as an ERROR and every player gets Full.
+
+## `RiftalRares`, `RiftalWelcome` and their logins
+
+`RiftalRares.phar` (spec 035) and `RiftalWelcome.phar` (spec 034) work in the
+pit, so they load on `instance` alone. Build each with the recipe above,
+`rares` or `welcome` in place of `mines` in the copy loop and
+`rares:instance-only/RiftalRares` or `welcome:instance-only/RiftalWelcome` in
+place of the `mines` pair. `RiftalRares` declares
+`depend: [RiftalContracts, RiftalAccounts, RiftalItems]` and `RiftalWelcome`
+`depend: [RiftalContracts, RiftalAccounts]`, all met at the top of `plugins/`.
+
+`start-instance.sh` copies `RiftalRares.config.yml` and
+`RiftalWelcome.config.yml` into each plugin's data folder on every boot. Each
+holds the `database` section alone, so every other key is the one the phar
+ships. `deliver-pit-index.sh` puts `pit_index.json` and the position sets in the
+same folders. The passwords come from `RIFTAL_DB_PASSWORD_RARES` and
+`RIFTAL_DB_PASSWORD_WELCOME`, which compose passes `instance` alone, and the
+boot stops naming the one that is unset. The migration runner provisions `rares`
+and `welcome` with `riftal_role_rares` and `riftal_role_welcome`, which
+riftal-game's `grants.sql` creates.
 
 ## `RiftalGangs` and the `gangs` login
 

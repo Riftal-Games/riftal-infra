@@ -175,6 +175,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_MINES \
   RIFTAL_DB_PASSWORD_RANKS RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_ECONOMY \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
+  RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
   RIFTAL_DB_PASSWORD_BACKUP; do
   printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
 done >"$SECRETS")
@@ -184,9 +185,15 @@ dc config --quiet && echo secrets placed
 The pass is `secrets placed`. A file already there is kept, since MySQL takes
 its root password from the first start of an empty volume.
 
+The cited tag holds neither `RiftalRares` nor `RiftalWelcome`: its start command
+refuses an `instances/alpha/instance.env` that names them, and its `grants.sql`
+creates no role for their logins. Run it only with the compose and the
+`instance.env` of the commit that pinned it. A tag built from riftal-game
+`24bfe65` or later carries both.
+
 The launch roster in `instances/alpha/instance.env` is `RiftalMines RiftalRanks
 RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil
-RiftalLogo`, over the levels `pit lumber quarry farm plots`. Every plugin in it
+RiftalLogo RiftalRares RiftalWelcome`, over the levels `pit lumber quarry farm plots`. Every plugin in it
 but `RiftalAnvil` and `RiftalLogo` has a login, and the start command refuses
 the boot while one of those logins' secrets is missing. The file above holds
 all of them, and the two logins of the always-on `RiftalAccounts` and
@@ -669,7 +676,7 @@ The pass is all of:
   nothing written after;
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
   already applied` with the same `<n>` the bring-up's `migrate` applied, and the
-  ten `provisioned login` lines, one for each login in the secrets file but
+  twelve `provisioned login` lines, one for each login in the secrets file but
   root's: the database rows of its migration history came back;
 - the instance reads `healthy`, and LOADS passes over the instance's log since
   `$T` ("The alpha host" step 6, with `instance` for `alpha`);
@@ -996,12 +1003,13 @@ criterion 4), and is not a step here.
 
 ### Step 1. Place the secrets
 
-The alpha compose reads eleven secrets, each a `${NAME:?NAME is not set}`
+The alpha compose reads thirteen secrets, each a `${NAME:?NAME is not set}`
 (`alpha/compose.yaml`): `MYSQL_ROOT_PASSWORD`, `RIFTAL_DB_PASSWORD_ACCOUNTS`,
 `RIFTAL_DB_PASSWORD_MINES`, `RIFTAL_DB_PASSWORD_RANKS`,
 `RIFTAL_DB_PASSWORD_ECONOMY`, `RIFTAL_DB_PASSWORD_CELLS`,
 `RIFTAL_DB_PASSWORD_EFFECTS`, `RIFTAL_DB_PASSWORD_GANGS`,
-`RIFTAL_DB_PASSWORD_RIOTS`, `RIFTAL_DB_PASSWORD_PLOTS` and
+`RIFTAL_DB_PASSWORD_RIOTS`, `RIFTAL_DB_PASSWORD_PLOTS`,
+`RIFTAL_DB_PASSWORD_RARES`, `RIFTAL_DB_PASSWORD_WELCOME` and
 `RIFTAL_DB_PASSWORD_BACKUP`. The launch roster in `instances/alpha/instance.env`
 needs every login of them but backup's, and the start command refuses the boot
 while one is unset. They live only in
@@ -1017,6 +1025,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_MINES RIFTAL_DB_PASSWORD_RANKS \
   RIFTAL_DB_PASSWORD_ECONOMY RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_EFFECTS \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
+  RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
   RIFTAL_DB_PASSWORD_BACKUP; do
   printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
 done >"$SECRETS")
@@ -1075,7 +1084,7 @@ the migrations and `grants.sql` at `/opt/riftal/sql` (ADR 045 items 3 and 5).
 The pass is exit 0 with `binlog-check: PASS`, `applied <n> pending
 migration(s)` and one `provisioned login <name> with role <role>` line for each
 of `accounts`, `mines`, `ranks`, `economy`, `cells`, `effects`, `gangs`,
-`riots`, `plots` and `backup`.
+`riots`, `plots`, `rares`, `welcome` and `backup`.
 A `binlog-check` failure stops the migrations, and no instance starts.
 
 ### Step 5. Start the stack
@@ -1229,7 +1238,7 @@ The pass is all of:
   `after-marker absent`: the volume holds what it held at backup time and
   nothing written after;
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
-  already applied` with the same `<n>` step 4 applied, and the ten
+  already applied` with the same `<n>` step 4 applied, and the twelve
   `provisioned login` lines: the database came back with its history;
 - the instance reads `healthy` (step 5), and LOADS passes over the log since
   `$T` (step 6);

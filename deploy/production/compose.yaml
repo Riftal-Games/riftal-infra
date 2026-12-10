@@ -58,6 +58,8 @@ services:
       RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?set it in the env file}
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_RARES: ${RIFTAL_DB_PASSWORD_RARES:?set it in the env file}
+      RIFTAL_DB_PASSWORD_WELCOME: ${RIFTAL_DB_PASSWORD_WELCOME:?set it in the env file}
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
       RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS:?set it in the env file}
       RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS:?set it in the env file}
@@ -130,6 +132,8 @@ services:
       RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?set it in the env file}
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_RARES: ${RIFTAL_DB_PASSWORD_RARES:?set it in the env file}
+      RIFTAL_DB_PASSWORD_WELCOME: ${RIFTAL_DB_PASSWORD_WELCOME:?set it in the env file}
       RIFTAL_DB_PASSWORD_ECONOMY: ${RIFTAL_DB_PASSWORD_ECONOMY:?set it in the env file}
       RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS:?set it in the env file}
       RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS:?set it in the env file}
