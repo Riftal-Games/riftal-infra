@@ -367,6 +367,16 @@ boot stops naming the one that is unset. The migration runner provisions `rares`
 and `welcome` with `riftal_role_rares` and `riftal_role_welcome`, which
 riftal-game's `grants.sql` creates.
 
+## `RiftalEnchants`
+
+`RiftalEnchants.phar` (spec 037) runs the enchants and loads on `instance`
+alone. Build it with the recipe above, `enchants` in place of `mines` in the
+copy loop and `enchants:instance-only/RiftalEnchants` in place of the `mines`
+pair. It declares `depend: [RiftalContracts, RiftalItems]`, both met at the top
+of `plugins/`. It holds no table, so it has no login, no password and no
+tracked config: the plugin saves the phar's `config.yml` into its data folder
+on first enable, and a later build does not overwrite that file.
+
 ## `RiftalGangs` and the `gangs` login
 
 `RiftalGangs.phar`, gang founding, levels, the vault and the contested mine's

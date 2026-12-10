@@ -216,7 +216,7 @@ runs them, are:
 - a plain login named like a role does not pass as the role
 - each half of the role check refuses on its own
 - the backup login needs no grants file, reads widgets, and is denied INSERT, UPDATE, DELETE, CREATE/ALTER/DROP TABLE, LOCK TABLES, CREATE EVENT, CREATE USER and GRANT
-- the items, rares and welcome logins hold only their own privileges and cannot read each other's tables
+- the items, rares, welcome and effects logins hold only their own privileges and cannot read each other's tables
 - no provisioning run ever prints a password
 
 The provisioning sections run against `fixtures/grants/`. The role check's

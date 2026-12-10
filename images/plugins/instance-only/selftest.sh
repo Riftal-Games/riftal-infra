@@ -43,7 +43,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=204
+EXPECTED_ASSERTIONS=206
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -198,7 +198,8 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # RiftalRanks.phar is built, with ECONOMY set, RiftalEconomy.phar, and with
 # PLOTS set, RiftalPlots.phar, with GANGS set, RiftalGangs.phar, and with
 # CELLS set, RiftalCells.phar, with EFFECTS set, RiftalEffects.phar, with
-# RARES set, RiftalRares.phar, and with WELCOME set, RiftalWelcome.phar. With
+# RARES set, RiftalRares.phar, with WELCOME set, RiftalWelcome.phar, and with
+# ENCHANTS set, RiftalEnchants.phar. With
 # ITEMS set, RiftalItems.phar sits at the top of /plugins, and with UNSTAGED set
 # its config is not beside the script.
 ROOT_PW=rootPasswordFromAnEarlierBoot
@@ -248,6 +249,9 @@ boot() {
   fi
   if [ -n "${EFFECTS:-}" ]; then
     : > "$root/RiftalEffects.phar"
+  fi
+  if [ -n "${ENCHANTS:-}" ]; then
+    : > "$root/RiftalEnchants.phar"
   fi
   if [ -n "${LOGO:-}" ]; then
     : > "$root/RiftalLogo.phar"
@@ -441,6 +445,12 @@ for pit_plugin in Rares:RARES Welcome:WELCOME; do
   check "without $name.phar, no $login config lands and no $login password is needed" \
     'boot "$me" && [ ! -e "$on_volume" ] && ! grep -q "$name" "$b/roster"'
 done
+
+printf '\n== RiftalEnchants joins the roster when built, with no login (riftal-infra#1665)\n'
+check "with RiftalEnchants.phar built it joins the roster and needs no password" \
+  'ENCHANTS=1 boot "$me" && grep -qx RiftalEnchants.phar "$b/roster"'
+check "without RiftalEnchants.phar the roster has no enchants and the boot still reaches php" \
+  'boot "$me" && ! grep -q RiftalEnchants "$b/roster"'
 
 printf '\n== RiftalLogo joins the roster when built and is absent otherwise (riftal-infra#1534)\n'
 check "with RiftalLogo.phar built it joins the roster" \

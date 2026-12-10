@@ -86,7 +86,7 @@ services:
     # write to. See plugins/instance-only/README.md.
     #
     # RiftalRares and RiftalWelcome work in the pit, so they load here alone too
-    # (specs 034 and 035).
+    # (specs 034 and 035), as does RiftalEnchants (spec 037), which has no login.
     #
     # RiftalCustody loads on every instance from the top of ./plugins, and
     # require-custody.sh stops a boot where it is not built (ADR 013 item 11).

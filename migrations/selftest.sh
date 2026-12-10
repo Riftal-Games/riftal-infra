@@ -89,7 +89,7 @@ docker exec "$CONTAINER" mysql -uroot -pselftest -e \
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=76
+EXPECTED_ASSERTIONS=80
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 # The closing summary lists these titles, so a new section cannot be left out of it.
@@ -790,10 +790,11 @@ else
   cat "$LOGS"/out-prov-backup-trg-trust.log
 fi
 
-section "the items, rares and welcome logins hold only their own privileges and cannot read each other's tables"
+section "the items, rares, welcome and effects logins hold only their own privileges and cannot read each other's tables"
 PW_I=selftestPasswordItems0000008
 PW_R=selftestPasswordRares0000009
 PW_W=selftestPasswordWelcome00010
+PW_F=selftestPasswordEffects00011
 SCHEMA=riftal_selftest_logins
 docker exec "$CONTAINER" mysql -uroot -pselftest -e "CREATE DATABASE $SCHEMA" 2>/dev/null
 
@@ -839,12 +840,12 @@ logins_rc=0
 run_migrations "$FIXTURES/logins" "$SCHEMA" "selftest-prov-logins-$SUFFIX" \
   -v "$FIXTURES/logins-grants:/grants:ro" -e GRANTS_FILE=/grants/grants.sql \
   -e RIFTAL_DB_PASSWORD_ITEMS="$PW_I" -e RIFTAL_DB_PASSWORD_RARES="$PW_R" \
-  -e RIFTAL_DB_PASSWORD_WELCOME="$PW_W" >"$LOGS"/out-prov-logins.log 2>&1 || logins_rc=$?
+  -e RIFTAL_DB_PASSWORD_WELCOME="$PW_W" -e RIFTAL_DB_PASSWORD_EFFECTS="$PW_F" >"$LOGS"/out-prov-logins.log 2>&1 || logins_rc=$?
 applied_ids="$(query "$SCHEMA" "SELECT GROUP_CONCAT(LEFT(id, 4) ORDER BY id) FROM schema_migrations")"
-if [ "$logins_rc" -eq 0 ] && [ "$applied_ids" = "0001,0048,0049,0050,0051" ]; then
-  pass "0048 to 0051 apply and the three logins are provisioned"
+if [ "$logins_rc" -eq 0 ] && [ "$applied_ids" = "0001,0048,0049,0050,0051,0052,0053" ]; then
+  pass "0048 to 0053 apply and the four logins are provisioned"
 else
-  fail "expected exit 0 with 0048 to 0051 applied, got exit $logins_rc, applied: $applied_ids"
+  fail "expected exit 0 with 0048 to 0053 applied, got exit $logins_rc, applied: $applied_ids"
   cat "$LOGS"/out-prov-logins.log
 fi
 
@@ -856,8 +857,10 @@ holds_only rares "$PW_R" \
   "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_break_claim\`" \
   "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_serial_move\`" \
   "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_seed_place\`" \
-  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_seed_lose\`"
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_seed_lose\`" \
+  "EXECUTE ON PROCEDURE \`$SCHEMA\`.\`rare_vial_fill\`"
 holds_only welcome "$PW_W" "SELECT, INSERT, UPDATE (\`step\`) $on.\`account_onboarding\`"
+holds_only effects "$PW_F" "SELECT, INSERT, UPDATE (\`seen\`) $on.\`account_text_seen\`"
 
 seen="$(in_logins items "$PW_I" "INSERT IGNORE INTO item_registry (registry_version, ids_sha256, ids) VALUES (1, REPEAT('a', 64), 'riftal:x'); SELECT COUNT(*) FROM item_registry" 2>&1 || true)"
 if [ "$seen" = "1" ]; then
@@ -879,14 +882,29 @@ if [ "$seen" = "3" ]; then
 else
   fail "welcome should upsert account_onboarding and read step 3, got: $seen"
 fi
+query "$SCHEMA" 'INSERT INTO accounts (id) VALUES (2)'
+seen="$(in_logins rares "$PW_R" "SET @o = NULL; CALL rare_vial_fill('s', 'riftal:soul_vial_filled', 1, 2, 24, 1, 1, 1, 0, @o); SELECT @o" 2>&1 || true)"
+if [ "$seen" = "filled" ] && [ "$(query "$SCHEMA" 'SELECT COUNT(*) FROM rare_vial_fills')" = "1" ]; then
+  pass "rares writes a vial fill through the procedure"
+else
+  fail "rares should fill a vial through rare_vial_fill, got: $seen"
+fi
+upsert="INSERT INTO account_text_seen (account_id, text_key, seen) VALUES (1, 'k', 1) ON DUPLICATE KEY UPDATE seen = LEAST(seen + 1, 255)"
+seen="$(in_logins effects "$PW_F" "$upsert; $upsert; SELECT seen FROM account_text_seen" 2>&1 || true)"
+if [ "$seen" = "2" ]; then
+  pass "effects inserts, updates and reads its seen count"
+else
+  fail "effects should upsert account_text_seen and read 2, got: $seen"
+fi
 
-refused_reads items "$PW_I" accounts rare_seeds rare_caps rare_ledger account_onboarding
-refused_reads rares "$PW_R" accounts item_registry account_onboarding
-refused_reads welcome "$PW_W" accounts item_registry rare_seeds rare_caps rare_ledger
+refused_reads items "$PW_I" accounts rare_seeds rare_caps rare_ledger account_onboarding rare_vial_fills account_text_seen
+refused_reads rares "$PW_R" accounts item_registry account_onboarding rare_vial_fills account_text_seen
+refused_reads welcome "$PW_W" accounts item_registry rare_seeds rare_caps rare_ledger rare_vial_fills account_text_seen
+refused_reads effects "$PW_F" accounts item_registry rare_ledger account_onboarding rare_vial_fills
 
 section "no provisioning run ever prints a password"
 if grep -l -e "$PW_A" -e "$PW_B" -e "$PW_C" -e "$PW_D" -e "$PW_E" -e "$PW_T" -e 'Quote00001' -e selftestShort1 \
-     -e "$PW_I" -e "$PW_R" -e "$PW_W" "$LOGS"/out-prov*.log; then
+     -e "$PW_I" -e "$PW_R" -e "$PW_W" -e "$PW_F" "$LOGS"/out-prov*.log; then
   fail "a password appeared in the log files above"
 else
   pass "no password in any provisioning log"

@@ -40,13 +40,14 @@ only real source of those; these exist only so `selftest.sh` can prove
 - `regrant-grants/` is `definer-grants/` with a grant on `gizmos`, a table no
   fixture creates, ahead of `EXECUTE`, so the grants applied on a failed run
   must carry on past an error to restore it.
-- `logins/` holds copies of riftal-game's `0048` to `0051`, which create the
-  tables and procedures of `RiftalItems`, `RiftalRares` and `RiftalWelcome`,
-  over a stub `0001` for the `accounts` key they reference. A merged
-  migration is never edited, so the copies do not drift.
-- `logins-grants/` creates `riftal_role_items`, `riftal_role_rares` and
-  `riftal_role_welcome`, so the self-test can show each login holding only its
-  own plugin's privileges.
+- `logins/` holds copies of riftal-game's `0048` to `0053`, which create the
+  tables and procedures of `RiftalItems`, `RiftalRares`, `RiftalWelcome` and
+  the seen counts of `RiftalEffects`, over a stub `0001` for the `accounts`
+  key they reference. A merged migration is never edited, so the copies do not
+  drift.
+- `logins-grants/` creates `riftal_role_items`, `riftal_role_rares`,
+  `riftal_role_welcome` and `riftal_role_effects`, so the self-test can show
+  each login holding only the privileges its file grants.
 - `lock-reads/` holds a `mysql` function, sourced through `BASH_ENV`, that
   makes the runner's `IS_USED_LOCK` read answer NULL or fail, or its
   processlist read fail, and a `mysql` stand-in it puts first on `PATH` that
