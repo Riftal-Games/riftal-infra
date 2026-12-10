@@ -775,19 +775,22 @@ This text holds no digest: the file beside each pack is the record, and a new
 studio export replaces the pack and its file together.
 
 **2. `RiftalItems` loaded.** LOADS (step 6 of "The alpha host") must pass as
-before. Beside it, the instance's boot log from this start carries one
-enable line from `RiftalItems`, before `RiftalCustody`'s, since `custody`
-and the other item-reading plugins list it under `depend`:
+before. Beside it, the instance's boot log from this start carries the enable
+lines of `RiftalItems` and of `RiftalCells`, `RiftalEconomy`, `RiftalGangs` and
+`RiftalAnvil`, which list it under `depend`. `RiftalItems` is `load: STARTUP`
+and those four are not, so it enables before each of them. It softdepends
+`RiftalCustody`, which therefore enables first:
 
 ```sh
-dc logs --no-color --since "$T" instance | grep -nE '\]: Enabling (RiftalItems|RiftalCustody) v'
+dc logs --no-color --since "$T" instance | grep -nE \
+  '\]: Enabling Riftal(Items|Cells|Economy|Gangs|Anvil) v|/(EMERGENCY|ALERT|CRITICAL|ERROR)\].*RiftalItems'
 ```
 
-The pass is exactly one `RiftalItems` line, on a lower line number than the
-`RiftalCustody` line. No `RiftalItems` line, or a critical line from it, means
-the plugin did not enable, and the instance does not open. `loads-check.sh`
-in this tree names `RiftalCustody` only, so this read is the one that names
-`RiftalItems`.
+The pass is exactly five lines, one `Enabling` line for each of the five
+plugins, with `RiftalItems`'s on the lowest line number. A missing `Enabling`
+line, or a line above WARNING that names `RiftalItems`, is a stop, and the
+instance does not open. `loads-check.sh` in this tree names `RiftalCustody`
+only, so this read is the one that names `RiftalItems`.
 
 **3. `item_registry` holds the shipped version.** The first instance to boot
 a `registry_version` writes its row, so on a first bring-up the table is empty
