@@ -1,0 +1,19 @@
+# start-instance.sh copies this to /data/plugin_data/RiftalWelcome/config.yml on
+# every boot, and release-image.sh bakes it into the release image, so it stays
+# authoritative; PluginBase::saveDefaultConfig() never overwrites a file that
+# already exists there.
+#
+# riftal-game's welcome/resources/config.yml holds more than `database`, and the
+# plugin fills every top-level key absent here from the copy in its phar, so the
+# beats, the goal texts and the timings come from the build. The schema is the
+# one compose creates, riftal_dev. The password stays empty:
+# RiftalGames\Lib\Database\DatabaseSettings reads the welcome login's password
+# from RIFTAL_DB_PASSWORD_WELCOME in the instance's environment, and throws if
+# this file holds one too (ADR 008 item 5).
+database:
+  host: "mysql"
+  schema: "riftal_dev"
+  username: "welcome"
+  password: ""
+  port: 3306
+  worker-limit: 1
