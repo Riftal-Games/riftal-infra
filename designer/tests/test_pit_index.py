@@ -24,7 +24,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "set_4x2x3.bin"
 SCRIPT = Path(__file__).resolve().parents[2] / "images" / "plugins" / "deliver-pit-index.sh"
 BED_BLOCKS = [19140, 17916, 16668, 15492, 14388, 13356, 12324, 11292, 10404, 9348, 8508, 7740, 6900, 11718]
 CONTESTED_BLOCKS = 5824
-INDEX_PLUGINS = ("RiftalMines", "RiftalRanks", "RiftalCells", "RiftalGangs", "RiftalRiots", "RiftalEffects")
+INDEX_PLUGINS = ("RiftalMines", "RiftalRanks", "RiftalCells", "RiftalGangs", "RiftalRiots", "RiftalEffects", "RiftalRares", "RiftalWelcome")
 SETS = (*(set_name(layer) for layer in range(1, 15)), CONTESTED)
 # Bits 0, 3, 10, 17 and 20 of a 4 x 2 x 3 box at (10, 60, -3), i = ((y - oy) * 3 + (z - oz)) * 4 + (x - ox), worked by hand.
 FIXTURE_POINTS = [(10, 60, -3), (13, 60, -3), (12, 60, -1), (11, 61, -2), (10, 61, -1)]
@@ -179,7 +179,7 @@ def deliver(tmp_path: Path, pit: Path, *command: str) -> tuple[subprocess.Comple
 
 
 @needs_script
-def test_a_boot_delivers_the_index_and_all_15_sets_to_six_folders_then_starts(tmp_path: Path) -> None:
+def test_a_boot_delivers_the_index_and_all_15_sets_to_every_reader_then_starts(tmp_path: Path) -> None:
     done, data = deliver(tmp_path, OUT_DIR, "printf", "%s|", "started")
     assert (done.returncode, done.stdout) == (0, "started|")
     assert sorted(p.name for p in data.iterdir()) == sorted(INDEX_PLUGINS)

@@ -3,21 +3,22 @@
 # read-only at /etc/riftal/pit or held there by the release image, against the
 # sha256 manifest it carries, then copies pit_index.json and the 15 mine
 # position sets into the data folders of RiftalMines, RiftalRanks, RiftalCells,
-# RiftalGangs, RiftalRiots and RiftalEffects, and execs the command it was
-# given. Any file that is missing or
+# RiftalGangs, RiftalRiots, RiftalEffects, RiftalRares and RiftalWelcome, and
+# execs the command it was given. Any file that is missing or
 # differs stops the boot here, naming it, so no instance starts on a set that is
-# not the one the level was built with (riftal-infra#1507, spec 026). These are
-# the plugins that read PitGeometry, each from its own folder; RiftalEffects
-# places a player's layer with it (spec 030). RiftalCustody gets no file: it
-# learns each set from RiftalMines' declaration and keeps no copy of the bounds
-# (ADR 014 item 4). The files are identical on every instance, so a split
-# changes no map data.
+# not the one the level was built with (riftal-infra#1507, spec 026). The
+# plugins that read PitGeometry each read it from their own folder; RiftalEffects
+# places a player's layer with it (spec 030). RiftalRares gets it because the
+# index names its two supply board positions (spec 035). RiftalCustody gets no
+# file: it learns each set from RiftalMines' declaration and keeps no copy of
+# the bounds (ADR 014 item 4). The files are identical on every instance, so a
+# split changes no map data.
 set -euo pipefail
 
 src=/etc/riftal/pit
 manifest="$src/pit.sha256"
 if [ ! -f "$manifest" ]; then
-	echo "$manifest is not mounted; RiftalMines, RiftalRanks, RiftalCells, RiftalGangs, RiftalRiots and RiftalEffects have no pit index or sets to read from their data folders" >&2
+	echo "$manifest is not mounted; RiftalMines, RiftalRanks, RiftalCells, RiftalGangs, RiftalRiots, RiftalEffects, RiftalRares and RiftalWelcome have no pit index or sets to read from their data folders" >&2
 	exit 1
 fi
 
@@ -40,7 +41,7 @@ if ! report=$(cd "$src" && sha256sum --check --quiet "$manifest" 2>&1); then
 	exit 1
 fi
 
-for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects; do
+for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome; do
 	mkdir -p "/data/plugin_data/$plugin/mine_sets"
 	for file in "${files[@]}"; do
 		# The release image's sources are mode 0444, and so is the copy an

@@ -9,7 +9,8 @@
 # checks the refusals that stop a boot before PocketMine, the rendered configs,
 # the warning for a file under /data that pocketmine does not own, the resource
 # packs and the yml that forces them staged into /data, the pit
-# index and mine sets delivered into the Mines, Ranks, Cells and Effects data folders, a
+# index and mine sets delivered into the Mines, Ranks, Cells, Effects, Rares and
+# Welcome data folders, a
 # boot without them refused, and that /opt/riftal/plugins cannot be written by
 # the server's user. RiftalCapture is on every roster and enabled, and a boot
 # without it is refused. A booted instance reads healthy, and a refused boot
@@ -18,12 +19,13 @@
 # gate's file onto /data. Both health cases shorten the image's timings, which
 # release-image-selftest.sh holds.
 #
-# A last boot names Gangs, Riots, Plots, Anvil and Logo. It must enable all
-# five, render the Gangs, Riots and Plots configs with the given host and schema
-# and no password, hold in each of those three a world_index.json equal to the
-# image's own, with nothing mounted at or below /etc/riftal, and leave Anvil's
-# and Logo's data folders without a file. All nine rendered configs then carry
-# the given host and schema and no comment line, riftal_dev or "mysql".
+# A last boot names Gangs, Riots, Plots, Anvil, Logo, Rares and Welcome. It must
+# enable all seven, render the Gangs, Riots, Plots, Rares and Welcome configs
+# with the given host and schema and no password, hold in each of the first three
+# a world_index.json equal to the image's own, with nothing mounted at or below
+# /etc/riftal, and leave Anvil's and Logo's data folders without a file. All
+# twelve rendered configs then carry the given host and schema and no comment
+# line, riftal_dev or "mysql".
 #
 # The tags carry two zones, built from one level the core image generates into
 # riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
@@ -57,7 +59,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=131
+EXPECTED_ASSERTIONS=135
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -156,6 +158,8 @@ $files = [
   'RiftalAnvil.phar' => ['RiftalAnvil', 'RiftalContracts'],
   'RiftalLogo.phar' => ['RiftalLogo', 'RiftalContracts'],
   'RiftalItems.phar' => ['RiftalItems', 'RiftalContracts'],
+  'RiftalRares.phar' => ['RiftalRares', 'RiftalContracts, RiftalAccounts, RiftalItems'],
+  'RiftalWelcome.phar' => ['RiftalWelcome', 'RiftalContracts, RiftalAccounts'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
@@ -246,7 +250,7 @@ expect_refusal "an unset accounts password" RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_D
 expect_refusal "an unset effects password" RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_EFFECTS=
 expect_refusal "an unset items password" RIFTAL_DB_PASSWORD_ITEMS RIFTAL_DB_PASSWORD_ITEMS=
 for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy \
-  GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots; do
+  GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots RARES:RiftalRares WELCOME:RiftalWelcome; do
   expect_refusal "an unset ${pair%%:*} password" "RIFTAL_DB_PASSWORD_${pair%%:*}" \
     "RIFTAL_PLUGINS=${pair##*:}" "RIFTAL_DB_PASSWORD_${pair%%:*}="
 done
@@ -441,6 +445,7 @@ boot() {
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x \
     -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
+    -e RIFTAL_DB_PASSWORD_RARES=x -e RIFTAL_DB_PASSWORD_WELCOME=x \
     -e "RIFTAL_PLUGINS=$plugins" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}" \
     -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0" \
@@ -548,7 +553,7 @@ else
   fail "/data/resource_packs after the boot: $staged"
 fi
 want_pit="$(cd "$DIR/../designer/pit" && sha256sum pit_index.json mine_sets/*.bin)"
-for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects; do
+for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects RiftalRares RiftalWelcome; do
   got_pit="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir "/data/plugin_data/$plugin" \
     --entrypoint sh "$image:$tag_n" -c 'sha256sum pit_index.json mine_sets/*.bin' || true)"
   if [ "$got_pit" = "$want_pit" ]; then
@@ -625,17 +630,19 @@ else
   fail "the differing zone was not logged as '$want_differs': $(grep -E 'LEVEL' "$log_n")"
 fi
 
-check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo" 1.0.0
+check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome" 1.0.0
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
-  /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml)"
-if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 3 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 3 ] \
-  && grep -q '^  username: "gangs"' <<<"$cfg" && grep -q '^  username: "riots"' <<<"$cfg" && grep -q '^  username: "plots"' <<<"$cfg"; then
-  pass "the Gangs, Riots and Plots configs carry the given host and schema and their own logins"
+  /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml \
+  /data/plugin_data/RiftalRares/config.yml /data/plugin_data/RiftalWelcome/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 5 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 5 ] \
+  && grep -q '^  username: "gangs"' <<<"$cfg" && grep -q '^  username: "riots"' <<<"$cfg" && grep -q '^  username: "plots"' <<<"$cfg" \
+  && grep -q '^  username: "rares"' <<<"$cfg" && grep -q '^  username: "welcome"' <<<"$cfg"; then
+  pass "the Gangs, Riots, Plots, Rares and Welcome configs carry the given host and schema and their own logins"
 else
   fail "the rendered configs lack the given host or schema, or a login: $cfg"
 fi
-if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 3 ]; then
-  pass "the Gangs, Riots and Plots configs hold no password"
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 5 ]; then
+  pass "the Gangs, Riots, Plots, Rares and Welcome configs hold no password"
 else
   fail "a rendered config holds a password: $cfg"
 fi
@@ -647,14 +654,14 @@ else
   fail "the delivered indexes were: $delivered, the image's is $index_label"
 fi
 # Each config stays on /data from the last boot that loaded its plugin, so the
-# volume holds all ten.
+# volume holds all twelve.
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'cat /data/plugin_data/*/config.yml' || true)"
-if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 10 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 10 ] \
+if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 12 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 12 ] \
   && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$cfg"; then
-  pass "all ten rendered configs carry the given host and schema and no dev-stack text"
+  pass "all twelve rendered configs carry the given host and schema and no dev-stack text"
 else
-  fail "the ten rendered configs are: $cfg"
+  fail "the twelve rendered configs are: $cfg"
 fi
 stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo -type f 2>/dev/null; true')"
