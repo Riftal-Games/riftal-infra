@@ -39,7 +39,7 @@ services:
       - riftal-alpha
 
   alpha:
-    image: riftal/pocketmine-mp:2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5
+    image: riftal/pocketmine-mp:2026-12-10-coree83eb5d-game2adc3c1-infra4ee68e9
     env_file:
       - ../../instances/alpha/instance.env
     environment:
@@ -75,7 +75,7 @@ services:
       - riftal-alpha
 
   backup:
-    image: riftal/backup:2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5
+    image: riftal/backup:2026-12-10-coree83eb5d-game2adc3c1-infra4ee68e9
     environment:
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
@@ -103,7 +103,7 @@ services:
       - riftal-alpha
 
   migrate:
-    image: riftal/backup:2026-12-07-coree83eb5d-gamece2db86-infrafe8ccb5
+    image: riftal/backup:2026-12-10-coree83eb5d-game2adc3c1-infra4ee68e9
     profiles: [ops]
     command: ["bash", "-c", "/opt/riftal/ops/deploy/binlog-check.sh && exec /opt/riftal/ops/migrations/run-migrations.sh"]
     environment:
