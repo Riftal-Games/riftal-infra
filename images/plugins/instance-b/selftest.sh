@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=9
+EXPECTED_ASSERTIONS=11
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -37,8 +37,12 @@ boot() {
   fi
   cp "$ONLY/RiftalRanks.config.yml" "$ONLY/RiftalEconomy.config.yml" "$ONLY/RiftalPlots.config.yml" \
     "$ONLY/RiftalGangs.config.yml" "$ONLY/RiftalCells.config.yml" "$ONLY/RiftalEffects.config.yml" \
+    "$ONLY/RiftalItems.config.yml" \
     "$ONLY/render-config.sh" "$ONLY/RiftalMines.config.yml.template" "$root/plugins/instance-only/"
   for phar in $phars; do : > "$root/plugins/instance-only/$phar"; done
+  if [ -n "${items:-}" ]; then
+    : > "$root/plugins/RiftalItems.phar"
+  fi
   local rewrite=(-e "s#/plugins#$root/plugins#g; s#/data#$root/data#g"
     -e "s#/opt/pocketmine#$root/pm#g; s#-user pocketmine#-user $(id -u)#g")
   sed "${rewrite[@]}" "$ONLY/start-instance.sh" > "$root/plugins/instance-only/start-instance.sh"
@@ -84,6 +88,11 @@ check "with RiftalEffects.phar built, an unset RIFTAL_DB_PASSWORD_EFFECTS stops 
 check "without any of the three phars, the roster is the shared plugins alone and no password is needed" \
   'boot "$DIR/start.sh" "RiftalMines.phar RiftalRanks.phar" && [ "$(cat "$root/roster")" = contracts.phar ] &&
     [ ! -e "$root/data/plugin_data" ]'
+check "with RiftalItems.phar at the top of the shared /plugins, its tracked config lands on instance-b's volume" \
+  'items=1 boot "$DIR/start.sh" "$all" "${logins[@]}" RIFTAL_DB_PASSWORD_ITEMS=pw &&
+    grep -qx RiftalItems.phar "$root/roster" && cmp -s "$ONLY/RiftalItems.config.yml" "$root/data/plugin_data/RiftalItems/config.yml"'
+check "with RiftalItems.phar built, an unset RIFTAL_DB_PASSWORD_ITEMS stops instance-b before php, naming it" \
+  '! items=1 boot "$DIR/start.sh" "$all" "${logins[@]}" && [ ! -e "$root/args" ] && grep -q "RIFTAL_DB_PASSWORD_ITEMS is not set" "$root/out"'
 check "nothing is written into the shared /plugins" \
   'boot "$DIR/start.sh" "$all" "${logins[@]}" && shared_state | cmp -s - "$root/before"'
 check "a source folder at the top of the shared /plugins joins the roster, instance-only does not" \

@@ -281,7 +281,7 @@ cp "$DIR/fence-fixture.sql" "$work/migrations/0027_capture_fence.sql"
 cat >"$work/grants.sql" <<'SQL'
 CREATE ROLE IF NOT EXISTS riftal_role_backup, riftal_role_accounts, riftal_role_mines, riftal_role_ranks,
   riftal_role_economy, riftal_role_cells, riftal_role_effects, riftal_role_gangs, riftal_role_riots, riftal_role_plots,
-  riftal_role_rares, riftal_role_welcome;
+  riftal_role_items, riftal_role_rares, riftal_role_welcome;
 GRANT SELECT, INSERT, UPDATE ON riftal_alpha.accounts TO riftal_role_accounts;
 GRANT EXECUTE ON PROCEDURE riftal_alpha.capture_fence_raise TO riftal_role_backup;
 GRANT EXECUTE ON PROCEDURE riftal_alpha.capture_fence_lower TO riftal_role_backup;
@@ -331,7 +331,7 @@ export "${VAR_PREFIX}_SETS_VOLUME=$SETS_VOL"
 name_volumes a
 export MYSQL_ROOT_PASSWORD
 MYSQL_ROOT_PASSWORD="$(rand)"
-for name in ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS GANGS RIOTS PLOTS RARES WELCOME BACKUP; do
+for name in ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS ITEMS GANGS RIOTS PLOTS RARES WELCOME BACKUP; do
   export "RIFTAL_DB_PASSWORD_$name=$(rand)"
 done
 new_volume "$MYSQL_VOL"
@@ -466,7 +466,7 @@ ok "the restored capture fence is lowered"
 run_migrate "$work/migrate-b.log"
 grep -qF "nothing pending, $applied migration(s) already applied" "$work/migrate-b.log" \
   || die "the second migrate did not find all $applied migrations applied: $(tail -10 "$work/migrate-b.log")"
-for name in accounts mines ranks economy cells effects rares welcome backup; do
+for name in accounts mines ranks economy cells effects items rares welcome backup; do
   grep -qF "provisioned login $name" "$work/migrate-b.log" || die "the second migrate did not provision $name: $(tail -12 "$work/migrate-b.log")"
 done
 ok "the second migrate provisioned every login the dump does not carry"

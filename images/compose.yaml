@@ -174,6 +174,9 @@ services:
       # instance-b, and keeps each account's preferences in the shared
       # database (spec 030).
       RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS}
+      # RiftalItems loads on every instance and connects as the items login,
+      # on this instance and on instance-b (specs 036 and 037).
+      RIFTAL_DB_PASSWORD_ITEMS: ${RIFTAL_DB_PASSWORD_ITEMS}
       # Flags beat server.properties in ServerConfigGroup, so the instance
       # needs no config file mounted in and the world volume stays the only
       # durable state.
@@ -293,6 +296,8 @@ services:
       RIFTAL_DB_PASSWORD_PLOTS: ${RIFTAL_DB_PASSWORD_PLOTS}
       # See RIFTAL_DB_PASSWORD_EFFECTS on `instance`, above.
       RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS}
+      # See RIFTAL_DB_PASSWORD_ITEMS on `instance`, above.
+      RIFTAL_DB_PASSWORD_ITEMS: ${RIFTAL_DB_PASSWORD_ITEMS}
       # A different level-name and level-type than `instance`, above, so the
       # split is exercised against two genuinely different worlds rather than
       # one world cloned onto a second port. auto-report.enabled=0,

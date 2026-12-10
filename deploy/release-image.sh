@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the fourteen production phars in
+# pinned by images/core-image.sha plus the sixteen production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS and CAPTURE_SCRIPT go
 # in the same place, and a build without the latter is refused.
@@ -615,7 +615,7 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalRares RiftalWelcome; do
+  for name in RiftalAccounts RiftalEffects RiftalItems RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalRares RiftalWelcome; do
     mkdir -p "$ctx/plugin_data/$name"
     bake_config "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml" || return 1
     chmod 0444 "$ctx/plugin_data/$name/config.yml"

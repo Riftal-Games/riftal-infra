@@ -88,6 +88,11 @@ This is the order:
 Items 1 to 11 run with `INSTANCE_BIND` and `INSTANCE_ADVERTISE` unset, so the
 instance publishes on the host's `127.0.0.1` only.
 
+The cited tag's `grants.sql` creates no `riftal_role_items`, so its `migrate`
+refuses `RIFTAL_DB_PASSWORD_ITEMS`. Run it only from the compose of the commit
+that pinned it. A tag built from riftal-game `1ea08cc` or later takes the
+variable.
+
 ## The release reaches the host
 
 This is part of section 7, so it is Nasir's. Two things go to the host: a
@@ -172,7 +177,8 @@ there yet:
 ```sh
 install -d -m 0700 /etc/riftal/production
 test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
-  RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_MINES \
+  RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_ITEMS \
+  RIFTAL_DB_PASSWORD_MINES \
   RIFTAL_DB_PASSWORD_RANKS RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_ECONOMY \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
   RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
@@ -196,8 +202,8 @@ RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil
 RiftalLogo RiftalRares RiftalWelcome`, over the levels `pit lumber quarry farm plots`. Every plugin in it
 but `RiftalAnvil` and `RiftalLogo` has a login, and the start command refuses
 the boot while one of those logins' secrets is missing. The file above holds
-all of them, and the two logins of the always-on `RiftalAccounts` and
-`RiftalEffects`.
+all of them, and the three logins of the always-on `RiftalAccounts`,
+`RiftalEffects` and `RiftalItems`.
 
 CI run:
 
@@ -676,7 +682,7 @@ The pass is all of:
   nothing written after;
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
   already applied` with the same `<n>` the bring-up's `migrate` applied, and the
-  twelve `provisioned login` lines, one for each login in the secrets file but
+  thirteen `provisioned login` lines, one for each login in the secrets file but
   root's: the database rows of its migration history came back;
 - the instance reads `healthy`, and LOADS passes over the instance's log since
   `$T` ("The alpha host" step 6, with `instance` for `alpha`);
@@ -735,8 +741,9 @@ capture_fence: 20261207T114832578736326Z
 The riftal-pm workspace's spec 036 (custom item registrar and items). This
 section cites what that spec names. The third pack `riftal_items_RP.mcpack`
 and its `.sha256`, `RiftalItems.phar`, its place among the phars
-`images/release/start-release.sh` requires, and migration 0047
-(`item_registry`) are not in this tree yet, and no run cited above shows them.
+`images/release/start-release.sh` requires, and migration 0049
+(`item_registry`) are not in the release cited above, and its run shows none of
+them.
 The reads below are the ones the first release that carries them passes, and
 a release that carries any of them but not all is not opened. Every read
 runs on the chosen host after Bring-up or step 5 of "The alpha host", with
@@ -1003,13 +1010,14 @@ criterion 4), and is not a step here.
 
 ### Step 1. Place the secrets
 
-The alpha compose reads thirteen secrets, each a `${NAME:?NAME is not set}`
+The alpha compose reads fourteen secrets, each a `${NAME:?NAME is not set}`
 (`alpha/compose.yaml`): `MYSQL_ROOT_PASSWORD`, `RIFTAL_DB_PASSWORD_ACCOUNTS`,
 `RIFTAL_DB_PASSWORD_MINES`, `RIFTAL_DB_PASSWORD_RANKS`,
 `RIFTAL_DB_PASSWORD_ECONOMY`, `RIFTAL_DB_PASSWORD_CELLS`,
-`RIFTAL_DB_PASSWORD_EFFECTS`, `RIFTAL_DB_PASSWORD_GANGS`,
-`RIFTAL_DB_PASSWORD_RIOTS`, `RIFTAL_DB_PASSWORD_PLOTS`,
-`RIFTAL_DB_PASSWORD_RARES`, `RIFTAL_DB_PASSWORD_WELCOME` and
+`RIFTAL_DB_PASSWORD_EFFECTS`, `RIFTAL_DB_PASSWORD_ITEMS`,
+`RIFTAL_DB_PASSWORD_GANGS`, `RIFTAL_DB_PASSWORD_RIOTS`,
+`RIFTAL_DB_PASSWORD_PLOTS`, `RIFTAL_DB_PASSWORD_RARES`,
+`RIFTAL_DB_PASSWORD_WELCOME` and
 `RIFTAL_DB_PASSWORD_BACKUP`. The launch roster in `instances/alpha/instance.env`
 needs every login of them but backup's, and the start command refuses the boot
 while one is unset. They live only in
@@ -1025,7 +1033,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_MINES RIFTAL_DB_PASSWORD_RANKS \
   RIFTAL_DB_PASSWORD_ECONOMY RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_EFFECTS \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
-  RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
+  RIFTAL_DB_PASSWORD_ITEMS RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
   RIFTAL_DB_PASSWORD_BACKUP; do
   printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
 done >"$SECRETS")
@@ -1083,8 +1091,8 @@ by name. It runs `binlog-check.sh` and then `run-migrations.sh` from B, with
 the migrations and `grants.sql` at `/opt/riftal/sql` (ADR 045 items 3 and 5).
 The pass is exit 0 with `binlog-check: PASS`, `applied <n> pending
 migration(s)` and one `provisioned login <name> with role <role>` line for each
-of `accounts`, `mines`, `ranks`, `economy`, `cells`, `effects`, `gangs`,
-`riots`, `plots`, `rares`, `welcome` and `backup`.
+of `accounts`, `mines`, `ranks`, `economy`, `cells`, `effects`, `items`,
+`gangs`, `riots`, `plots`, `rares`, `welcome` and `backup`.
 A `binlog-check` failure stops the migrations, and no instance starts.
 
 ### Step 5. Start the stack
@@ -1238,7 +1246,7 @@ The pass is all of:
   `after-marker absent`: the volume holds what it held at backup time and
   nothing written after;
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
-  already applied` with the same `<n>` step 4 applied, and the twelve
+  already applied` with the same `<n>` step 4 applied, and the thirteen
   `provisioned login` lines: the database came back with its history;
 - the instance reads `healthy` (step 5), and LOADS passes over the log since
   `$T` (step 6);

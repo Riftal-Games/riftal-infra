@@ -592,10 +592,10 @@ built on top of the pinned core image, `../images/core-image.sha`, which is
 builds or pulls it. The ops image is built from `../images/backup/Dockerfile`,
 which pulls `ubuntu:24.04` and its MySQL client packages, so that build needs the
 network or a warm cache. The release image adds
-fourteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+sixteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalItems.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
-`RiftalPlots.phar`, `RiftalAnvil.phar` and `RiftalLogo.phar`, from `../images/release/Dockerfile`, and the script
+`RiftalPlots.phar`, `RiftalAnvil.phar`, `RiftalLogo.phar`, `RiftalRares.phar` and `RiftalWelcome.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and
 `RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
@@ -660,9 +660,9 @@ and `RIFTAL_DB_SCHEMA`, which the script writes, for each loaded plugin with a d
 dev stack uses, and from riftal-game's for Riots, without their whole-line
 comments and with the database host and schema blank, and refuses to build over
 a source that lacks exactly one `host` and one `schema` line, or that keeps
-`riftal_dev` or a non-empty password. The password of Accounts, Effects and each added plugin
+`riftal_dev` or a non-empty password. The password of Accounts, Effects, Items and each added plugin
 but Anvil and Logo comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS|RARES|WELCOME>`, and a missing one stops the
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|ITEMS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS|RARES|WELCOME>`, and a missing one stops the
 boot before PocketMine starts. Anvil and Logo have no login, so they get no
 variable, no config and no rendered file. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
@@ -898,7 +898,7 @@ status git cannot report, with a modified tracked file or with a staged new
 file, the absence of a `latest` tag and the refusal of an existing tag. It runs
 a committed copy of the release files in a temporary repository, from another
 repository's directory, so the commit it checks is the one read from beside the
-script. It checks each refusal of a plugin config source, and that the nine
+script. It checks each refusal of a plugin config source, and that the twelve
 baked configs equal their sources but for comments and a blank host and schema.
 In the image it checks each phar byte for byte,
 that `/opt/riftal/plugins` holds exactly those files, that they are owned by
@@ -933,7 +933,7 @@ list checks and lists the index and each manifest, that everything under
 `pocketmine` can write none of it. A pit index that differs from `pit.sha256` is
 refused before a build. It needs the pinned core image on the daemon.
 
-`release-start-selftest.sh` builds two tags over stub plugins, fourteen of them as in
+`release-start-selftest.sh` builds two tags over stub plugins, sixteen of them as in
 `REQUIRED_PHARS`, that differ in version, then boots tag N, N+1 and N on one named `/data` volume and one reused
 `/plugins` volume that holds stale copies. Each boot must report the sha256s its
 own image's `org.riftal.phars` and `org.riftal.script-plugins` labels name and enable exactly its roster at its
@@ -961,7 +961,7 @@ check. A last boot naming Gangs, Riots, Plots, Anvil, Logo, Rares and Welcome
 must enable all seven, render the configs of all but Anvil and Logo with the
 given host and schema and no password, leave Gangs, Riots and Plots holding the
 image's own `world_index.json`, with nothing mounted under `/etc/riftal`, and
-leave Anvil's and Logo's data folders without a file. All eleven rendered configs
+leave Anvil's and Logo's data folders without a file. All twelve rendered configs
 then carry the given host and schema and no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads
@@ -1143,7 +1143,8 @@ flag. The production lint holds the advertise entry to the exact text above.
 - Secrets come from an env file kept outside the repository and named with
   `--env-file`: `MYSQL_ROOT_PASSWORD`, one `RIFTAL_DB_PASSWORD_<NAME>` for each
   login the instance's roster names, plus `RIFTAL_DB_PASSWORD_ACCOUNTS`,
-  `RIFTAL_DB_PASSWORD_EFFECTS` and `RIFTAL_DB_PASSWORD_BACKUP`. An unset one
+  `RIFTAL_DB_PASSWORD_EFFECTS`, `RIFTAL_DB_PASSWORD_ITEMS` and
+  `RIFTAL_DB_PASSWORD_BACKUP`. An unset one
   stops `docker compose` with its name. `mysql` creates the empty schema, and
   `migrate` fills it and provisions the logins. `GO-LIVE.md` step 6 gives the
   commands for a first bring-up, a set and a restore.
