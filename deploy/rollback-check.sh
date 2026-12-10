@@ -165,12 +165,12 @@ check_labels() {
   done
 }
 
-# The password variables of the two logins every instance has and of each
+# The password variables of the three logins every instance has and of each
 # plugin in the definition's roster. RiftalAnvil and RiftalLogo have no login or
 # role (NO_LOGIN in images/release/start-release.sh).
 login_vars() {
   local name
-  printf 'RIFTAL_DB_PASSWORD_%s\n' ACCOUNTS EFFECTS
+  printf 'RIFTAL_DB_PASSWORD_%s\n' ACCOUNTS EFFECTS ITEMS
   for name in $(env_value "$INSTANCE_ENV" RIFTAL_PLUGINS); do
     case "$name" in RiftalAnvil | RiftalLogo) continue ;; esac
     printf 'RIFTAL_DB_PASSWORD_%s\n' "$(tr '[:lower:]' '[:upper:]' <<<"${name#Riftal}")"
