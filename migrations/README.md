@@ -59,7 +59,7 @@ runs them; it never authors gameplay migrations.
 | `MIGRATIONS_LOCK_NAME` | no | `riftal_schema_migrations` | Override only for running more than one independent test in parallel. 1 to 64 characters from `A-Z a-z 0-9 _ -`; anything else fails the run before it connects. Empty means the default |
 | `MIGRATIONS_LOCK_TIMEOUT` | no | `60` (seconds) | A whole number of seconds; anything else fails the run before it connects. Empty means the default |
 | `GRANTS_FILE` | no | sibling checkout's `riftal-game/lib/resources/sql/grants.sql` | Mount the real file in explicitly, as with `MIGRATIONS_DIR` |
-| `RIFTAL_DB_PASSWORD_<NAME>` | no | | One per plugin login to provision, e.g. `RIFTAL_DB_PASSWORD_MINES` for `mines`, and `RIFTAL_DB_PASSWORD_BACKUP` for the dump login. At least 24 characters, `[A-Za-z0-9]` only |
+| `RIFTAL_DB_PASSWORD_<NAME>` | no | | One per plugin login to provision, e.g. `RIFTAL_DB_PASSWORD_MINES` for `mines`, `RIFTAL_DB_PASSWORD_BACKUP` for the dump login and `RIFTAL_DB_PASSWORD_CENSUS` for the rare census. At least 24 characters, `[A-Za-z0-9]` only |
 
 ## Provisioning logins
 
@@ -67,13 +67,17 @@ After the migrations, every run:
 
 1. Applies `GRANTS_FILE`, which creates the `riftal_role_*` roles and their
    privileges. A missing file is skipped only when neither `GRANTS_FILE` nor
-   any `RIFTAL_DB_PASSWORD_*` other than `RIFTAL_DB_PASSWORD_BACKUP` is set,
+   any `RIFTAL_DB_PASSWORD_*` other than `RIFTAL_DB_PASSWORD_BACKUP` and
+   `RIFTAL_DB_PASSWORD_CENSUS` is set,
    and fails the run otherwise, before anything connects. Grants are never
    recorded as applied: a dump restored onto a fresh server carries
    `schema_migrations` but no roles, so they are rebuilt every run.
    It then creates `riftal_role_backup` itself, the role for
    `../deploy/backup.sh`, since that role follows the whole schema and no
-   plugin owns it (`../deploy/README.md`, The dump login).
+   plugin owns it (`../deploy/README.md`, The dump login). With
+   `RIFTAL_DB_PASSWORD_CENSUS` set it also creates `riftal_role_census`,
+   `SELECT` on the five tables `../deploy/rare-census.sh` reads, which must
+   exist by then (`../deploy/README.md`, Rare census).
 2. For each `RIFTAL_DB_PASSWORD_<NAME>`, runs `CREATE USER IF NOT EXISTS` and
    then `ALTER USER` for `'<name>'@'%'`, so the environment always decides the
    password. Rotating one is changing the variable and running this again.

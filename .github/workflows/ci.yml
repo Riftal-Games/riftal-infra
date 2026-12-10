@@ -389,6 +389,10 @@ jobs:
       - name: Binlog retention check self-test
         run: bash deploy/binlog-selftest.sh
 
+      - name: Rare census self-test, a doubled serial must fail it
+        timeout-minutes: 5
+        run: bash deploy/rare-census-selftest.sh
+
       - name: Wipe self-test
         run: bash deploy/wipe-selftest.sh
 
