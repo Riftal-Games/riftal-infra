@@ -35,12 +35,14 @@ MINES_PW=selftestMinesPassword0001
 PLOTS_PW=selftestPlotsPassword0001
 CELLS_PW=selftestCellsPassword0001
 EFFECTS_PW=selftestEffectsPassword01
-printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\n' \
-  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" > "$work/env"
+ITEMS_PW=selftestItemsPassword0001
+ITEMS_PW=selftestItemsPassword0001
+printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\nRIFTAL_DB_PASSWORD_ITEMS=%s\n' \
+  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" "$ITEMS_PW" > "$work/env"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=187
+EXPECTED_ASSERTIONS=192
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -194,7 +196,9 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # the volume holds one an earlier boot rendered as root. With RANKS set,
 # RiftalRanks.phar is built, with ECONOMY set, RiftalEconomy.phar, and with
 # PLOTS set, RiftalPlots.phar, with GANGS set, RiftalGangs.phar, and with
-# CELLS set, RiftalCells.phar, and with EFFECTS set, RiftalEffects.phar.
+# CELLS set, RiftalCells.phar, and with EFFECTS set, RiftalEffects.phar. With
+# ITEMS set, RiftalItems.phar sits at the top of /plugins, and with UNSTAGED set
+# its config is not beside the script.
 ROOT_PW=rootPasswordFromAnEarlierBoot
 boot() {
   local owner="$1" root="$work/boot"
@@ -205,6 +209,12 @@ boot() {
   cp "$DIR/render-config.sh" "$DIR/RiftalMines.config.yml.template" "$DIR/RiftalRanks.config.yml" \
     "$DIR/RiftalEconomy.config.yml" "$DIR/RiftalPlots.config.yml" "$DIR/RiftalGangs.config.yml" \
     "$DIR/RiftalCells.config.yml" "$DIR/RiftalEffects.config.yml" "$root/"
+  if [ -z "${UNSTAGED:-}" ]; then
+    cp "$DIR/RiftalItems.config.yml" "$root/"
+  fi
+  if [ -n "${ITEMS:-}" ]; then
+    : > "$root/plugins/RiftalItems.phar"
+  fi
   if [ -n "${MINES:-}" ]; then
     : > "$root/RiftalMines.phar"
     : > "$root/plugins/contracts.phar"
@@ -461,6 +471,25 @@ check "with RiftalPlots.phar built, an unset RIFTAL_DB_PASSWORD_PLOTS stops the 
   '! PLOTS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_PLOTS is not set" "$b/out"'
 check "without RiftalPlots.phar, no plots config lands and no plots password is needed" \
   'boot "$me" && [ ! -e "$plots_on_volume" ] && ! grep -q RiftalPlots "$b/roster"'
+
+printf '\n== RiftalItems connects as the items login, its password only in the environment (riftal-infra#1678)\n'
+ITEMS_CONFIG="$DIR/RiftalItems.config.yml"
+items_on_volume="$b/data/plugin_data/RiftalItems/config.yml"
+check "the items config names the compose mysql, its schema and the items login, with no password" \
+  '[ "$(db host "$ITEMS_CONFIG")" = mysql ] && [ "$(db username "$ITEMS_CONFIG")" = items ] &&
+    [ "$(db schema "$ITEMS_CONFIG")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx "  password: \"\"" "$ITEMS_CONFIG"'
+check "instance and instance-b get RIFTAL_DB_PASSWORD_ITEMS from images/.env and no other service does" \
+  'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_ITEMS == \"$ITEMS_PW\"
+    and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_ITEMS == \"$ITEMS_PW\"
+    and ([.[] | select(.environment.RIFTAL_DB_PASSWORD_ITEMS != null)] | length == 2)" <<<"$real" >/dev/null'
+check "with RiftalItems.phar at the top of /plugins, the tracked config lands on the volume with no password" \
+  'ITEMS=1 boot "$me" RIFTAL_DB_PASSWORD_ITEMS="$ITEMS_PW" && grep -qx RiftalItems.phar "$b/roster" &&
+    cmp -s "$ITEMS_CONFIG" "$items_on_volume" && ! grep -rqF "$ITEMS_PW" "$b/data"'
+check "with RiftalItems.phar built, an unset RIFTAL_DB_PASSWORD_ITEMS stops the boot before php, naming it" \
+  '! ITEMS=1 boot "$me" && [ ! -e "$b/args" ] && grep -q "RIFTAL_DB_PASSWORD_ITEMS is not set" "$b/out"'
+check "with no items config beside the script, as in a rig's staged copy, the boot writes none and needs no password" \
+  'ITEMS=1 UNSTAGED=1 boot "$me" && [ ! -e "$items_on_volume" ]'
 
 printf '\n== RiftalAccounts loads on every instance as the accounts login (riftal-infra#465)\n'
 ACCOUNTS_CONFIG="$DIR/../RiftalAccounts.config.yml"

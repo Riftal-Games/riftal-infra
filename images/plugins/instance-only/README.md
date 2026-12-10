@@ -5,14 +5,15 @@ Plugins the `instance` service loads and `instance-b` loads only in part
 both instances want; `RiftalMines` is not, because it resets the worlds
 `instance` hosts and no others. `RiftalEconomy`, `RiftalPlots` and
 `RiftalEffects` are wanted on both (riftal-infra#348, #345, #1539), so
-`instance-b` takes those three from here and nothing else.
+`instance-b` takes those three from here, and `RiftalItems.config.yml`.
 
 Both instances see this folder through the shared `./plugins` bind, and
 PocketMine never loads from a subfolder. `instance-b` runs
 `../instance-b/start.sh`, which stages a copy of `start-instance.sh` in the
 container's own filesystem with `RiftalEconomy.phar`, `RiftalPlots.phar`,
 `RiftalEffects.phar` and their configs alone beside it, so the rest of this
-folder never reaches its roster.
+folder never reaches its roster. `RiftalItems.config.yml` is staged too, for
+the `RiftalItems.phar` at the top of `./plugins`.
 `instance` runs `start-instance.sh` instead of the image's `start-pocketmine`:
 it assembles its plugin roster in the container's own disposable filesystem
 and renders the config onto the volume as uid 1000. Both instances run it, and
@@ -38,11 +39,11 @@ fails on either.
 
 `*.phar` is gitignored by the repo root's `.gitignore`, and
 `RiftalMines.config.yml` by this folder's own, so a copy edited by hand to
-hold a database password is never committed. Seven config files are tracked:
+hold a database password is never committed. Eight config files are tracked:
 `RiftalMines.config.yml.template`, and `RiftalRanks.config.yml`,
 `RiftalEconomy.config.yml`, `RiftalPlots.config.yml`,
-`RiftalGangs.config.yml`, `RiftalCells.config.yml` and
-`RiftalEffects.config.yml`, which hold no password because each login's comes
+`RiftalGangs.config.yml`, `RiftalCells.config.yml`,
+`RiftalEffects.config.yml` and `RiftalItems.config.yml`, which hold no password because each login's comes
 from the environment (see below).
 
 ## Build `RiftalMines.phar` and `contracts.phar`
@@ -403,6 +404,17 @@ and `plot_chunks` and EXECUTE on `plots_claim`. Run the runner with
 `-e RIFTAL_DB_PASSWORD_PLOTS` exported before the next boot. It exits
 non-zero for a login whose role the `grants.sql` it was given does not
 create.
+
+## `RiftalItems` and the `items` login
+
+`RiftalItems.phar` is not built into this folder. It sits at the top of
+`plugins/`, where every instance loads it (`../../README.md`, RiftalItems).
+With it in the roster, `start-instance.sh` copies `RiftalItems.config.yml` to
+`/data/plugin_data/RiftalItems/config.yml` and stops the boot naming
+`RIFTAL_DB_PASSWORD_ITEMS` when it is unset. A staged copy of the script with
+no config beside it, as riftal-pm's rig makes, does neither. The snapshot
+below holds no `items` config, so `selftest.sh` checks the override's values
+and does not compare it with the shipped file.
 
 ## Why an override is required, not optional
 

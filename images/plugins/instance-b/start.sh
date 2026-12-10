@@ -14,7 +14,8 @@
 # filesystem with RiftalEconomy, RiftalPlots and RiftalEffects alone beside it
 # gives instance-b that roster, with the same config copy and the same refusal
 # of a missing RIFTAL_DB_PASSWORD_<NAME> as `instance`, and writes nothing into
-# the ./plugins bind both instances share.
+# the ./plugins bind both instances share. RiftalItems is at the top of /plugins
+# and so in both rosters; only its config has to be staged.
 set -euo pipefail
 
 only=/plugins/instance-only
@@ -28,5 +29,8 @@ if [ -f "$only/RiftalPlots.phar" ]; then
 fi
 if [ -f "$only/RiftalEffects.phar" ]; then
 	cp "$only/RiftalEffects.phar" "$only/RiftalEffects.config.yml" "$staged/"
+fi
+if [ -f "$only/RiftalItems.config.yml" ]; then
+	cp "$only/RiftalItems.config.yml" "$staged/"
 fi
 exec bash "$staged/start-instance.sh"

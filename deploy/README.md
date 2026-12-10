@@ -659,9 +659,9 @@ and `RIFTAL_DB_SCHEMA`, which the script writes, for each loaded plugin with a d
 dev stack uses, and from riftal-game's for Riots, without their whole-line
 comments and with the database host and schema blank, and refuses to build over
 a source that lacks exactly one `host` and one `schema` line, or that keeps
-`riftal_dev` or a non-empty password. The password of Accounts, Effects and each added plugin
+`riftal_dev` or a non-empty password. The password of Accounts, Effects, Items and each added plugin
 but Anvil and Logo comes from
-`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS>`, and a missing one stops the
+`RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|ITEMS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS>`, and a missing one stops the
 boot before PocketMine starts. Anvil and Logo have no login, so they get no
 variable, no config and no rendered file. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
@@ -960,7 +960,7 @@ check. A last boot naming Gangs, Riots, Plots, Anvil and Logo must enable
 all five, render the first three's configs with the given host and schema and no
 password, leave each of them holding the image's own `world_index.json`, with
 nothing mounted under `/etc/riftal`, and leave Anvil's and Logo's data folders
-without a file. All nine rendered configs then carry the given host and schema and
+without a file. All ten rendered configs then carry the given host and schema and
 no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads
@@ -1142,7 +1142,8 @@ flag. The production lint holds the advertise entry to the exact text above.
 - Secrets come from an env file kept outside the repository and named with
   `--env-file`: `MYSQL_ROOT_PASSWORD`, one `RIFTAL_DB_PASSWORD_<NAME>` for each
   login the instance's roster names, plus `RIFTAL_DB_PASSWORD_ACCOUNTS`,
-  `RIFTAL_DB_PASSWORD_EFFECTS` and `RIFTAL_DB_PASSWORD_BACKUP`. An unset one
+  `RIFTAL_DB_PASSWORD_EFFECTS`, `RIFTAL_DB_PASSWORD_ITEMS` and
+  `RIFTAL_DB_PASSWORD_BACKUP`. An unset one
   stops `docker compose` with its name. `mysql` creates the empty schema, and
   `migrate` fills it and provisions the logins. `GO-LIVE.md` step 6 gives the
   commands for a first bring-up, a set and a restore.

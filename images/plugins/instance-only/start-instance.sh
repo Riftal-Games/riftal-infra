@@ -8,7 +8,8 @@
 # RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
 # RiftalCells.phar, RiftalEffects.phar and RiftalLogo.phar once built. It
 # mounts nothing and runs as uid 1000, so /data/plugin_data on a fresh volume
-# stays writable by PocketMine.
+# stays writable by PocketMine. RiftalItems.phar sits at the top of /plugins,
+# so its config and login are handled here without a phar beside this script.
 #
 # Everything else mirrors the image's start-pocketmine (pmmp-core
 # docker/start.sh), which cannot be reused here because it hard-codes
@@ -166,6 +167,20 @@ if [ -f "$here/RiftalEffects.phar" ]; then
 	mkdir -p /data/plugin_data/RiftalEffects
 	cp "$here/RiftalEffects.config.yml" /data/plugin_data/RiftalEffects/config.yml
 	cp "$here/RiftalEffects.phar" "$roster/"
+fi
+
+# riftal-pm's rig stages this script with no config beside it and delivers
+# configs itself, so there is nothing to copy there.
+if [ -f "$roster/RiftalItems.phar" ] && [ -f "$here/RiftalItems.config.yml" ]; then
+	# A refused login does not fail the plugin's enable: every item registers
+	# and each craft that burns a serial is refused, so a missing password
+	# would boot a server that looks sound.
+	if [ -z "${RIFTAL_DB_PASSWORD_ITEMS:-}" ]; then
+		echo "start-instance.sh: RiftalItems.phar is built and RIFTAL_DB_PASSWORD_ITEMS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalItems
+	cp "$here/RiftalItems.config.yml" /data/plugin_data/RiftalItems/config.yml
 fi
 
 if [ -f "$here/RiftalLogo.phar" ]; then

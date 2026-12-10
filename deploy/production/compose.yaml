@@ -55,6 +55,7 @@ services:
     environment:
       RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it in the env file}
       RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_ITEMS: ${RIFTAL_DB_PASSWORD_ITEMS:?set it in the env file}
       RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?set it in the env file}
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}
@@ -127,6 +128,7 @@ services:
       GRANTS_FILE: /opt/riftal/sql/grants.sql
       RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it in the env file}
       RIFTAL_DB_PASSWORD_EFFECTS: ${RIFTAL_DB_PASSWORD_EFFECTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_ITEMS: ${RIFTAL_DB_PASSWORD_ITEMS:?set it in the env file}
       RIFTAL_DB_PASSWORD_MINES: ${RIFTAL_DB_PASSWORD_MINES:?set it in the env file}
       RIFTAL_DB_PASSWORD_RANKS: ${RIFTAL_DB_PASSWORD_RANKS:?set it in the env file}
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS:?set it in the env file}

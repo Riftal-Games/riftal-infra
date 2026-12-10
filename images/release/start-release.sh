@@ -188,7 +188,7 @@ for name in "${requested[@]}"; do
 	selected+=("$name")
 done
 
-with_login=(RiftalAccounts RiftalEffects)
+with_login=(RiftalAccounts RiftalEffects RiftalItems)
 for name in "${selected[@]}"; do
 	if [[ " ${NO_LOGIN[*]} " != *" $name "* ]]; then
 		with_login+=("$name")

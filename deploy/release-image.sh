@@ -615,7 +615,7 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalEffects RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots; do
+  for name in RiftalAccounts RiftalEffects RiftalItems RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots; do
     mkdir -p "$ctx/plugin_data/$name"
     bake_config "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml" || return 1
     chmod 0444 "$ctx/plugin_data/$name/config.yml"

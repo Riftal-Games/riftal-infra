@@ -17,6 +17,7 @@ Set in `images/.env`, copied from `.env.example`. Never commit `.env`.
 | `CAPTURE_ACK_TIMEOUT_SECONDS`, `CAPTURE_HOLD_MAX_SECONDS` | How long a running instance has to ack the backup's capture request through `riftal-capture`, and the lease that ends its hold (ADR 015). |
 | `RIFTAL_DB_PASSWORD_BACKUP` | Password of `backup`, the login the `backup` service dumps with. The `dump-login` service runs `../migrations/run-migrations.sh` with it on every `docker compose up`, creating or rotating the login, which writes no table directly (its exceptions are the capture fence procedures and trigger DDL), and `backup` starts only once that run succeeds. Empty or unset, `dump-login` exits 1 naming the variable and `backup` never starts. `dump-login-selftest.sh` proves both. See `../deploy/README.md`. |
 | `RIFTAL_DB_PASSWORD_ACCOUNTS` | The `accounts` MySQL login's password (ADR 008). The migration runner provisions the login with it, and compose hands it to both instances, where `RiftalAccounts` reads it from the environment, never from its config. At least 24 characters, `[A-Za-z0-9]` only. See RiftalAccounts below. |
+| `RIFTAL_DB_PASSWORD_ITEMS` | The `items` MySQL login's password (ADR 008). The migration runner provisions the login with it, and compose hands it to both instances, where `RiftalItems` reads it from the environment, never from its config. At least 24 characters, `[A-Za-z0-9]` only. See RiftalItems below. |
 | `RIFTAL_DEV_ENV` | `plugins/RiftalDevBots.php`'s second admission signal, independent of `--riftal-dev-bots` and `xbox-auth`. Fixed to `1` in `compose.yaml` itself, not read from `.env`, because it marks the dev stack shape and is never something an operator tunes. No production deploy path may set it (riftal-infra#113). `plugins/RiftalDevFaults.php` and `plugins/RiftalDevProofs.php` exist under the same gate, or not at all. It is also reserved at wipe time: see Reserved for the dev stack, below. |
 | `RIFTAL_DEV_PROOFS` | `plugins/RiftalDevProofs.php`'s opt-in, read beside the dev gate and admitting only the exact value `1`. It is required on top of the full dev gate (`--riftal-dev-bots=on`, xbox-auth off, `RIFTAL_DEV_ENV=1`), never in place of it. With it unset, or set to anything else, the plugin registers no listener and logs `dev proofs off`, so a client on the shared dev stack gets no proof sequence and core answers its settings request. Nothing committed sets it: not `compose.yaml`, not `.env.example`, not the release image. A journey that needs the proofs sets it for its own run on the one instance it joins, and that instance is restarted without it afterwards. Never a PocketMine flag or a `server.properties` value. |
 
@@ -345,9 +346,20 @@ inside the phar, so every instance on one phar registers the same ids. It sits
 at the top of `plugins/`, and both instances start through
 `plugins/require-items.sh`, which stops the boot before PocketMine when
 `plugins/RiftalItems.phar` is missing or empty. It depends on
-`contracts.phar` and has no database login. Build it with the `RiftalCustody`
-recipe above, adding `items` to the `git archive` paths, then:
+`contracts.phar`. Build it with the `RiftalCustody` recipe above, adding
+`items` to the `git archive` paths, then:
 
 ```sh
 cp "$OUT/items.phar" plugins/RiftalItems.phar
 ```
+
+It connects as the `items` login of ADR 008, never as root.
+`plugins/instance-only/start-instance.sh`, on both instances, copies
+`plugins/instance-only/RiftalItems.config.yml` to
+`/data/plugin_data/RiftalItems/config.yml` on every boot. That file differs
+from the shipped one only in its schema, `riftal_dev`, and carries no
+password, which comes from `RIFTAL_DB_PASSWORD_ITEMS`. Unset, the boot stops
+before PocketMine starts and names the variable. The migration runner
+provisions `items` with `riftal_role_items`, which riftal-game's `grants.sql`
+creates from commit `1ea08cc`; given an older one it exits non-zero naming the
+role.

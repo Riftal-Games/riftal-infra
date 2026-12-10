@@ -57,7 +57,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=130
+EXPECTED_ASSERTIONS=131
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -226,7 +226,7 @@ refused() {
     -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
-    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
+    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x \
     "${ice_args[@]}" "${args[@]}" "$ref" 2>&1
 }
 
@@ -244,6 +244,7 @@ expect_refusal() {
 
 expect_refusal "an unset accounts password" RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_ACCOUNTS=
 expect_refusal "an unset effects password" RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_EFFECTS=
+expect_refusal "an unset items password" RIFTAL_DB_PASSWORD_ITEMS RIFTAL_DB_PASSWORD_ITEMS=
 for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy \
   GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots; do
   expect_refusal "an unset ${pair%%:*} password" "RIFTAL_DB_PASSWORD_${pair%%:*}" \
@@ -259,7 +260,7 @@ expect_refusal "an unset database schema" "RIFTAL_DB_SCHEMA is unset" RIFTAL_DB_
 # An empty mount over /etc/riftal/pit stands for an image without the pit files.
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
   -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
-  -e RIFTAL_DB_PASSWORD_EFFECTS=x "${ice_args[@]}" \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x "${ice_args[@]}" \
   -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0 --auto-updater.enabled=0" \
   "$image:$tag_n" 2>&1)"; then
   fail "a boot without the pit files was accepted"
@@ -283,7 +284,7 @@ fi
 expect_level_refusal() {
   local what="$1" want="$2" out key data="${REFUSAL_DATA:-$empty_vol}" run=() mounts=()
   local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
-    [RIFTAL_DB_PASSWORD_EFFECTS]=x [INSTANCE_ID]=selftest
+    [RIFTAL_DB_PASSWORD_EFFECTS]=x [RIFTAL_DB_PASSWORD_ITEMS]=x [INSTANCE_ID]=selftest
     [RIFTAL_NETHERNET_ICE_PORTS]=19140-19160 [RIFTAL_NETHERNET_ICE_UDP_MUX]=false
     [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0")
   shift 2
@@ -438,7 +439,7 @@ boot() {
     -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
     -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
-    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x \
+    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x \
     -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
     -e "RIFTAL_PLUGINS=$plugins" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}" \
@@ -520,15 +521,17 @@ fi
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
   /data/plugin_data/RiftalMines/config.yml /data/plugin_data/RiftalAccounts/config.yml \
   /data/plugin_data/RiftalCells/config.yml /data/plugin_data/RiftalEffects/config.yml \
-  /data/plugin_data/RiftalRanks/config.yml /data/plugin_data/RiftalEconomy/config.yml)"
-if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 6 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 6 ] \
+  /data/plugin_data/RiftalRanks/config.yml /data/plugin_data/RiftalEconomy/config.yml \
+  /data/plugin_data/RiftalItems/config.yml)"
+if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 7 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 7 ] \
   && grep -q '^  username: "cells"' <<<"$cfg" && grep -q '^  username: "effects"' <<<"$cfg" \
-  && grep -q '^  username: "ranks"' <<<"$cfg" && grep -q '^  username: "economy"' <<<"$cfg"; then
-  pass "the Mines, Accounts, Cells, Effects, Ranks and Economy configs carry the given host and schema, the last four their own logins"
+  && grep -q '^  username: "ranks"' <<<"$cfg" && grep -q '^  username: "economy"' <<<"$cfg" \
+  && grep -q '^  username: "items"' <<<"$cfg"; then
+  pass "the Mines, Accounts, Cells, Effects, Ranks, Economy and Items configs carry the given host and schema, the last five their own logins"
 else
   fail "the rendered configs lack the given host or schema, or a login: $cfg"
 fi
-if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 6 ]; then
+if [ "$(grep -c '^  password: ""' <<<"$cfg")" -eq 7 ]; then
   pass "the rendered configs hold no password"
 else
   fail "a rendered config holds a password: $cfg"
@@ -644,14 +647,14 @@ else
   fail "the delivered indexes were: $delivered, the image's is $index_label"
 fi
 # Each config stays on /data from the last boot that loaded its plugin, so the
-# volume holds all nine.
+# volume holds all ten.
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'cat /data/plugin_data/*/config.yml' || true)"
-if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 9 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 9 ] \
+if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 10 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 10 ] \
   && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$cfg"; then
-  pass "all nine rendered configs carry the given host and schema and no dev-stack text"
+  pass "all ten rendered configs carry the given host and schema and no dev-stack text"
 else
-  fail "the nine rendered configs are: $cfg"
+  fail "the ten rendered configs are: $cfg"
 fi
 stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo -type f 2>/dev/null; true')"
@@ -762,7 +765,7 @@ rendered=/data/plugin_data/RiftalMines/config.yml
 before="$(mines_on_volume || true)"
 if out="$(docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" \
   -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
-  -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_MINES=x -e RIFTAL_PLUGINS=RiftalMines \
+  -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x -e RIFTAL_DB_PASSWORD_MINES=x -e RIFTAL_PLUGINS=RiftalMines \
   -e "RIFTAL_MINES_CONFIG=$rendered" "$image:$tag_n" 2>&1)"; then
   fail "a RIFTAL_MINES_CONFIG naming the rendered file was accepted"
 elif grep -qF "which this boot overwrites" <<<"$out" && [ -n "$before" ] && [ "$(mines_on_volume || true)" = "$before" ]; then
