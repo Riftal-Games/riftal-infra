@@ -21,6 +21,7 @@ GOOD = {
         {"name": "a_zone", "world": "mine_a", "tags": ["mine", "safe_zone"]},
         {"name": "b_zone", "world": "mine_b", "tags": ["mine", "safe_zone"]},
         {"name": "c_outer", "world": "contested", "tags": ["mine"]},
+        {"name": "lumber", "world": "lumber", "tags": ["mine", "safe_zone"]},
     ],
     "worlds": [
         {"name": "contested", "role": "contested"},
@@ -45,8 +46,10 @@ cases = [
     ("contested-with-region", edit(lambda d: d["regions"][2].update(tags=["mine", "safe_zone"])), "contested world contested has a region tagged safe_zone"),
     ("no-ranked-world", edit(lambda d: [w.pop("rank", None) for w in d["worlds"]]), "no world carries a rank"),
     ("no-worlds-key", edit(lambda d: d.pop("worlds")), "cannot read"),
-    ("unzoned-unranked-world", edit(lambda d: d["worlds"].append({"name": "farm", "role": "farm"})), "=all have a safe_zone region"),
-    ("good-fixture", None, "=all have a safe_zone region; 1 contested world(s) have none"),
+    ("farm-without-region", edit(lambda d: d["worlds"].append({"name": "farm", "role": "farm"})), "yard world farm has no region tagged safe_zone"),
+    ("quarry-without-region", edit(lambda d: d["worlds"].append({"name": "quarry", "role": "quarry"})), "yard world quarry has no region tagged safe_zone"),
+    ("lumber-region-untagged", edit(lambda d: d["regions"][3].update(tags=["mine"])), "yard world lumber has no region tagged safe_zone"),
+    ("good-fixture", None, "=2 ranked and 1 yard world(s) all have a safe_zone region; 1 contested world(s) have none"),
 ]
 
 failures = 0
