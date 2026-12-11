@@ -46,7 +46,7 @@ KINDS: dict[str, tuple[tuple[str, ...], dict[str, str], tuple[str, ...]]] = {
     "no_holes": (("region", "floor_y"), {}, ("inset",)),
     "mine_valid": (("region", "spec"), {}, ()),
     "offdisk_clear": (("world",), {}, ()),
-    "pit_matches_handoff": (("world", "spec"), {}, ("deviations", "additions")),
+    "pit_matches_handoff": (("world", "spec"), {}, ("deviations", "additions", "removals")),
     "plot_gate_valid": (("world", "location", "max_plot_side_chunks", "border_chunks"), {}, ()),
 }
 TOP_LEVEL = ("version", "defaults", "checks")
@@ -375,10 +375,15 @@ def _run_pit(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
     spec, zone = _pit_spec(args), index.world(str(args["world"])).name
     if spec.world != zone:
         raise ValueError(f"{args['spec']} builds {spec.world!r}, not {zone!r}")
-    paths = [PROJECT_ROOT / str(name) for name in args.get("additions", [])]
-    if missing := [p for p in paths if not p.is_file()]:
-        raise ValueError(f"addition {missing[0]} does not exist")
-    ref = replace(Handoff.load(spec, PROJECT_ROOT), additions=fills.additions([json.loads(p.read_text(encoding="utf-8")) for p in paths]))
+    loaded: dict[str, list[dict[str, Any]]] = {}
+    for key in ("additions", "removals"):
+        paths = [PROJECT_ROOT / str(name) for name in args.get(key, [])]
+        if missing := [p for p in paths if not p.is_file()]:
+            raise ValueError(f"{key[:-1]} {missing[0]} does not exist")
+        loaded[key] = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+    ref = replace(
+        Handoff.load(spec, PROJECT_ROOT), additions=fills.additions(loaded["additions"]), removals=fills.clearances(loaded["removals"]),
+    )
     docs = source_cells(PROJECT_ROOT / spec.source / spec.file, spec)
     return pit_matches_handoff(ctx.region(zone, ref.box), ref, docs, _accepted(args))
 

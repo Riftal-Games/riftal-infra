@@ -341,14 +341,14 @@ def level_blocks(root: Path, names: tuple[str, ...], pit: Path) -> dict[str, int
     totals = dict.fromkeys(names, 0)
     for step in read_json(root / "levels" / "pit.json")["steps"]:
         spec = read_json(root / step["spec"])
-        name = spec.get("block", "").split("[")[0]
-        if name not in totals:
-            continue
         if step["build"] == "fill_box":
-            low, high = spec["bounds"]["min"], spec["bounds"]["max"]
-            totals[name] += math.prod(h - m + 1 for m, h in zip(low, high, strict=True))
-        elif step["build"] == "fill_sets":
-            totals[name] += sum(HEADER.unpack_from((pit / set_name(k)).read_bytes())[7] for k in spec["layers"])
+            for one in spec.get("fills", [spec]):
+                name = one.get("block", "").split("[")[0]
+                if name in totals:
+                    low, high = one["bounds"]["min"], one["bounds"]["max"]
+                    totals[name] += math.prod(h - m + 1 for m, h in zip(low, high, strict=True))
+        elif step["build"] == "fill_sets" and spec.get("block", "").split("[")[0] in totals:
+            totals[spec["block"].split("[")[0]] += sum(HEADER.unpack_from((pit / set_name(k)).read_bytes())[7] for k in spec["layers"])
     return totals
 
 

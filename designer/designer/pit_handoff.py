@@ -70,6 +70,8 @@ class Handoff:
     census: dict[str, Any]
     # Boxes the recipe fills where the source holds air, which the read-back expects to hold the block.
     additions: tuple[tuple[Bounds, str], ...] = ()
+    # Boxes the recipe empties, which the read-back expects to hold air. They apply before every addition.
+    removals: tuple[Bounds, ...] = ()
 
     @classmethod
     def load(cls, spec: StructureSpec, root: Path) -> Handoff:
@@ -173,6 +175,9 @@ def _read_back(view: View, ref: Handoff, docs: Cells) -> Found:
     ids: dict[str, int] = {}
     seen = np.array([ids.setdefault(format_name(*parse_name(n)), len(ids)) for n in view.region.palette], dtype=np.int16)
     expected = expected_blocks(docs, view.region.bounds, ids)
+    for box in ref.removals:
+        if (inside := view.region.bounds.intersect(box)) is not None:
+            expected[view.region.bounds.slices(inside)] = 0
     for box, block in ref.additions:
         if (inside := view.region.bounds.intersect(box)) is not None:
             part = expected[view.region.bounds.slices(inside)]
