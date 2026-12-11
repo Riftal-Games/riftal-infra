@@ -1182,3 +1182,14 @@ The seed puts open water five blocks deep at the gate's site, so the pad stands 
 The pit's forecourt floor (`specs/pit_forecourt.json`) replaces air only. The read-back (check 01) takes it as
 `additions` and expects its block where the source has air, which closes the two deviations the `gate_outside`
 warp needed.
+
+## 2026-12-11 `build-level` refuses a `plots` level holding a refused state, by the bridge's `scan_refused` (#1341)
+
+ADR 036 item 3.1. `level.scan_refused` runs after `scan_items` and before the chorus rule and `after_stop`, for the
+zones in `REFUSED_STATE_ZONES` (`plots`), so a refusal writes no lock.
+The toolkit holds no list of states or classes: DesignBridge asks `lib`'s `AtRest`, and the refusal quotes each
+finding's position, state and class, uncapped. It must walk the chunk count `scan_items` returned, since a walk that
+read another level proves nothing. The lock gains no key, so a build that passes reproduces the committed lock's form.
+
+The fake bridge's `scan_refused` classes a block by a short table of names, which stands for `lib` in the tests only.
+What `AtRest` refuses is `lib`'s own PHPUnit and, for the shipped level, a run against the real op.

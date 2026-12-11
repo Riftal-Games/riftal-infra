@@ -8,6 +8,8 @@ settles, ``fail_next_job`` is the error text it settles with, ``slow_op`` takes
 ``steps`` and ``total`` and reports progress. Every ``cancel_job`` seen is kept
 in ``cancelled``. ``stale_chunks`` names the chunks ``get_light`` reports stale.
 ``scan_items`` walks the chunks ``pregen`` generated and reports ``scan_findings``.
+``scan_refused`` walks the same chunks and reports each edit naming a block of ``REFUSED_CLASSES``, in
+chunk then y, z, x order. The real op asks ``lib`` and keeps no list, so this one stands for it in tests only.
 A line over ``MAX_LINE_BYTES`` is answered ``BAD_REQUEST`` and the connection closed.
 """
 
@@ -31,6 +33,13 @@ ALLOWED_BLOCKS = frozenset({
     "minecraft:air", "minecraft:stone", "minecraft:grass_block", "minecraft:dirt",
     "minecraft:oak_planks", "minecraft:glass", "minecraft:diamond_block", "minecraft:bedrock", "minecraft:packed_mud",
 })
+
+
+REFUSED_CLASSES = {
+    "minecraft:lectern": "Lectern", "minecraft:daylight_detector": "DaylightSensor", "minecraft:fire": "Fire",
+    "minecraft:furnace": "Furnace", "minecraft:stone_button": "Button", "minecraft:tube_coral": "BaseCoral",
+    "minecraft:potent_sulfur": "WetPotentSulfur",
+}
 
 
 class FakeOpError(Exception):
@@ -426,6 +435,18 @@ class FakeBridge:
         self._world(args["world"])
         chunks = len(self.pregenerated.get(args["world"], ()))
         return self._job("scan_items", {"chunks": chunks, "findings": list(self.scan_findings)}, total=chunks)
+
+    def op_scan_refused(self, args: dict[str, Any]) -> dict[str, Any]:
+        level = self._world(args["world"])
+        chunks = len(self.pregenerated.get(args["world"], ()))
+        found = sorted(
+            ((x >> 4, z >> 4), (y, z, x), level.palette[index])
+            for (x, y, z), index in level.edits.items() if level.palette[index] in REFUSED_CLASSES
+        )
+        findings = [
+            {"chunk": list(chunk), "pos": [x, y, z], "state": name, "class": REFUSED_CLASSES[name]} for chunk, (y, z, x), name in found
+        ]
+        return self._job("scan_refused", {"chunks": chunks, "findings": findings}, total=chunks)
 
     def op_run_command(self, args: dict[str, Any]) -> dict[str, Any]:
         return {"success": True, "output": [f"ran {args['cmd']}"]}

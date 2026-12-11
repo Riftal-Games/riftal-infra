@@ -64,6 +64,7 @@ def test_build_writes_the_lock(fake: FakeBridge, bridge: Bridge, root: Path) -> 
     assert lock["content_sha256"] == content_sha256(region)
     assert sorted(lock["inputs"]) == ["levels/zt.json", "palette:test_stone", "specs/zt.json"]
     assert (lock["core_image"], lock["size_bytes"], lock["seed"]) == ("sha256:image", 4096, 7)
+    assert "scan_refused" not in [r["op"] for r in fake.requests]
 
 
 def test_scan_finding_refuses_and_writes_no_lock(fake: FakeBridge, bridge: Bridge, root: Path) -> None:

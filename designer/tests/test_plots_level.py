@@ -160,7 +160,7 @@ def _small_root(root: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def _gate_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(fake_bridge, "ALLOWED_BLOCKS", fake_bridge.ALLOWED_BLOCKS | {"minecraft:cobblestone", "minecraft:stone_bricks", "minecraft:polished_andesite"})
+    monkeypatch.setattr(fake_bridge, "ALLOWED_BLOCKS", fake_bridge.ALLOWED_BLOCKS | {"minecraft:cobblestone", "minecraft:stone_bricks", "minecraft:polished_andesite", *fake_bridge.REFUSED_CLASSES})
 
 
 def _build(bridge: Bridge, root: Path, index: WorldIndex) -> Path:
@@ -186,7 +186,72 @@ def test_a_build_of_the_recipe_floors_the_whole_square_and_locks_it(fake: FakeBr
     floor = fetch_region(bridge, "plots", bounds)
     assert {floor.palette[i] for i in np.unique(floor.blocks)} == {BEDROCK}
     assert floor.blocks.shape == (1, 176, 176)
-    assert "scan_items" in [r["op"] for r in fake.requests]
+    ops = [r["op"] for r in fake.requests]
+    assert "scan_items" in ops and ops.count("scan_refused") == 1
+    assert ops.index("scan_items") < ops.index("scan_refused")
+
+
+REFUSED_FIXTURE = {
+    "minecraft:lectern": ((0, -63, 0), "Lectern"),
+    "minecraft:daylight_detector": ((20, -63, 4), "DaylightSensor"),
+    "minecraft:tube_coral": ((-33, -63, 7), "BaseCoral"),
+    "minecraft:stone_button": ((5, -62, -40), "Button"),
+    "minecraft:fire": ((70, -63, 70), "Fire"),
+    "minecraft:potent_sulfur": ((-70, -63, -70), "WetPotentSulfur"),
+    "minecraft:furnace": ((8, -63, 9), "Furnace"),
+}
+
+
+def _with_refused(root: Path, names: list[str]) -> None:
+    recipe = json.loads((root / "levels/plots.json").read_text(encoding="utf-8"))
+    for n, name in enumerate(names):
+        (x, y, z), _ = REFUSED_FIXTURE[name]
+        spec = {"world": "plots", "bounds": {"min": [x, y, z], "max": [x, y, z]}, "block": name}
+        (root / "specs" / f"refused_{n}.json").write_text(json.dumps(spec), encoding="utf-8")
+        recipe["steps"].append({"build": "fill_box", "spec": f"specs/refused_{n}.json"})
+    (root / "levels/plots.json").write_text(json.dumps(recipe), encoding="utf-8")
+
+
+def test_a_recipe_holding_each_refused_class_fails_naming_every_position_and_writes_no_lock(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path
+) -> None:
+    root = _small_root(tmp_path)
+    _with_refused(root, list(REFUSED_FIXTURE))
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    stopped: list[str] = []
+
+    def after_stop() -> Saved:
+        stopped.append("after_stop")
+        return Saved("sha256:image", "bridge-commit", "toolkit-commit", 4096)
+
+    with pytest.raises(LevelError, match=r"holds 7 refused state\(s\)") as caught:
+        build_level(
+            bridge, "plots", after_stop, root=root, index=_small_index(), checks_path=PROJECT_ROOT / "checks.yaml", mines_config=root / "mines.yml",
+        )
+    for name, ((x, y, z), cls) in REFUSED_FIXTURE.items():
+        assert f"({x}, {y}, {z}) {name} refused as {cls}" in str(caught.value)
+    assert stopped == []
+    assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_one_refused_state_among_clean_chunks_is_enough(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
+    root = _small_root(tmp_path)
+    _with_refused(root, ["minecraft:furnace"])
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    with pytest.raises(LevelError, match=r"holds 1 refused state\(s\).*\(8, -63, 9\) minecraft:furnace refused as Furnace"):
+        _build(bridge, root, _small_index())
+    assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_a_walk_of_another_number_of_chunks_than_scan_items_refuses(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _small_root(tmp_path)
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    monkeypatch.setattr(fake, "op_scan_refused", lambda args: fake._job("scan_refused", {"chunks": 0, "findings": []}, total=0))
+    with pytest.raises(LevelError, match=r"scan_refused walked 0 chunk\(s\) of 'plots', scan_items \d+"):
+        _build(bridge, root, _small_index())
+    assert not (root / "levels" / "plots.lock.json").exists()
 
 
 def test_a_build_refuses_a_grid_the_plugin_could_not_read_and_writes_no_lock(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
