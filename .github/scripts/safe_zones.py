@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Fails unless every world in designer/world_index.json that carries a rank has
-a region tagged safe_zone, and the world with role contested has none. Riots
-makes a world safe once any region in it carries the tag, so a ranked mine
-without one is open PvP, and a contested world with one is no longer contested.
-Reads the file only. Standard library only.
+"""Fails unless every world in designer/world_index.json that carries a rank, or
+has role lumber, quarry or farm, has a region tagged safe_zone, and the world with
+role contested has none. Riots makes a world safe once any region in it carries
+the tag, so a ranked mine or a yard without one is open PvP, and a contested world
+with one is no longer contested. Reads the file only. Standard library only.
 """
 
 import json
 import pathlib
 import sys
 
+YARD_ROLES = {"lumber", "quarry", "farm"}
 DEFAULT = pathlib.Path(__file__).resolve().parents[2] / "designer" / "world_index.json"
 
 
@@ -20,14 +21,19 @@ def check(path):
         regions = data["regions"]
         zoned = {r["world"] for r in regions if "safe_zone" in r["tags"]}
         ranked = sorted(w["name"] for w in worlds if "rank" in w)
+        yards = sorted(w["name"] for w in worlds if w.get("role") in YARD_ROLES and "rank" not in w)
         contested = sorted(w["name"] for w in worlds if w.get("role") == "contested")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return [f"cannot read {path} as a world index: {exc}"], ""
     errors = [f"ranked world {n} has no region tagged safe_zone" for n in ranked if n not in zoned]
+    errors += [f"yard world {n} has no region tagged safe_zone" for n in yards if n not in zoned]
     errors += [f"contested world {n} has a region tagged safe_zone" for n in contested if n in zoned]
     if not ranked:
         errors.append("no world carries a rank, so the check has nothing to judge")
-    summary = f"{len(ranked)} ranked world(s) all have a safe_zone region; {len(contested)} contested world(s) have none"
+    summary = (
+        f"{len(ranked)} ranked and {len(yards)} yard world(s) all have a safe_zone region; "
+        f"{len(contested)} contested world(s) have none"
+    )
     return errors, summary
 
 

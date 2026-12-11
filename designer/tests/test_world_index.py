@@ -33,7 +33,8 @@ def test_committed_file_names_the_spec_worlds(index: WorldIndex) -> None:
         NamedRegion("plots_gate", "plots", (53, 47, -15), (75, 80, 9), ["plot_gate"]),
         NamedRegion("plots_grid", "plots", (-496, -64, -496), (511, 319, 511), ["plot_grid"]),
     ]
-    assert index.regions == [NamedRegion("lumber", "lumber", (-10, 38, -10), (10, 52, 10), ["mine", "safe_zone"], {"reset_percent": 60}), *mines, *plots]
+    yards = [NamedRegion(y, y, (-10, 38, -10), (10, 52, 10), ["mine", "safe_zone"], {"reset_percent": 60}) for y in ("farm", "lumber", "quarry")]
+    assert index.regions == [yards[0], yards[1], *mines, *plots, yards[2]]
     assert {w.name: w.extra["rank"] for w in index.worlds if w.role == "ore_mine"} == {"mine_a": "A", "mine_b": "B", "mine_c": "C"}
     assert {(w.generator, w.seed) for w in index.worlds if w.name not in (*LEVEL_ZONES, "pit")} == {("normal", 20260907)}
     assert {(index.world(n).generator, index.world(n).seed) for n in LEVEL_ZONES} == {("normal", 23)}
@@ -107,6 +108,16 @@ def test_the_lumber_region_is_what_the_mine_builder_emits_and_carries_the_safe_z
     region = index.resolve("lumber")
     assert isinstance(region, NamedRegion) and "safe_zone" in region.tags
     assert region.to_json() == next(r for r in built if r["name"] == "lumber")
+
+
+@pytest.mark.parametrize("yard", ["quarry", "farm"])
+def test_the_specialty_yard_region_is_what_the_mine_builder_emits_and_carries_the_safe_zone_tag(index: WorldIndex, yard: str) -> None:
+    # Riots makes a level safe only through a tagged region, so a yard without one is open PvP and a kill drops everything.
+    spec = MineSpec.from_dict(json.loads((PROJECT_ROOT / "specs" / f"{yard}.json").read_text(encoding="utf-8")))
+    built = build_mine(spec, Palette.load("mine_stone")).extras["regions"]
+    region = index.resolve(yard)
+    assert isinstance(region, NamedRegion) and "safe_zone" in region.tags
+    assert region.to_json() == next(r for r in built if r["name"] == yard)
 
 
 def test_the_mine_a_arrival_is_what_the_mine_builder_places_at_the_exit_lane_end(index: WorldIndex) -> None:
@@ -309,7 +320,7 @@ def test_load_reports_a_bare_key_error_as_a_value_error(index: WorldIndex, tmp_p
 def test_tag_queries(index: WorldIndex) -> None:
     index.add_region(NamedRegion("pit", "mine_a", (0, 0, 0), (3, 3, 3), ["mine", "safe_zone"]))
     index.add_location(Location("seller", "mine_a", (1, 1, 1), tags=["npc", "sell"]))
-    assert [r.name for r in index.regions_tagged("safe_zone")] == ["lumber", "mine_a_safe_zone", "mine_b_safe_zone", "mine_c_safe_zone", "pit"] and index.regions_tagged("spawn") == []
+    assert [r.name for r in index.regions_tagged("safe_zone")] == ["farm", "lumber", "mine_a_safe_zone", "mine_b_safe_zone", "mine_c_safe_zone", "quarry", "pit"] and index.regions_tagged("spawn") == []
     assert [l.name for l in index.locations_tagged("npc")] == ["rankup_npc_a", "sell_npc_a", "seller"] and index.locations_tagged("mine") == []
     assert [l.name for l in index.locations_tagged("spawn")] == ["farm_spawn", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "quarry_spawn", "spawn"]
 
@@ -325,8 +336,8 @@ def test_select_filters_by_kind_and_tag_in_name_order(index: WorldIndex) -> None
     assert list(by_spawn) == ["locations", "regions"]
     assert [l["name"] for l in by_spawn["locations"]] == ["a_gate", "farm_spawn", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "quarry_spawn", "spawn"] and by_spawn["regions"] == []
     assert list(index.select("regions", "safe_zone")) == ["regions"]
-    assert [r["name"] for r in index.select("regions", "safe_zone")["regions"]] == ["lumber", "mine_a_safe_zone", "mine_b_safe_zone", "mine_c_safe_zone"]
-    assert [r["name"] for r in index.select("regions", "mine")["regions"]] == ["a_pit", "lumber", "mine_a_safe_zone", "mine_b_safe_zone", "mine_c_safe_zone"]
+    assert [r["name"] for r in index.select("regions", "safe_zone")["regions"]] == ["farm", "lumber", "mine_a_safe_zone", "mine_b_safe_zone", "mine_c_safe_zone", "quarry"]
+    assert [r["name"] for r in index.select("regions", "mine")["regions"]] == ["a_pit", "farm", "lumber", "mine_a_safe_zone", "mine_b_safe_zone", "mine_c_safe_zone", "quarry"]
     assert [w["name"] for w in index.select("worlds")["worlds"]] == sorted(w.name for w in index.worlds)
     with pytest.raises(ValueError, match="^worlds carry no tags"):
         index.select("worlds", "spawn")
