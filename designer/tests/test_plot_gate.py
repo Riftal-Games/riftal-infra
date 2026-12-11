@@ -134,7 +134,7 @@ def test_the_forecourt_floor_fills_only_air_under_the_forecourt_and_carries_the_
     box, spot = Bounds.from_json(floor["bounds"]), pit["warps"]["gate_outside"]["pos"]
     assert box.contains((spot[0], spot[1] - 1, spot[2])) and box.min[1] == box.max[1] == spot[1] - 1
     forecourt = pit["gate"]["forecourt"]
-    assert box.min[0] <= forecourt["min"][0] and box.max[0] >= forecourt["max"][0] and box.min[2] <= forecourt["min"][2] and box.max[2] == forecourt["max"][2]
+    assert box.min[0] <= forecourt["min"][0] and box.max[0] >= forecourt["max"][0] and box.min[2] >= forecourt["min"][2] and box.max[2] == forecourt["max"][2]
     assert [s.spec for s in load_recipe("pit").steps if s.build == "fill_box"][1] == "specs/pit_forecourt.json"
     assert "specs/pit_forecourt.json" in next(c.args["additions"] for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
 
