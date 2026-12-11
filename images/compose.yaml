@@ -212,6 +212,10 @@ services:
       # plain http at boot, which has no use where a deploy is an image tag
       # (riftal-infra#1298). It has to be 0 for the same cast.
       #
+      # anonymous-statistics.enabled=0 stops the usage report core sends to
+      # stats.axolotl-pm.org by default, and it has to be 0 for the same cast
+      # (riftal-infra#1690).
+      #
       # view-distance 16 is docs/pit/plan.md section 13's default: the pit's top
       # is 240 blocks wide and 16 chunks reach across it from a layer 1 cell,
       # with 12 and 8 as the fallbacks. max-players is the pit's cell count,
@@ -234,6 +238,7 @@ services:
         --riftal-dev-bots=on
         --auto-report.enabled=0
         --auto-updater.enabled=0
+        --anonymous-statistics.enabled=0
         --memory.global-limit=1536
         --view-distance=16
         --max-players=1869
@@ -301,8 +306,8 @@ services:
       # A different level-name and level-type than `instance`, above, so the
       # split is exercised against two genuinely different worlds rather than
       # one world cloned onto a second port. auto-report.enabled=0,
-      # auto-updater.enabled=0 and memory.global-limit=1536 as on `instance`,
-      # above.
+      # auto-updater.enabled=0, anonymous-statistics.enabled=0 and
+      # memory.global-limit=1536 as on `instance`, above.
       POCKETMINE_ARGS: >-
         --level-name=plots_b
         --level-type=flat
@@ -311,6 +316,7 @@ services:
         --riftal-dev-bots=on
         --auto-report.enabled=0
         --auto-updater.enabled=0
+        --anonymous-statistics.enabled=0
         --memory.global-limit=1536
     depends_on:
       mysql:

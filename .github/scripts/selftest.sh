@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=426
+EXPECTED_ASSERTIONS=430
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -968,6 +968,9 @@ alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-r
 alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/ --auto-report.enabled=0//' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=true --xbox-auth=true/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=0 --auto-report.enabled=0/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_USAGE_REPORT sed -i 's/--anonymous-statistics.enabled=0/--anonymous-statistics.enabled=false/' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_USAGE_REPORT sed -i 's/ --anonymous-statistics.enabled=0//' instances/mines/instance.env
+alpha_case ALPHA_PUBLISH_USAGE_REPORT sed -i 's/--anonymous-statistics.enabled=0/--anonymous-statistics.enabled=0 --anonymous-statistics.enabled=0/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/--enable-ipv6=0/--enable-ipv6=0 --enable-ipv6=0/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=nethernet,raknet --transport.name=nethernet,raknet/' instances/mines/instance.env
 alpha_case ALPHA_PUBLISH_IPV6 sed -i 's/ --enable-ipv6=0//' instances/mines/instance.env
@@ -1021,7 +1024,7 @@ alpha_case ALPHA_RELEASE_VOLUMES_FROM add_after "$ALPHA_COMPOSE" instance '^    
 alpha_case ALPHA_RELEASE_ENV_FILE_EXTRA add_second_env_file
 alpha_case ALPHA_RELEASE_ENV_ZONES add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: mine_a'
 alpha_case ALPHA_RELEASE_ENV_ZONES list_environment_with_zones
-alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
+alpha_case ALPHA_RELEASE_ENV_ARGS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=mine_a --xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 alpha_case ALPHA_RELEASE_TAG_MISMATCH sed -i 's#riftal/pocketmine-mp:2026.11.12-a#riftal/pocketmine-mp:2026.11.12-b#' "$ALPHA_COMPOSE"
 alpha_case ALPHA_RELEASE_NO_DEFINITION point_at_stray_env
 alpha_case ALPHA_OPS_ON_RELEASE_IMAGE put_backup_on_release_image
@@ -1153,6 +1156,7 @@ production_case ALPHA_PUBLISH_PORT add_after "$PRODUCTION_COMPOSE" instance '^  
 production_case ALPHA_PUBLISH_PORT sed -i 's#:19132:19132/udp#:19133:19133/udp#' "$PRODUCTION_COMPOSE"
 production_case ALPHA_PUBLISH_XBOX_AUTH sed -i 's/--xbox-auth=true/--xbox-auth=false/' instances/pit/instance.env
 production_case ALPHA_PUBLISH_CRASH_UPLOAD sed -i 's/--auto-report.enabled=0/--auto-report.enabled=false/' instances/pit/instance.env
+production_case ALPHA_PUBLISH_USAGE_REPORT sed -i 's/--anonymous-statistics.enabled=0/--anonymous-statistics.enabled=false/' instances/pit/instance.env
 production_case ALPHA_PUBLISH_TRANSPORT sed -i 's/--transport.name=nethernet,raknet/--transport.name=raknet/' instances/pit/instance.env
 production_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --player.verify-xuid=false/' instances/pit/instance.env
 production_case "ALPHA_PUBLISH_DEV_BOTS PRODUCTION_DEV_PATH" sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/pit/instance.env
@@ -1205,7 +1209,7 @@ production_case PRODUCTION_SERVICE_MISSING sed -i '/^  instance:/,$d' "$PRODUCTI
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    image:' '    command: ["start"]'
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    restart:' '    healthcheck:\n      disable: true'
 production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_LEVEL_ZONES: pit'
-production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      POCKETMINE_ARGS: --level-name=pit --xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0 --enable-ipv6=0 --transport.name=nethernet,raknet'
 production_case PRODUCTION_BUILD_KEY add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    build: ./mysql'
 production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-world:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_VOLUME_NOT_EXTERNAL sed -i '/^  riftal-sets:$/{n;s/.*/    driver: local/}' "$PRODUCTION_COMPOSE"

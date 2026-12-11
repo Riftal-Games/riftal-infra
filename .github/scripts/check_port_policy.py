@@ -24,13 +24,14 @@ its own players, so LOOPBACK_BIND_REQUIRED's reason does not hold for it and the
 policy states the invariant that does. A publishing service is refused unless
 its POCKETMINE_ARGS, as the model resolves it from env_file, carries each of
 --xbox-auth=true (ALPHA_PUBLISH_XBOX_AUTH), --auto-report.enabled=0
-(ALPHA_PUBLISH_CRASH_UPLOAD), --enable-ipv6=0 (ALPHA_PUBLISH_IPV6) and
+(ALPHA_PUBLISH_CRASH_UPLOAD), --anonymous-statistics.enabled=0
+(ALPHA_PUBLISH_USAGE_REPORT), --enable-ipv6=0 (ALPHA_PUBLISH_IPV6) and
 --transport.name=nethernet,raknet (ALPHA_PUBLISH_TRANSPORT) exactly once and no
 other value of it, the list core defaults to, spelled out so a core whose
 default moves cannot change the listeners unseen. Core reads a repeated option as an array, which getPropertyBool
 casts to true and getConfigBool reads as false, so a flag given twice is
-refused even when both tokens agree. The crash upload flag is 0 because core
-casts the string false to true. ALPHA_PUBLISH_VERIFY_XUID is any
+refused even when both tokens agree. The crash upload and usage report flags
+are 0 because core casts the string false to true. ALPHA_PUBLISH_VERIFY_XUID is any
 --player.verify-xuid token, which stays at core's default.
 ALPHA_PUBLISH_DEV_BOTS is --riftal-dev-bots in that value or in its command,
 and ALPHA_PUBLISH_DEV_ENV is RIFTAL_DEV_ENV anywhere in its environment.
@@ -68,6 +69,7 @@ LOOPBACK_BIND = "127.0.0.1"
 ALPHA_REQUIRED_FLAGS = (
     ("ALPHA_PUBLISH_XBOX_AUTH", "--xbox-auth", "true"),
     ("ALPHA_PUBLISH_CRASH_UPLOAD", "--auto-report.enabled", "0"),
+    ("ALPHA_PUBLISH_USAGE_REPORT", "--anonymous-statistics.enabled", "0"),
     ("ALPHA_PUBLISH_IPV6", "--enable-ipv6", "0"),
     ("ALPHA_PUBLISH_TRANSPORT", "--transport.name", "nethernet,raknet"),
 )

@@ -44,6 +44,8 @@ services:
       # ../../images/compose.yaml.
       # auto-updater.enabled=0 stops the plain-http update check at boot,
       # since a new core arrives as an image tag.
+      # anonymous-statistics.enabled=0 stops the usage report to
+      # stats.axolotl-pm.org, and must be 0 for the same cast.
       POCKETMINE_ARGS: >-
         --level-name=design
         --level-type=normal
@@ -55,6 +57,7 @@ services:
         --motd=riftal-designer
         --auto-report.enabled=0
         --auto-updater.enabled=0
+        --anonymous-statistics.enabled=0
         --riftal-dev-bots=${DESIGNER_DEV_BOTS:-off}
 
 volumes:

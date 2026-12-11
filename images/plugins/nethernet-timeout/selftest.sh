@@ -76,7 +76,7 @@ boot() {
       --entrypoint bash "$IMAGE" -c \
       'mkdir /tmp/roster && cp /boot-plugins/RiftalNetherNetTimeout.php /boot-plugins/StopProbe.php /tmp/roster/ &&
        cd /opt/pocketmine && exec php PocketMine-MP.phar --no-wizard --data=/data --plugins=/tmp/roster "$@"' \
-      boot "--transport.name=$2" --auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat \
+      boot "--transport.name=$2" --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0 --level-type=flat \
       >"$work/log" 2>&1 || status=$?
   if [ "$status" -eq 124 ]; then
     docker stop -t 60 "$name" >/dev/null 2>&1 || true
