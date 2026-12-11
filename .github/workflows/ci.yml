@@ -237,10 +237,12 @@ jobs:
       - name: Release image self-test
         run: bash deploy/release-image-selftest.sh
 
-      # Two image builds and three boots of a few seconds each. The bound
-      # keeps one wedged boot from spending the rest of the job's 60 minutes.
+      # Two image builds and a boot per check, each a few seconds on an idle
+      # runner and about five on a loaded one, which ran past 8 minutes. The
+      # bound keeps one wedged boot from spending the rest of the job's 60
+      # minutes.
       - name: Release image start command self-test
-        timeout-minutes: 8
+        timeout-minutes: 20
         run: bash deploy/release-start-selftest.sh
 
       - name: Bot proofs pre-container checks and devtools pin self-test
