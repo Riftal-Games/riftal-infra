@@ -192,7 +192,7 @@ content_b="$(printf 'b%.0s' {1..64})"
 content_other="$(printf 'c%.0s' {1..64})"
 docker volume create "$gen_vol" >/dev/null
 serve "$work/gen.log" -v "$gen_vol:/data" \
-  -e "POCKETMINE_ARGS=--level-name=smoke_a --level-type=flat --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0" "$CORE_IMAGE"
+  -e "POCKETMINE_ARGS=--level-name=smoke_a --level-type=flat --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0" "$CORE_IMAGE"
 for vol in "${level_vols[@]}"; do
   docker volume create "$vol" >/dev/null
 done
@@ -267,7 +267,7 @@ expect_refusal "an unset database schema" "RIFTAL_DB_SCHEMA is unset" RIFTAL_DB_
 if out="$(docker run --rm -m 1g --cpus 1 --network none --tmpfs /etc/riftal/pit \
   -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test -e RIFTAL_DB_PASSWORD_ACCOUNTS=x \
   -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x "${ice_args[@]}" \
-  -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0 --auto-updater.enabled=0" \
+  -e "RIFTAL_LEVEL_ZONES=smoke_a" -e "POCKETMINE_ARGS=--level-name=smoke_a --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0" \
   "$image:$tag_n" 2>&1)"; then
   fail "a boot without the pit files was accepted"
 elif grep -qF "/etc/riftal/pit/pit.sha256 is not mounted" <<<"$out"; then
@@ -292,7 +292,7 @@ expect_level_refusal() {
   local -A env=([RIFTAL_DB_HOST]=dbhost.test [RIFTAL_DB_SCHEMA]=riftal_test [RIFTAL_DB_PASSWORD_ACCOUNTS]=x
     [RIFTAL_DB_PASSWORD_EFFECTS]=x [RIFTAL_DB_PASSWORD_ITEMS]=x [INSTANCE_ID]=selftest
     [RIFTAL_NETHERNET_ICE_PORTS]=19140-19160 [RIFTAL_NETHERNET_ICE_UDP_MUX]=false
-    [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0")
+    [RIFTAL_LEVEL_ZONES]="smoke_a smoke_b" [POCKETMINE_ARGS]="--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0")
   shift 2
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
     case "$1" in
@@ -450,7 +450,7 @@ boot() {
     -e RIFTAL_DB_PASSWORD_RARES=x -e RIFTAL_DB_PASSWORD_WELCOME=x \
     -e "RIFTAL_PLUGINS=$plugins" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}" \
-    -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0" \
+    -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0" \
     "$@" "$image:$tag"
 }
 
