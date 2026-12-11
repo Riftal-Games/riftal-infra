@@ -101,7 +101,7 @@ final class ProofSequence{
 	public static function steps() : array{
 		$fog = static fn(string ...$layers) : Closure => static fn() : array => [PlayerFogPacket::create(array_values($layers))];
 		$tone = static fn(float $volume, int $loops, bool $bypass, float $dx = 0.0) : Closure =>
-			static fn(Vector3 $pos) : array => [PlaySoundPacket::create(self::PACK_SOUND, $pos->x + $dx, $pos->y, $pos->z, $volume, 1.0, $loops, $bypass, null, null)];
+			static fn(Vector3 $pos) : array => [PlaySoundPacket::create(self::PACK_SOUND, $pos->x + $dx, $pos->y, $pos->z, $volume, 1.0, $loops, $bypass, null, null, null, null)];
 		$dust = static fn(float $r, float $g, float $b) : Closure => static fn(Vector3 $pos, Vector3 $facing) : array => [
 			SpawnParticleEffectPacket::create(DimensionIds::OVERWORLD, -1, self::ahead($pos, $facing), self::PACK_PARTICLE, self::molangColour($r, $g, $b)),
 		];
