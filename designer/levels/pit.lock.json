@@ -13,7 +13,7 @@
   },
   "chunks": 784,
   "content_sha256": "73be1d085120a9a088250a2fc607401343ee824f2813e3bb5d3ad173ea23f066",
-  "core_image": "sha256:26c36c33a8a5db0a6746052f47d9e06fd7025e2bf9d6848d474660533e773f5b",
+  "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
   "counts": {
     "pit_matches_handoff": {
       "01_read_back": {
@@ -105,11 +105,11 @@
       }
     }
   },
-  "designbridge_commit": "d7b858eb674ab68da0f819ead7a3c0f74526b975",
+  "designbridge_commit": "a21fadcb77eb339fb99212f1a454734417b19ce7",
   "generator": "void",
   "inputs": {
     "levels/pit.json": "8fe3dbb54f30deb8342115c21b99f1e98e2d1268fa8626f0f26c16bbe5079c35",
-    "pit/pit.sha256": "ecde450f1b2d510c1eadac27a97348b35a4f58ff1d920727f8bdd510adbf4ea9",
+    "pit/pit.sha256": "bb5729bd4f05fb721839908c5ce6a36bb747bbf1e4fa63079919d25040b12d2c",
     "sources/rift_prison/pins.json": "2466be07b232a605aae6de03331a0a377e1963310bc453b6656665eb519ac538",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
     "specs/pit_forecourt.json": "4170b8494db19d449e34d083f590d7fbd4377a918a5422d0a3af40dc32b8f18f",
@@ -123,7 +123,7 @@
     "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28"
   },
   "seed": 0,
-  "size_bytes": 14036555,
+  "size_bytes": 11410435,
   "structure": {
     "cells": 4388,
     "cells_sha256": "c28a059d40e74f2bedb67bfa9eeab12ae1dc7febe7437916cdc5dcfe242c0721",
@@ -146,6 +146,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "d7a4e283c1c933ad92879ce9a3da2e4fb741cd50",
+  "toolkit_commit": "448e948c4d6c522f78ad7f98f17d4b3e58641127",
   "zone": "pit"
 }
