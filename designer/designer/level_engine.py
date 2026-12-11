@@ -205,7 +205,7 @@ def fresh_volume(engine: Engine, volume: str) -> None:
 
 def run_args(zone: str, generator: str, seed: int, token: str, sources: Sources, limits: Limits = Limits()) -> list[str]:
     name = WORK_PREFIX + zone
-    flags = f"--level-name={zone} --level-type={generator} --level-seed={seed} --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0"
+    flags = f"--level-name={zone} --level-type={generator} --level-seed={seed} --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0"
     return [
         "run", "-d", "-i", *limits.server(), "--name", name, "-p", f"127.0.0.1:{sources.bridge_port}:19140/tcp",
         "-v", f"{name}:/data", "-v", f"{sources.plugins.as_posix()}:/plugins",

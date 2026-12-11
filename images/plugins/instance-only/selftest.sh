@@ -83,7 +83,7 @@ check "no other service loads RiftalMines" '[ -z "$(leaks "$real")" ]'
 check "a copy mounting instance-only on instance-b is caught" \
   '[ "$(leaks "$(edited "/- riftal-world-b:\/data/a\      - ./plugins/instance-only:/i:ro")")" = instance-b ]'
 
-printf '\n== no PocketMine service uploads a crash dump or checks for updates (riftal-infra#232, #1298)\n'
+printf '\n== no PocketMine service uploads a crash dump, checks for updates or reports usage (riftal-infra#232, #1298, #1690)\n'
 DESIGNER="$DIR/../../../designer/stack/compose.yaml"
 # Services running a PocketMine image whose POCKETMINE_ARGS does not set the
 # flag $2 to exactly one 0. ServerConfigGroup::getPropertyBool() casts the
@@ -96,6 +96,7 @@ not_off() {
 }
 uploaders() { not_off "$1" --auto-report.enabled; }
 updaters() { not_off "$1" --auto-updater.enabled; }
+reporters() { not_off "$1" --anonymous-statistics.enabled; }
 designer="$(model "$DESIGNER")"
 check "instance, instance-b and designer are the PocketMine services checked" \
   '[ "$(jq -r ".services | to_entries[] | select(.value.image | test(\"pocketmine\")) | .key" \
@@ -114,6 +115,12 @@ check "a service without the update check flag is caught" \
   '[ "$(updaters "$(edited "0,/--auto-updater.enabled=0/{/--auto-updater.enabled=0/d}")")" = instance ]'
 check "a repeated update check flag is caught" \
   '[ "$(updaters "$(edited "/^  instance-b:/,\$ {s/--auto-updater.enabled=0/&\n        --auto-updater.enabled=0/}")")" = instance-b ]'
+check "every PocketMine service passes --anonymous-statistics.enabled=0" \
+  '[ -z "$(reporters "$real")" ] && [ -z "$(reporters "$designer")" ]'
+check "--anonymous-statistics.enabled=false, which PocketMine reads as true, is caught" \
+  '[ "$(reporters "$(edited "/instance-b:/,\$s/--anonymous-statistics.enabled=0/--anonymous-statistics.enabled=false/")")" = instance-b ]'
+check "a service without the usage report flag is caught" \
+  '[ "$(reporters "$(edited "0,/--anonymous-statistics.enabled=0/{/--anonymous-statistics.enabled=0/d}")")" = instance ]'
 
 printf '\n== mysql and both instances run bounded (riftal-infra#460)\n'
 # Services whose resolved mem_limit, in bytes, and cpus are not 1G and 1 for
@@ -317,10 +324,11 @@ check "POCKETMINE_PLUGINS fetches each missing plugin at its version into the ro
 check "a POCKETMINE_PLUGINS spread over two lines fetches from both" \
   'boot "$me" POCKETMINE_PLUGINS="$(printf "Foo\nBar")" &&
     [ "$(cat "$b/roster")" = "$(printf "%s\n" Bar.phar Cached.phar Foo.phar)" ]'
-check "instance's POCKETMINE_ARGS reaches php with auto-report and the update check off" \
+check "instance's POCKETMINE_ARGS reaches php with auto-report, the update check and the usage report off" \
   'boot "$me" POCKETMINE_ARGS="$(jq -r .services.instance.environment.POCKETMINE_ARGS <<<"$real")" &&
     grep -qx -- --auto-report.enabled=0 "$b/args" &&
-    [ "$(grep -e "^--auto-updater\.enabled" "$b/args")" = --auto-updater.enabled=0 ]'
+    [ "$(grep -e "^--auto-updater\.enabled" "$b/args")" = --auto-updater.enabled=0 ] &&
+    [ "$(grep -e "^--anonymous-statistics\.enabled" "$b/args")" = --anonymous-statistics.enabled=0 ]'
 check "php gets --data at the rewritten /data" \
   'boot "$me" && grep -qx -- "--data=$b/data" "$b/args"'
 # The roster is a mktemp -d the script never removes, since exec hands the

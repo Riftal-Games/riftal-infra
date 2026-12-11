@@ -56,11 +56,12 @@ refuses "a tag where a digest belongs" "not a mysql@sha256" mysql_digest_present
 
 printf '== instance environment\n'
 env_ok="PATH=/usr/bin
-POCKETMINE_ARGS=--xbox-auth=true --auto-report.enabled=0 --enable-ipv6=0 --level-name=pit
+POCKETMINE_ARGS=--xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0 --enable-ipv6=0 --level-name=pit
 RIFTAL_DB_HOST=mysql"
-accepts "xbox-auth on, crash upload off, no dev path" instance_env_check "$env_ok"
+accepts "xbox-auth on, crash upload and usage report off, no dev path" instance_env_check "$env_ok"
 refuses "xbox-auth off" "lacks --xbox-auth=true" instance_env_check "${env_ok/--xbox-auth=true/--xbox-auth=false}"
 refuses "crash upload left on" "lacks --auto-report.enabled=0" instance_env_check "${env_ok/--auto-report.enabled=0/--auto-report.enabled=false}"
+refuses "usage report left on" "lacks --anonymous-statistics.enabled=0" instance_env_check "${env_ok/--anonymous-statistics.enabled=0/--anonymous-statistics.enabled=false}"
 refuses "dev bots on" "--riftal-dev-bots" instance_env_check "${env_ok/--level-name=pit/--level-name=pit --riftal-dev-bots=on}"
 refuses "RIFTAL_DEV_ENV set" "RIFTAL_DEV_ENV" instance_env_check "$env_ok
 RIFTAL_DEV_ENV=1"

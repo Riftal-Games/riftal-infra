@@ -82,6 +82,7 @@ def test_the_real_compose_file_keeps_its_security_and_bot_defaults() -> None:
     # and the update check.
     assert [a for a in args if a.startswith("--auto-report.enabled")] == ["--auto-report.enabled=0"]
     assert [a for a in args if a.startswith("--auto-updater.enabled")] == ["--auto-updater.enabled=0"]
+    assert [a for a in args if a.startswith("--anonymous-statistics.enabled")] == ["--anonymous-statistics.enabled=0"]
 
     overridden = stack.load_service(env={"DESIGNER_VOLUME": "riftal_smoke_x"})
     assert overridden.volumes[0] == "riftal_smoke_x:/data"

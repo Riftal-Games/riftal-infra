@@ -45,11 +45,11 @@ mysql_digest_present() {
 }
 
 # $1 the instance container's environment, one VAR=value per line. Spec 025
-# criterion 2: online mode on, crash upload off, no dev path.
+# criterion 2: online mode on, crash upload and usage report off, no dev path.
 instance_env_check() {
   local args bad=0 token
   args="$(sed -n 's/^POCKETMINE_ARGS=//p' <<<"$1")"
-  for token in --xbox-auth=true --auto-report.enabled=0; do
+  for token in --xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0; do
     if [[ " $args " != *" $token "* ]]; then
       printf '::error::POCKETMINE_ARGS "%s" lacks %s\n' "$args" "$token"
       bad=1

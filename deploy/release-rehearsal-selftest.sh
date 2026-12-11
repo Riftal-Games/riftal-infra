@@ -44,7 +44,7 @@ for bad in none twice tail other open creative; do
 done
 
 yml=$'verify-xuid=true\nice-udp-mux=false\nport-range=[19140,19160]\nadvertise-addresses=["127.0.0.1"]'
-env_ok=$'INSTANCE_ID=alpha\nPOCKETMINE_ARGS=--xbox-auth=true --auto-report.enabled=0'
+env_ok=$'INSTANCE_ID=alpha\nPOCKETMINE_ARGS=--xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0'
 expect "the NetherNet settings at the default pass" accept nethernet_check "$yml"
 expect "another advertised address is refused" refuse nethernet_check "${yml/127.0.0.1/10.0.0.9}"
 expect "mux on is refused" refuse nethernet_check "${yml/mux=false/mux=true}"
