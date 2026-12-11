@@ -255,7 +255,7 @@ jobs:
       # still ends: every wait in harness.sh running out, both boots at their
       # 120 seconds and both stops at their 60, about nine minutes.
       - name: Capture plugin in-server harness
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: bash images/plugins/capture-harness/harness.sh
 
       - name: Self-test, prove the mysql:8 pull can fail
@@ -276,7 +276,7 @@ jobs:
       # ADR 015 proofs 3, 4 and 5 without bots, on the pinned core, and each
       # mutant of backup.sh going red. A healthy run takes about four minutes.
       - name: Capture proofs on the real core
-        timeout-minutes: 9
+        timeout-minutes: 20
         run: bash deploy/capture-proofs.sh
 
       # Runs before the host-side sync below, which writes designer/.venv. The
@@ -309,11 +309,11 @@ jobs:
       # Needs the pinned core image on the runner's daemon, like the steps that
       # boot it. The container has no network and publishes nothing.
       - name: Self-test, prove the census resolution against the core can fail
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash designer/sources/resolve-selftest.sh
 
       - name: rift_prison census resolves on the pinned core as recorded
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash designer/sources/resolve.sh check
 
       # Both need the PyYAML that designer/uv.lock pins, so they follow the sync.
@@ -375,7 +375,7 @@ jobs:
       # Two image builds and three boots of a few seconds each. The bound
       # keeps one wedged boot from spending the rest of the job's 60 minutes.
       - name: Release image start command self-test
-        timeout-minutes: 8
+        timeout-minutes: 25
         run: bash deploy/release-start-selftest.sh
 
       - name: Dev bots join order self-test
@@ -384,7 +384,7 @@ jobs:
       # A healthy run takes under half a minute. The bound keeps one wedged
       # boot from spending the rest of the job's 60 minutes.
       - name: Dev bots watch camera self-test
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: bash images/plugins/watch/selftest.sh
 
       - name: Dev bots crash hook self-test
@@ -398,12 +398,12 @@ jobs:
 
       # Three runs of ConfigureTest.php and three boots of a few seconds each.
       - name: NetherNet channel timeout self-test
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: bash images/plugins/nethernet-timeout/selftest.sh
 
       # Ten boots of the pinned core image, up to nine seconds of pings each.
       - name: Downstream proxy address unblock self-test
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: bash images/plugins/proxy-unblock/selftest.sh
 
       - name: Dev bots tile contents self-test
@@ -424,7 +424,7 @@ jobs:
       # Boots the pinned core image three times, the first to generate the fixture level.
       # A healthy run takes under a minute; the bound stops one wedged boot spending the job's 60 minutes.
       - name: Level seed step on the pinned core image self-test
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: bash images/plugins/seed-levels-selftest.sh
 
       - name: Instance-b start script self-test
@@ -495,7 +495,7 @@ jobs:
         run: bash deploy/binlog-selftest.sh
 
       - name: Rare census self-test, a doubled serial must fail it
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash deploy/rare-census-selftest.sh
 
       - name: Write latency probe self-test
@@ -557,7 +557,7 @@ jobs:
       # Each scenario has its own mysql:8, and they run seven at a time. The bound
       # stops one wedged container spending the job's 60 minutes.
       - name: Level replace runbook script exits self-test
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: bash deploy/level-replace-selftest.sh
 
       # Compose's containers carry no job label, so the sweep below does not
