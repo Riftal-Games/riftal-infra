@@ -291,6 +291,27 @@
         38,
         -10
       ],
+      "name": "farm",
+      "tags": [
+        "mine",
+        "safe_zone"
+      ],
+      "world": "farm"
+    },
+    {
+      "max": [
+        10,
+        52,
+        10
+      ],
+      "meta": {
+        "reset_percent": 60
+      },
+      "min": [
+        -10,
+        38,
+        -10
+      ],
       "name": "lumber",
       "tags": [
         "mine",
@@ -408,6 +429,27 @@
         "plot_grid"
       ],
       "world": "plots"
+    },
+    {
+      "max": [
+        10,
+        52,
+        10
+      ],
+      "meta": {
+        "reset_percent": 60
+      },
+      "min": [
+        -10,
+        38,
+        -10
+      ],
+      "name": "quarry",
+      "tags": [
+        "mine",
+        "safe_zone"
+      ],
+      "world": "quarry"
     }
   ],
   "updated": "2026-12-01T00:00:00+00:00",

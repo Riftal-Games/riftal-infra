@@ -56,7 +56,7 @@ for v in "${VOLUMES[@]}"; do docker volume create "$v" >/dev/null; done
 # container of any build running there could open a session on it, and the
 # wipe refuses while another session is connected.
 docker network create --internal "$NET" >/dev/null
-docker run -d --rm --name "$C" --network "$NET" -m 1g --cpus 1 -v "$SCRIPT_DIR:/deploy:ro" \
+docker run -d --rm --name "$C" --network "$NET" -m 1g --cpus 1 --tmpfs /var/lib/mysql -v "$SCRIPT_DIR:/deploy:ro" \
   -v "$SCRIPT_DIR/../images/plugins:/images/plugins:ro" -v "${VOLUMES[0]}:/worlds/riftal_smoke_a" -v "${VOLUMES[1]}:/worlds/riftal_smoke_b" \
   -v "${VOLUMES[0]}:/rovol/riftal_smoke_a" -v "${VOLUMES[1]}:/rovol/riftal_smoke_b:ro" \
   --tmpfs /subro/riftal_smoke_b/plugin_data/RiftalMines:ro \

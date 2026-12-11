@@ -11,8 +11,14 @@ ran=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch. One per
 # fixture file, called workflows below them excluded, and one for a missing
-# path, so dropping a case means deleting its fixture too.
-expected=$(($(find "$fixtures/good/job-timeouts" "$fixtures/bad/job-timeouts" -maxdepth 1 -type f -name '*.yml' | wc -l) + 1))
+# path, so dropping a case means deleting its fixture too. One more per job of
+# the real workflow, which is cut from it below.
+real="${dir%/scripts}/workflows/ci.yml"
+mapfile -t real_jobs < <(awk '
+  /^jobs:[ \t]*(#.*)?$/ { injobs = 1; next }
+  injobs && /^[^ #]/ { injobs = 0 }
+  injobs && /^  [^ #]/ { name = $1; sub(/:.*/, "", name); print name }' "$real")
+expected=$(($(find "$fixtures/good/job-timeouts" "$fixtures/bad/job-timeouts" -maxdepth 1 -type f -name '*.yml' | wc -l) + 1 + ${#real_jobs[@]}))
 
 # Each refusal must name its own reason, so a fixture refused for a defect it
 # was not written for does not count. A check that follows a call loop forever
@@ -71,6 +77,35 @@ b="$fixtures/bad/job-timeouts/.github/workflows/cycle-b.yml"
 expect bad/job-timeouts/calls-cycle.yml fail "$f: job call: $a: job next: $b: job back calls $a, which is already in its own call chain"
 f="$fixtures/bad/job-timeouts/absent.yml"
 expect bad/job-timeouts/absent.yml fail "cannot read $f to check every job times out"
+
+# The real workflow once per job, with that job's timeout-minutes line cut. Each
+# copy must be refused for the job it was cut from, so a job that gains no
+# timeout, or one this check cannot see, fails here and not at the sweep.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+for job in "${real_jobs[@]}"; do
+  ran=$((ran + 1))
+  mutant="$work/$job.yml"
+  awk -v job="$job" '
+    /^jobs:[ \t]*(#.*)?$/ { injobs = 1 }
+    injobs && /^  [^ #]/ { name = $1; sub(/:.*/, "", name); cut = (name == job) }
+    injobs && /^    timeout-minutes:/ && cut && !done { done = 1; next }
+    { print }' "$real" >"$mutant"
+  if cmp -s "$real" "$mutant"; then
+    printf '::error::no job-level timeout-minutes line to cut from job %s\n' "$job"
+    failures=$((failures + 1))
+    continue
+  fi
+  # shellcheck disable=SC2016
+  out="$(timeout 10 bash -c '. "$1" && job_timeouts_under "$2" 7200' _ "$dir/job-timeouts.sh" "$mutant")"
+  rc=$?
+  if [ "$rc" -ne 0 ] && [ "$out" = "$mutant: job $job has no job-level timeout-minutes" ]; then
+    printf '  ok    ci.yml without the timeout of %s, fail: %s\n' "$job" "$out"
+  else
+    printf "::error::ci.yml without the timeout of %s: want a refusal naming that job, got exit %s with '%s'\n" "$job" "$rc" "$out"
+    failures=$((failures + 1))
+  fi
+done
 
 if [ "$ran" -ne "$expected" ]; then
   printf '::error::ran %s of %s job-timeouts assertions\n' "$ran" "$expected"

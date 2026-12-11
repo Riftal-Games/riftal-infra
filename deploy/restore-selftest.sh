@@ -65,7 +65,7 @@ docker volume create "$BACKUPS_VOL" >/dev/null
 docker volume create "$WORLD_A_VOL" >/dev/null
 docker volume create "$WORLD_B_VOL" >/dev/null
 
-docker run -d --rm -m 1g --cpus 1 --name "$MYSQL_CONTAINER" --network "$NETWORK" --network-alias mysql \
+docker run -d --rm -m 1g --cpus 1 --tmpfs /var/lib/mysql --name "$MYSQL_CONTAINER" --network "$NETWORK" --network-alias mysql \
   -e MYSQL_ROOT_PASSWORD=selftest -e MYSQL_DATABASE=riftal_selftest \
   mysql:8 >/dev/null
 

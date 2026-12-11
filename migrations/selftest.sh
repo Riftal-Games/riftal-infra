@@ -58,8 +58,10 @@ docker network create "$NETWORK" >/dev/null
 # reaches ready and runs every section well inside these.
 LIMITS=(-m 1g --cpus 1)
 
+# The data folder is a tmpfs: no section restarts or replaces a server, and a
+# first start writes and syncs the whole folder to disk otherwise.
 start_mysql() {
-  docker run -d --rm "${LIMITS[@]}" --name "$1" --network "$NETWORK" --network-alias "$2" \
+  docker run -d --rm "${LIMITS[@]}" --tmpfs /var/lib/mysql --name "$1" --network "$NETWORK" --network-alias "$2" \
     -e MYSQL_ROOT_PASSWORD=selftest -e MYSQL_DATABASE=riftal_selftest \
     mysql:8 >/dev/null
 }

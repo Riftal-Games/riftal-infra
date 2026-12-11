@@ -185,8 +185,8 @@ jobs:
           CORE_IMAGE_ID: ${{ inputs.core_image_id }}
         run: bash deploy/level-venue.sh "$MODE" "$CORE_PIN" "$CORE_IMAGE_ID"
 
-      # The compose pass list takes under 20 minutes in the checks job and the
-      # rollback holds a 600 s window.
+      # The compose pass list takes under 20 minutes in ci.yml's database job
+      # and the rollback holds a 600 s window.
       - name: Rehearse GO-LIVE's real-image steps
         if: inputs.mode == 'release'
         timeout-minutes: 60

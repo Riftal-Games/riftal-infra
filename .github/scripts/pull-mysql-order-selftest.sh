@@ -11,7 +11,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
 ran=0
-expected=84
+expected=91
 
 root="$work/root"
 mkdir -p "$root/.github/scripts" "$root/sub"
@@ -254,27 +254,52 @@ done
 real="$repo/.github/workflows/ci.yml"
 expect "the real workflow" pass 'precedes all 10 step(s)' "$real" "$repo"
 
-# The real workflow with its pull step cut out, and with that step put back
-# below the last mysql self-test. A mutation that missed would pass for the
-# wrong reason, so each copy is checked to differ the way it must.
+# The jobs of the real workflow that hold a pull step. Each is mutated alone, so
+# every job's own pull is proved to matter, not only one job's.
+mapfile -t pull_jobs < <(awk '
+  /^jobs:[ \t]*(#.*)?$/ { injobs = 1; next }
+  injobs && /^[^ #]/ { injobs = 0 }
+  injobs && /^  [^ #]/ { name = $1; sub(/:.*/, "", name) }
+  injobs && /^      - name: Pull mysql:8$/ { print name }' "$real")
+if [ "${#pull_jobs[@]}" -lt 2 ]; then
+  printf '::error::read %d job(s) with a pull step from ci.yml, expected more than one\n' "${#pull_jobs[@]}"
+  failures=$((failures + 1))
+fi
+
+# The real workflow with every pull step cut out, then with one job's pull cut
+# out, then with one job's pull put back after that job's last step but its
+# sweep. A mutation that missed would pass for the wrong reason, so each copy is
+# checked to differ from the real one.
 awk '/^      - name: Pull mysql:8$/ { getline; next } { print }' "$real" >"$work/real-deleted.yml"
 if grep -q 'pull-mysql.sh' "$work/real-deleted.yml"; then
-  printf '::error::the pull step was not cut from the copy of ci.yml\n'
+  printf '::error::the pull steps were not cut from the copy of ci.yml\n'
   failures=$((failures + 1))
 fi
-expect "real workflow, pull step deleted" fail 'no step runs .github/scripts/pull-mysql.sh' "$work/real-deleted.yml" "$repo"
+expect "real workflow, every pull step deleted" fail 'no step runs .github/scripts/pull-mysql.sh' "$work/real-deleted.yml" "$repo"
 
-awk '
-  /^      - name: Pull mysql:8$/ { held = $0; getline; held = held "\n" $0; next }
-  { print }
-  /^        run: bash deploy\/wipe-volumes-selftest.sh$/ { print held }' "$real" >"$work/real-moved.yml"
-if [ "$(grep -n 'pull-mysql.sh$' "$work/real-moved.yml" | cut -d: -f1)" != \
-  "$(($(grep -n 'deploy/wipe-volumes-selftest.sh$' "$work/real-moved.yml" | cut -d: -f1) + 2))" ]; then
-  printf '::error::the pull step was not moved below the wipe volumes self-test in the copy of ci.yml\n'
-  failures=$((failures + 1))
-fi
-expect "real workflow, pull moved below the mysql self-tests" fail \
-  "step 'Migration runner self-test' runs mysql:8 before" "$work/real-moved.yml" "$repo"
+for job in "${pull_jobs[@]}"; do
+  awk -v job="$job" '
+    /^jobs:[ \t]*(#.*)?$/ { injobs = 1 }
+    injobs && /^  [^ #]/ { name = $1; sub(/:.*/, "", name) }
+    injobs && name == job && /^      - name: Pull mysql:8$/ { getline; next }
+    { print }' "$real" >"$work/real-deleted-$job.yml"
+  awk -v job="$job" '
+    /^jobs:[ \t]*(#.*)?$/ { injobs = 1 }
+    injobs && /^  [^ #]/ { name = $1; sub(/:.*/, "", name) }
+    injobs && name == job && /^      - name: Pull mysql:8$/ { held = $0; getline; held = held "\n" $0 "\n"; next }
+    injobs && name == job && /^      - name: Remove this job.s containers$/ && held != "" { printf "%s\n", held; held = "" }
+    { print }' "$real" >"$work/real-moved-$job.yml"
+  for mutant in deleted moved; do
+    if cmp -s "$real" "$work/real-$mutant-$job.yml"; then
+      printf '::error::the pull step of job %s was not %s in the copy of ci.yml\n' "$job" "$mutant"
+      failures=$((failures + 1))
+    fi
+  done
+  expect "real workflow, the pull of job $job deleted" fail \
+    "runs mysql:8 before .github/scripts/pull-mysql.sh in job $job" "$work/real-deleted-$job.yml" "$repo"
+  expect "real workflow, the pull of job $job moved below its mysql steps" fail \
+    "runs mysql:8 before .github/scripts/pull-mysql.sh in job $job" "$work/real-moved-$job.yml" "$repo"
+done
 
 if [ "$ran" -ne "$expected" ]; then
   printf '::error::ran %d of %d cases\n' "$ran" "$expected"
