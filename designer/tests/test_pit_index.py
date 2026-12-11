@@ -289,6 +289,19 @@ def test_transit_holds_both_ends_of_every_flight_the_gate_hall_and_the_first_dec
     assert transit_at(index, np.array([index["warps"]["gate_hall"]["pos"], [0, 208, 109]])).all()
 
 
+GATE_STEPS = [
+    (0, 65, 157), (0, 66, 154), (0, 66, 155), (0, 65, 155), (-30, 65, 156), (30, 65, 158), (17, 68, 153), (19, 68, 151),
+    (-15, 68, 141), (12, 68, 145), (11, 70, 142), (17, 68, 149), (22, 68, 95), (-22, 68, 88), (-21, 68, 104),
+]
+
+
+@pytest.mark.parametrize("pos", GATE_STEPS)
+def test_every_spot_from_the_gate_hall_to_the_forecourt_reads_gate(pos: tuple[int, int, int]) -> None:
+    index = committed_index()
+    boxes = [*index["gate"].values(), *(r for r in index["transit"] if r["kind"] == "gate")]
+    assert any(all(b["min"][i] <= pos[i] <= b["max"][i] for i in range(3)) for b in boxes)
+
+
 def test_the_open_pit_in_front_of_a_bay_and_the_middle_of_bridge_1_south_are_not_transit() -> None:
     assert not transit_at(committed_index(), np.array([[0, 208, 70], [0, 150, 80], [0, 208, 104]])).any()
 
