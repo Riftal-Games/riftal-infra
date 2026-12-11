@@ -39,7 +39,7 @@ docker network create "$NETWORK" >/dev/null
 
 start_mysql() {
   docker run -d --rm --name "$MYSQL_CONTAINER" --network "$NETWORK" \
-    --network-alias mysql -m 1g --cpus 1 \
+    --network-alias mysql -m 1g --cpus 1 --tmpfs /var/lib/mysql \
     -e MYSQL_ROOT_PASSWORD=selftest mysql:8 "$@" >/dev/null
   echo "waiting for mysql to accept connections..."
   for _ in $(seq 1 90); do

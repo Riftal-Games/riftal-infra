@@ -435,7 +435,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\n' >"$work/env"
 for vol in "$VOL" "$CAP" "$SETS" "$PV"; do
   docker volume create "$vol" >/dev/null
 done
-docker run -d --rm --name "$DB" -m 1g --cpus 1 --network "$NET" --network-alias db \
+docker run -d --rm --name "$DB" -m 1g --cpus 1 --tmpfs /var/lib/mysql --network "$NET" --network-alias db \
   -e MYSQL_ROOT_PASSWORD=riftal_smoke_only -e MYSQL_DATABASE=riftal_smoke_cproofs mysql:8 >/dev/null
 for _ in $(seq 1 90); do
   docker exec "$DB" mysqladmin ping -h 127.0.0.1 --silent >/dev/null 2>&1 && break

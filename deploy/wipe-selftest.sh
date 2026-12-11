@@ -54,7 +54,7 @@ trap cleanup EXIT
 start() {
   local name="$1"
   shift
-  docker run -d --rm --name "$name" -m 1g --cpus 1 \
+  docker run -d --rm --name "$name" -m 1g --cpus 1 --tmpfs /var/lib/mysql \
     -v "$REPO_DIR/deploy:/deploy:ro" -v "$REPO_DIR/migrations:/migrations-runner:ro" \
     -e MYSQL_ROOT_PASSWORD=selftest -e MYSQL_DATABASE="$DB" mysql:8 "$@" >/dev/null
 }

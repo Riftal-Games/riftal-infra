@@ -103,7 +103,7 @@ scenario() (
   docker network create "$net" >/dev/null || setup_failed "network"
   docker volume create "$sets" >/dev/null || setup_failed "sets volume"
   docker volume create "$inst" >/dev/null || setup_failed "instance volume"
-  docker run -d --rm -m 1g --cpus 1 --name "$db_c" --network "$net" --network-alias mysql \
+  docker run -d --rm -m 1g --cpus 1 --tmpfs /var/lib/mysql --name "$db_c" --network "$net" --network-alias mysql \
     -e MYSQL_ROOT_PASSWORD=selftest -e MYSQL_DATABASE=riftal_selftest \
     mysql:8 >/dev/null || setup_failed "mysql container"
   ready=0
