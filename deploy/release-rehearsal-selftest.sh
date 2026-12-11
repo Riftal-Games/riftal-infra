@@ -256,7 +256,7 @@ check() {
   "$@" || die "$name"
 }
 env_of() { printf '%s\n' "$env_ok"; }
-fixture boot "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.60" "$closed"
+fixture boot "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed"
 # $1 the yml the stub reads out of the instance, $2 the client transcript.
 reads() (
   : >"$TMP/log"
@@ -264,7 +264,7 @@ reads() (
   PATH="$TMP/bin:$PATH" DEVTOOLS_IMAGE=riftal-devtools:x golive_reads abc "$TMP/boot" "$TMP"
 )
 expect "the live reads pass" accept reads "$yml" "$TMP/client"
-logged "--network container:abc" && logged "/refused-login.js v26.60 RiftalRefused" \
+logged "--network container:abc" && logged "/refused-login.js v26.70 RiftalRefused" \
   && pass "the client runs in the instance's namespace with the booted version" || fail "client flags: $(cat "$TMP/log")"
 expect "a live read fails on another advertised address" refuse reads "${yml/127.0.0.1/10.0.0.9}" "$TMP/client"
 expect "a live read fails on a client that got in" refuse reads "$yml" "$TMP/client-in"

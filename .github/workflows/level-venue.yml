@@ -109,7 +109,7 @@ jobs:
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
-      # DevTools loads DesignBridge from source. pmmp-core e83eb5d4 holds it
+      # DevTools loads DesignBridge from source. pmmp-core cc65a7f1 holds it
       # at tests/plugins/DevTools as a submodule, and the ref below is the
       # gitlink that commit pins, so a checkout of pmmp-core alone would leave
       # the folder empty.
