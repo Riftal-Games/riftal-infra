@@ -1,0 +1,24 @@
+{
+  "world": "pit",
+  "replace": "minecraft:air",
+  "fills": [
+    {"bounds": {"min": [-30, 64, 153], "max": [-29, 66, 184]}, "block": "minecraft:cobbled_deepslate"},
+    {"bounds": {"min": [-30, 67, 153], "max": [-29, 70, 184]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [-30, 71, 153], "max": [-29, 71, 184]}, "block": "minecraft:mossy_stone_bricks"},
+    {"bounds": {"min": [-30, 72, 153], "max": [-29, 76, 184]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [-30, 77, 153], "max": [-29, 77, 184]}, "block": "minecraft:cracked_stone_bricks"},
+    {"bounds": {"min": [-30, 78, 153], "max": [-29, 78, 184]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [29, 64, 153], "max": [30, 66, 184]}, "block": "minecraft:cobbled_deepslate"},
+    {"bounds": {"min": [29, 67, 153], "max": [30, 70, 184]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [29, 71, 153], "max": [30, 71, 184]}, "block": "minecraft:mossy_stone_bricks"},
+    {"bounds": {"min": [29, 72, 153], "max": [30, 76, 184]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [29, 77, 153], "max": [30, 77, 184]}, "block": "minecraft:cracked_stone_bricks"},
+    {"bounds": {"min": [29, 78, 153], "max": [30, 78, 184]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-28, 64, 183], "max": [28, 66, 184]}, "block": "minecraft:cobbled_deepslate"},
+    {"bounds": {"min": [-28, 67, 183], "max": [28, 70, 184]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [-28, 71, 183], "max": [28, 71, 184]}, "block": "minecraft:mossy_stone_bricks"},
+    {"bounds": {"min": [-28, 72, 183], "max": [28, 76, 184]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [-28, 77, 183], "max": [28, 77, 184]}, "block": "minecraft:cracked_stone_bricks"},
+    {"bounds": {"min": [-28, 78, 183], "max": [28, 78, 184]}, "block": "minecraft:polished_andesite"}
+  ]
+}

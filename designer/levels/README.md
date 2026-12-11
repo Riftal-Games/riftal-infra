@@ -72,7 +72,13 @@ read and written by `designer/level.py`.
   (`world`, `bounds`, `block`) is one fill, written in order. The pit's `pit_bedrock.json`
   fills y -64, one below the recipe's bounds, so `content_sha256` does not cover it. A spec
   with `replace` (a block name) writes `block` only over that block, so `pit_forecourt.json`
-  floors the forecourt without touching what the source built there.
+  floors the forecourt without touching what the source built there. A spec may hold `fills`,
+  a list of `{bounds, block}` under one `world` and `replace`, instead of `bounds` and `block`;
+  the fills are written in list order, so with `replace` of air the first to reach a cell keeps
+  it. The pit's `pit_courtyard_*.json` steps wall, floor and name the forecourt this way, and
+  `pit_clear.json` writes air with no `replace`, over the rock and the cut-off steps the source
+  leaves there. `pit_matches_handoff` takes those as `removals`, expected empty before any
+  `additions` apply, and the additions in the order the recipe writes them.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
@@ -93,7 +99,8 @@ read and written by `designer/level.py`.
   the grid holds, meets a region tagged `pvp_zone` (or with `meta.role` `pvp_zone`), leaves the
   edge or lacks `location`, naming each.
 - A `pit_matches_handoff` check (`world`, `spec` the structure spec, optional `deviations`
-  and `additions`, the `fill_box` specs with `replace` of air whose block the read-back expects)
+  `additions`, the `fill_box` specs with `replace` of air whose block the read-back expects, and
+  `removals`, the ones that write air over everything, which it expects empty)
   reads the whole of `bounds` once, the same region `content_sha256` hashes, and runs the
   thirteen checks of the pit plan's section 4.4 against the hand-off's `cells.json`,
   `routes.json` and `census.json` and the source cut again by `convert`: the read-back

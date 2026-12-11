@@ -155,8 +155,14 @@ checks:
     world: pit
     spec: specs/pit_structure.json
     deviations: specs/pit_handoff_deviations.json
+    removals:
+      - specs/pit_clear.json
     additions:
       - specs/pit_forecourt.json
+      - specs/pit_courtyard_names.json
+      - specs/pit_courtyard_arches.json
+      - specs/pit_courtyard_gate.json
+      - specs/pit_courtyard_walls.json
       - specs/pit_station_table.json
       - specs/pit_station_shelves_back.json
       - specs/pit_station_shelves_north.json
@@ -169,6 +175,20 @@ checks:
     world: pit
     from: "0,65,162"
     to: "0,65,176"
+    margin: 4
+  - check: path_exists
+    id: pit_gate_outside_to_portal_quarry
+    zone: pit
+    world: pit
+    from: "0,65,162"
+    to: "-23,65,173"
+    margin: 4
+  - check: path_exists
+    id: pit_gate_outside_to_portal_farm
+    zone: pit
+    world: pit
+    from: "0,65,162"
+    to: "23,65,173"
     margin: 4
   - check: offdisk_clear
     zone: plots

@@ -23,23 +23,52 @@ class FillError(ValueError):
     """A fill spec, a set or the level it would write to is not what the step needs."""
 
 
-def box_edits(spec: dict[str, Any]) -> EditList:
-    """One ``Fill`` of ``spec["block"]`` over ``spec["bounds"]``, or a ``Replace`` of ``spec["replace"]`` when it names one."""
+def boxes(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """The fills a ``fill_box`` spec holds: itself, or each of its ``fills`` under the spec's own ``world`` and ``replace``."""
+    if "fills" not in spec:
+        return [spec]
+    if "bounds" in spec or "block" in spec:
+        raise FillError("a fill_box spec holds either bounds and block or a list of fills, not both")
+    shared = {k: spec[k] for k in ("world", "replace") if k in spec}
     try:
-        box, block = Bounds.from_json(spec["bounds"]), str(spec["block"])
-        op = Fill(box, block) if "replace" not in spec else Replace(box, (str(spec["replace"]),), block)
-        return EditList(str(spec["world"]), [op])
+        return [{**shared, **fill} for fill in spec["fills"]]
+    except (TypeError, ValueError) as exc:
+        raise FillError(f"a fill_box spec's fills must each be an object: {exc!r}") from exc
+
+
+def box_edits(spec: dict[str, Any]) -> EditList:
+    """One ``Fill`` of each box's block over its bounds, or a ``Replace`` of ``replace`` when the spec names one, in order."""
+    try:
+        ops: list[Fill | Replace] = []
+        for one in boxes(spec):
+            box, block = Bounds.from_json(one["bounds"]), str(one["block"])
+            ops.append(Fill(box, block) if "replace" not in one else Replace(box, (str(one["replace"]),), block))
+        return EditList(str(spec["world"]), list(ops))
     except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, FillError):
+            raise
         raise FillError(f"a fill_box spec needs world, bounds and block: {exc!r}") from exc
 
 
 def additions(specs: list[dict[str, Any]]) -> tuple[tuple[Bounds, str], ...]:
-    """The box and block of each ``fill_box`` spec that writes over air alone, which a read-back of a source expects."""
+    """The box and block of each ``fill_box`` fill that writes over air alone, which a read-back of a source expects."""
     out = []
     for spec in specs:
-        if spec.get("replace") != AIR:
-            raise FillError(f"a fill_box spec the read-back expects replaces {AIR}, not {spec.get('replace')!r}")
-        out.append((Bounds.from_json(spec["bounds"]), str(spec["block"])))
+        for one in boxes(spec):
+            if one.get("replace") != AIR:
+                raise FillError(f"a fill_box spec the read-back expects replaces {AIR}, not {one.get('replace')!r}")
+            out.append((Bounds.from_json(one["bounds"]), str(one["block"])))
+    return tuple(out)
+
+
+def clearances(specs: list[dict[str, Any]]) -> tuple[Bounds, ...]:
+    """The box of each ``fill_box`` fill that writes air over everything, which a read-back of a source expects empty."""
+    out = []
+    for spec in specs:
+        for one in boxes(spec):
+            if one.get("block") != AIR or "replace" in one:
+                raise FillError(f"a fill_box spec the read-back expects cleared fills {AIR} over everything, not {one.get('block')!r}")
+            out.append(Bounds.from_json(one["bounds"]))
     return tuple(out)
 
 
