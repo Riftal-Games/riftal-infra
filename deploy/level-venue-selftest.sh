@@ -75,6 +75,7 @@ run_venue() {
   PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_PIN="$PIN" STUB_ID="$ID" STUB_BUILT_SHA="${BUILT:-$NEW}" \
     LEVELS_DIR="$TMP/levels" GAME_DIR="$TMP/game" PLUGINS_DIR="$TMP/plugins" PHARS_DIR="$TMP/phars" \
     DESIGNER_CMD="$TMP/designer" RELEASE_SCRIPT="$TMP/release" GAME_COMMIT="${GAME_FOR_RUN:-$GAME}" RUNNER_NAME=runner-7 \
+    GAME_MAIN_COMMIT="${MAIN_FOR_RUN-${GAME_FOR_RUN:-$GAME}}" \
     bash "$SCRIPT" "$@" > "$TMP/out" 2>&1 || STATUS=$?
 }
 expect() { # name, wanted status, pattern in output
@@ -120,6 +121,16 @@ logged "volume rm -f riftal_smoke_level_pit" && pass "volumes are removed after 
 
 run_venue x release "$OTHER_PIN" "$ID"
 expect "release refuses a pin other than images/core-image.sha" 1 "merge the pin first"
+
+BUILT="$OLD" MAIN_FOR_RUN="$(printf 'e%.0s' $(seq 40))" run_venue x release "$PIN" "$ID"
+expect "release refuses a build behind riftal-game main's head" 1 "GAME_MAIN_COMMIT"
+logged "^build" && fail "levels were built behind main's head" || pass "refused before any level is built when behind main"
+for bad in "" main "${GAME^^}"; do
+  BUILT="$OLD" MAIN_FOR_RUN="$bad" run_venue x release "$PIN" "$ID"
+  expect "release refuses GAME_MAIN_COMMIT \"$bad\"" 1 "GAME_MAIN_COMMIT"
+done
+MAIN_FOR_RUN="" run_venue x relock "$PIN" "$ID"
+expect "relock needs no GAME_MAIN_COMMIT" 0 "$NEW"
 
 PREV="$(printf 'd%.0s' $(seq 40))"
 mkdir -p "$TMP/game-prev/custody" "$TMP/phars-prev"
@@ -187,6 +198,8 @@ printf '      - uses: actions/checkout@x\n        with:\n          ref: %s\n    
 [ "$(bash "$SCRIPT" game-commit "$TMP/reordered.yml")" = "$sha" ] && pass "the pin is read whichever order ref and repository come in" || fail "a reordered step was not read"
 printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: %s\n' "${sha^^}" > "$TMP/upper.yml"
 [ -z "$(bash "$SCRIPT" game-commit "$TMP/upper.yml")" ] && pass "an uppercase sha is not read as a commit" || fail "an uppercase sha was read"
+
+grep -q 'GAME_MAIN_COMMIT: \${{ inputs.game_main_commit }}' "$WORKFLOW" && grep -q 'MAIN_HEAD: \${{ inputs.game_main_commit }}' "$WORKFLOW" && pass "the workflow passes the dispatcher's main head to the script and to the early check" || fail "the workflow does not pass game_main_commit"
 
 if grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|--pid\|ports:\|upload-artifact\|docker login\|docker push' "$WORKFLOW" "$SCRIPT"; then
   fail "the workflow or script names a flag the sidecar rule forbids"

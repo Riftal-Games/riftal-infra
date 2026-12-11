@@ -28,6 +28,10 @@ on:
         description: release only, the full riftal-game sha the rollback tag N-1 is built from
         type: string
         required: false
+      game_main_commit:
+        description: release only, riftal-game main's head as read when dispatching, a full sha equal to the commit this workflow pins
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -69,8 +73,12 @@ jobs:
         if: inputs.mode == 'release'
         env:
           PREVIOUS: ${{ inputs.previous_game_commit }}
+          MAIN_HEAD: ${{ inputs.game_main_commit }}
         run: |
           set -euo pipefail
+          [[ "$MAIN_HEAD" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::GAME_MAIN_COMMIT "%s" is not a full 40-character riftal-game sha\n' "$MAIN_HEAD"; exit 1; }
+          [ "$MAIN_HEAD" = "$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)" ] \
+            || { printf '::error::GAME_MAIN_COMMIT %s is not the commit this release is built from; pin main'"'"'s head first\n' "$MAIN_HEAD"; exit 1; }
           [[ "$PREVIOUS" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::previous_game_commit "%s" is not a full 40-character riftal-game sha\n' "$PREVIOUS"; exit 1; }
           [ "$PREVIOUS" != "$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)" ] \
             || { printf '::error::previous_game_commit is the commit this release is built from\n'; exit 1; }
@@ -94,7 +102,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Riftal-Games/riftal-game
-          ref: a21fadcb77eb339fb99212f1a454734417b19ce7
+          ref: d439cf9634cdf6ef724560436be4c4a26acd6485
           path: .game-src
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
@@ -183,6 +191,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           CORE_PIN: ${{ inputs.core_pin }}
           CORE_IMAGE_ID: ${{ inputs.core_image_id }}
+          GAME_MAIN_COMMIT: ${{ inputs.game_main_commit }}
         run: bash deploy/level-venue.sh "$MODE" "$CORE_PIN" "$CORE_IMAGE_ID"
 
       # The compose pass list takes under 20 minutes in ci.yml's database job

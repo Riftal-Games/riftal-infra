@@ -12,6 +12,9 @@
 #   PLUGINS_DIR   required, the folder DevTools.phar is built into
 #   DEVTOOLS_SRC  the DevTools plugin source, required unless PLUGINS_DIR
 #                 already holds DevTools.phar
+#   GAME_MAIN_COMMIT  release only, required, riftal-game main's head as the
+#                 dispatcher read it; a release is refused unless it equals
+#                 GAME_COMMIT
 #   PHARS_DIR     release only, the folder pharynx built every plugin into, one
 #                 <folder>.phar per riftal-game package
 #   LEVELS_DIR    where the locks are, default designer/levels of the checkout
@@ -217,6 +220,20 @@ check_prev() {
   fi
 }
 
+# Succeeds when GAME_MAIN_COMMIT, riftal-game main's head as the dispatcher
+# read it, is a full sha equal to GAME_COMMIT. The job cannot read riftal-game's
+# branches, so a release built from a commit behind main is only caught here.
+check_main() {
+  if ! [[ "${GAME_MAIN_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '::error::GAME_MAIN_COMMIT "%s" is not a full 40-character riftal-game sha\n' "${GAME_MAIN_COMMIT:-}"
+    return 1
+  fi
+  if [ "$GAME_MAIN_COMMIT" != "$GAME_COMMIT" ]; then
+    printf '::error::GAME_MAIN_COMMIT %s is not GAME_COMMIT %s; pin riftal-game main'"'"'s head first\n' "$GAME_MAIN_COMMIT" "$GAME_COMMIT"
+    return 1
+  fi
+}
+
 main() {
   local mode="${1:-}" pin="${2:-}" id="${3:-}" zone dir pinned
   case "$mode" in
@@ -236,6 +253,7 @@ main() {
       return 1
     fi
     [ -d "${PHARS_DIR:-}" ] || { printf '::error::PHARS_DIR "%s" is not a directory\n' "${PHARS_DIR:-}"; return 1; }
+    check_main || return 1
     check_prev || return 1
   fi
 
