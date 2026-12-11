@@ -12,7 +12,7 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "73be1d085120a9a088250a2fc607401343ee824f2813e3bb5d3ad173ea23f066",
+  "content_sha256": "4a74ffb8ddf3250df308db514188b32ed4d035ded453cbaaa97ad11ffdfe0290",
   "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
   "counts": {
     "pit_matches_handoff": {
@@ -105,13 +105,18 @@
       }
     }
   },
-  "designbridge_commit": "a21fadcb77eb339fb99212f1a454734417b19ce7",
+  "designbridge_commit": "d439cf9634cdf6ef724560436be4c4a26acd6485",
   "generator": "void",
   "inputs": {
-    "levels/pit.json": "8fe3dbb54f30deb8342115c21b99f1e98e2d1268fa8626f0f26c16bbe5079c35",
-    "pit/pit.sha256": "bb5729bd4f05fb721839908c5ce6a36bb747bbf1e4fa63079919d25040b12d2c",
+    "levels/pit.json": "b71c8c8564e86c0824120c5077ff29b37b001ffddc0f9e854768efb65f5d2f07",
+    "pit/pit.sha256": "49a728ec283ed33e0b3c86273b143671a0d09193686c0bafb45207c0300042b3",
     "sources/rift_prison/pins.json": "2466be07b232a605aae6de03331a0a377e1963310bc453b6656665eb519ac538",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
+    "specs/pit_clear.json": "2a18390914868207f9bd7a26be28b65b31e9364848e7017ac7840605f3f62acf",
+    "specs/pit_courtyard_arches.json": "d78cd7962b090e0294001504be940d8511893547d9f2c542bb787e584115b308",
+    "specs/pit_courtyard_gate.json": "79593d83d4fb35f3c879a9f4498dc489cb17d535b36d5582caa3415a883f8667",
+    "specs/pit_courtyard_names.json": "46798e6e4628ea9e6d5274d8eafab77fe249d65fcfa63e53a3dd563f8afc9348",
+    "specs/pit_courtyard_walls.json": "b0946fe588e8c427fcc8e41337da131f04851ddb6773bae747dbb2a097d4a714",
     "specs/pit_forecourt.json": "4170b8494db19d449e34d083f590d7fbd4377a918a5422d0a3af40dc32b8f18f",
     "specs/pit_station_anvil.json": "d8b4fa0e6a8d07df853f223055a0656ea32ed3eb6ef91d1337586ded0face9e8",
     "specs/pit_station_furnace.json": "15b4fca1c3b4dc9d823d323e52dfdae7b577b661b449cc5647bc562909988441",
@@ -123,7 +128,7 @@
     "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28"
   },
   "seed": 0,
-  "size_bytes": 11410435,
+  "size_bytes": 9447869,
   "structure": {
     "cells": 4388,
     "cells_sha256": "c28a059d40e74f2bedb67bfa9eeab12ae1dc7febe7437916cdc5dcfe242c0721",
@@ -146,6 +151,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "448e948c4d6c522f78ad7f98f17d4b3e58641127",
+  "toolkit_commit": "858eab5298c5563dc08137f709037d8f28235799",
   "zone": "pit"
 }
