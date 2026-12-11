@@ -1,10 +1,10 @@
 """A zone level built from its committed recipe, and the lock that names what was built (ADR 009).
 
 ``build_level`` drives the bridge of a throwaway server whose default world is the
-zone: ``pregen``, the recipe's steps, the zone's checks, ``scan_items``, the chorus
-flower rule and the block fingerprint. It then calls ``after_stop``, which stops that
-server and reports what only the saved folder and the engine know. ``build_level``
-writes the lock last, from both, so a failure anywhere leaves no lock behind. The
+zone: ``pregen``, the recipe's steps, the zone's checks, ``scan_items``, ``scan_refused``
+for the zones that need it, the chorus flower rule and the block fingerprint. It then
+calls ``after_stop``, which stops that server and reports what only the saved folder and
+the engine know. ``build_level`` writes the lock last, from both, so a failure anywhere leaves no lock behind. The
 recipe and lock formats are in ``levels/README.md``.
 """
 
@@ -48,6 +48,9 @@ STRUCTURE = "structure"
 # since they read the placeholder it replaces (``fills.py``).
 FILL_BOX, FILL_SETS = "fill_box", "fill_sets"
 NO_PALETTE = (STRUCTURE, FILL_BOX, FILL_SETS)
+# The wilderness readmits only states whose scheduled update is core's empty one, and a level is held to that
+# at build, when no chunk is claimed (ADR 036 item 3.1).
+REFUSED_STATE_ZONES = frozenset({"plots"})
 
 
 class LevelError(Exception):
@@ -219,6 +222,22 @@ def scan(bridge: Bridge, zone: str) -> int:
     if findings := result["findings"]:
         raise LevelError(f"{zone!r} holds {len(findings)} item or entity finding(s), first {findings[0]}")
     return int(result["chunks"])
+
+
+def scan_refused(bridge: Bridge, zone: str, chunks: int) -> None:
+    """Refuse a ``zone`` in ``REFUSED_STATE_ZONES`` that holds a state ADR 036 item 2 refuses at any position, naming every one.
+
+    The bridge decides the state with ``lib``'s own function and the check keeps no list of its own. A walk of a different
+    number of chunks than ``scan`` made read some other level, so it refuses too.
+    """
+    if zone not in REFUSED_STATE_ZONES:
+        return
+    result = bridge.call_job("scan_refused", world=zone)["result"]
+    if (walked := int(result["chunks"])) != chunks:
+        raise LevelError(f"scan_refused walked {walked} chunk(s) of {zone!r}, scan_items {chunks}")
+    if findings := result["findings"]:
+        named = "; ".join(f"({x}, {y}, {z}) {f['state']} refused as {f['class']}" for f in findings for x, y, z in [f["pos"]])
+        raise LevelError(f"{zone!r} holds {len(findings)} refused state(s), which the wilderness cannot admit (ADR 036 item 3.1): {named}")
 
 
 def _comparable(entry: Location | NamedRegion) -> dict[str, Any]:
@@ -451,6 +470,7 @@ def build_level(
     counts = _run_checks(bridge, recipe, index, zone_specs, region)
     _run_late_steps(bridge, recipe, root, region)
     chunks = scan(bridge, zone)
+    scan_refused(bridge, zone, chunks)
     if flowers := chorus_outside(region, recipe, root):
         raise LevelError(f"{zone!r} has {len(flowers)} chorus flower(s) outside every mine interior, first at {flowers[0]}")
     saved = after_stop()

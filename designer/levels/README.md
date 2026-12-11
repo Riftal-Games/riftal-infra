@@ -122,6 +122,13 @@ read and written by `designer/level.py`.
   `plots_grid` (`plot_grid`) and `plots_edge` (`world_edge`) are the only regions of
   their tag in the level, each whole chunks, square and an odd number of chunks a side,
   the grid inside the edge on x and z with the edge's middle chunk. Y is ignored.
+- After `scan_items`, a `plots` build calls DesignBridge's `scan_refused` (ADR 036 item 3.1)
+  and refuses the level if it holds a state at rest by no definition of ADR 036 item 2, at any
+  position of any chunk the provider holds, since no chunk is claimed at build. Tolerance is
+  zero, and the refusal names every position with its state and the class `lib` reports.
+  The toolkit keeps no list of states: DesignBridge asks `lib`'s `AtRest`. The call must walk
+  as many chunks as `scan_items` did. Only the zones in `level.REFUSED_STATE_ZONES` are checked,
+  and the check adds nothing to the lock, so a refusal leaves the previous lock untouched.
 
 ## Lock, `<zone>.lock.json`
 
