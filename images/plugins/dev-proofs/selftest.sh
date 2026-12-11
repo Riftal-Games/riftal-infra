@@ -63,7 +63,7 @@ boot() {
   if ! log="$(timeout 180 docker run --rm --pull never --name "$name" -m 2g --cpus 2 \
       -v "$plugins:/plugins:ro" -v "$volume:/data" \
       -e "RIFTAL_DEV_ENV=$2" ${optin[@]+"${optin[@]}"} \
-      -e "POCKETMINE_ARGS=--xbox-auth=false $flag --auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat" \
+      -e "POCKETMINE_ARGS=--xbox-auth=false $flag --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0 --level-type=flat" \
       "$IMAGE" 2>&1)"; then
     docker stop -t 60 "$name" >/dev/null 2>&1 || true
   fi

@@ -97,7 +97,7 @@ boot() {
   name="riftal_selftest_proxy_unblock_$$_$RANDOM"
   docker run --rm -i --name "$name" -m 2g --cpus 2 \
       -v "$work/$1:/plugins:ro" -v "$work/fixture:/fixture:ro" \
-      -e "POCKETMINE_ARGS=$2 --auto-report.enabled=0 --auto-updater.enabled=0 --level-type=flat" \
+      -e "POCKETMINE_ARGS=$2 --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0 --level-type=flat" \
       "$IMAGE" <"$run/stdin" >"$work/log" 2>&1 &
   pid=$!
   exec 3>"$run/stdin"
