@@ -12,7 +12,7 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "4a74ffb8ddf3250df308db514188b32ed4d035ded453cbaaa97ad11ffdfe0290",
+  "content_sha256": "9516927444d8e3f2d30f2f5a3a6e95ba0ab589a293bb35ec8c500b83acefe35c",
   "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
   "counts": {
     "pit_matches_handoff": {
@@ -105,10 +105,10 @@
       }
     }
   },
-  "designbridge_commit": "d439cf9634cdf6ef724560436be4c4a26acd6485",
+  "designbridge_commit": "5ecb2b9bd958b3fdb87479ddf639ca21a41d5bab",
   "generator": "void",
   "inputs": {
-    "levels/pit.json": "b71c8c8564e86c0824120c5077ff29b37b001ffddc0f9e854768efb65f5d2f07",
+    "levels/pit.json": "49b236483224293af89f39f02a865840db7670cb2a805af2f5d887a51b6c38b8",
     "pit/pit.sha256": "49a728ec283ed33e0b3c86273b143671a0d09193686c0bafb45207c0300042b3",
     "sources/rift_prison/pins.json": "2466be07b232a605aae6de03331a0a377e1963310bc453b6656665eb519ac538",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
@@ -125,10 +125,12 @@
     "specs/pit_station_shelves_south.json": "15ef4c44ce068212113d0533920960d1997c5c2b6a9cf38058a9804764476f66",
     "specs/pit_station_table.json": "6ece779005137a0339e29540f130492729892286201d72bf3df9fc3e4cde22a6",
     "specs/pit_stone.json": "4837da57428e5dafc435f8a358d14726e84b9fe94584afaba0c02f1ae8df205f",
-    "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28"
+    "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28",
+    "specs/pit_wayfinding.json": "d2d685b93255abb3e90899ae8af89d44d93cd7600919c317b392aec43246e2af",
+    "specs/pit_wayfinding_clear.json": "b45757f56f17203d895b4835204b1c921403a2038d032d7edffb0420ebbbb834"
   },
   "seed": 0,
-  "size_bytes": 9447869,
+  "size_bytes": 8965330,
   "structure": {
     "cells": 4388,
     "cells_sha256": "c28a059d40e74f2bedb67bfa9eeab12ae1dc7febe7437916cdc5dcfe242c0721",
@@ -151,6 +153,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "858eab5298c5563dc08137f709037d8f28235799",
+  "toolkit_commit": "b09fc87de018a457e293aac63bbd66f9325ab6a5",
   "zone": "pit"
 }
