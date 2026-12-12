@@ -3,7 +3,8 @@
 # riftal-infra#1538). Holds images/plugins/resource_packs to what the studio
 # handed over and to what PocketMine reads: it holds exactly the listed packs,
 # each matches its own .sha256 and carries the studio's header uuid, the
-# items pack holds a 16x16 icon for every item_texture.json entry,
+# items pack holds a 16x16 icon for every item_texture.json entry, the icon
+# glyph page and the override that hides the sidebar's score column,
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
@@ -28,7 +29,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((11 + 5 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((13 + 5 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -107,6 +108,62 @@ case "$icons" in
   "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden and every png is 16x16 (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
 esac
+
+# Glyph page E3 is a 16x16 grid of 16px cells, one per code point from U+E300.
+# The server's text uses the cells listed here, so each holds a one-colour icon
+# and every other cell stays clear.
+glyphs="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
+import struct, sys, zipfile, zlib
+png = zipfile.ZipFile(sys.argv[1]).read("font/glyph_E3.png")
+if png[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">IIBBBBB", png[16:29]) != (256, 256, 8, 6, 0, 0, 0):
+    sys.exit("not a 256x256 8-bit RGBA png")
+at, idat = 8, b""
+while at < len(png):
+    size = struct.unpack(">I", png[at:at + 4])[0]
+    if png[at + 4:at + 8] == b"IDAT":
+        idat += png[at + 8:at + 8 + size]
+    at += size + 12
+raw, rows, above = zlib.decompress(idat), [], bytes(1024)
+for y in range(256):
+    kind, row = raw[y * 1025], bytearray(raw[y * 1025 + 1:(y + 1) * 1025])
+    for i in range(1024):
+        a, b, c = row[i - 4] if i >= 4 else 0, above[i], above[i - 4] if i >= 4 else 0
+        paeth = min((abs(b - c), 0, a), (abs(a - c), 1, b), (abs(a + b - 2 * c), 2, c))[2]
+        row[i] = (row[i] + (0, a, b, (a + b) // 2, paeth)[kind]) & 255
+    rows.append(row)
+    above = row
+used = set(range(0xE300, 0xE308)) | set(range(0xE310, 0xE318))
+bad = []
+for cell in range(256):
+    top, left = cell // 16 * 16, cell % 16 * 16
+    pixels = [bytes(rows[y][x * 4:x * 4 + 4]) for y in range(top, top + 16) for x in range(left, left + 16)]
+    drawn = {p for p in pixels if p[3]}
+    point = 0xE300 + cell
+    if point not in used and drawn:
+        bad.append("U+%X is drawn and no icon is listed for it" % point)
+    elif point in used and (len(drawn) != 1 or next(iter(drawn))[3] != 255):
+        bad.append("U+%X holds %d colours, not one opaque colour" % (point, len(drawn)))
+print("; ".join(bad) if bad else "ok %d icons" % len(used))
+PY
+)"
+case "$glyphs" in
+  "ok "*) pass "font/glyph_E3.png of riftal_items_RP.mcpack holds its listed icons and nothing else (${glyphs#ok })" ;;
+  *) fail "riftal_items_RP.mcpack glyphs: $glyphs" ;;
+esac
+
+# The override hides the sidebar's score label and touches no other control.
+sidebar="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
+import json, sys, zipfile
+got = json.loads(zipfile.ZipFile(sys.argv[1]).read("ui/scoreboards.json"))
+want = {"namespace": "scoreboard", "scoreboard_sidebar_score": {"visible": False}}
+print("ok" if got == want else json.dumps(got))
+PY
+)"
+if [ "$sidebar" = "ok" ]; then
+  pass "ui/scoreboards.json of riftal_items_RP.mcpack hides the sidebar score label and nothing else"
+else
+  fail "riftal_items_RP.mcpack ui/scoreboards.json: $sidebar"
+fi
 
 yml="$SRC/resource_packs.yml"
 if [ "$(grep -c '^force_resources: true$' "$yml")" -eq 1 ] && ! grep -q '^force_resources: false' "$yml"; then

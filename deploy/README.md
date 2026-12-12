@@ -1032,8 +1032,11 @@ variable and that the image's own Mines config, unused then, stops no boot.
 
 The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo (spec
 028), `riftal_effects_RP.mcpack` holds the effects and `riftal_items_RP.mcpack`
-holds the icons of the items the server registers (spec 036) and the textures of
-the two ore blocks it retextures (spec 035). The image carries
+holds the icons of the items the server registers (spec 036), the textures of
+the two ore blocks it retextures (spec 035), the icon glyphs the server's text
+uses (`font/glyph_E3.png`, pictured with their code points in
+`docs/glyphs/glyph_E3_contact.png`) and `ui/scoreboards.json`, which hides the
+sidebar's score column. The image carries
 all three, a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
 whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
 to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every
@@ -1047,7 +1050,9 @@ stages the same files when `RIFTAL_RESOURCE_PACK=on`. Otherwise it boots
 without them and removes any pack and `resource_packs.yml` an earlier boot with
 `on` left on the volume; `devtools/test-server/rebuild.sh` in riftal-pm sets it
 on `riftal-test-instance`. A new studio export of a listed pack replaces the
-file, copied byte for byte, and its `.sha256`.
+file, copied byte for byte, and its `.sha256`. The items pack is the exception
+where the export lacks the glyph page or the sidebar override: both stay in the
+pack, and the self-test refuses one without them.
 
 ## Ops image
 
