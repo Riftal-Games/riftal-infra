@@ -1003,6 +1003,8 @@ shim_case() {
     docker exec "$MYSQL_CONTAINER" bash -c "$INSTANCE_ACK" _ "$id" &
     responder=$!
   fi
+  # A mutant reuses its case's log, which is polled before the background redirect can empty it.
+  : >"$sh_log"
   RUN_NAME="$RUN_NAME_SHIM" TAR_SHIM="$TAR_SHIM" SHIM_VOL=world-a SHIM_EXIT="$code" SHIM_CALLS="$calls" \
     BACKUP_SCRIPT="$script" CAPTURE_TEST_REQUEST_ID="$id" CAPTURE_ACK_TIMEOUT_SECONDS=20 \
     run_backup 50 mysql selftest >"$sh_log" 2>&1 &
