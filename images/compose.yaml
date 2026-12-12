@@ -85,8 +85,9 @@ services:
     # instance-b loads from, or as a /data/plugin_data PocketMine then cannot
     # write to. See plugins/instance-only/README.md.
     #
-    # RiftalRares and RiftalWelcome work in the pit, so they load here alone too
-    # (specs 034 and 035), as does RiftalEnchants (spec 037), which has no login.
+    # RiftalRiots, RiftalRares and RiftalWelcome work in the pit, so they load
+    # here alone too (design plan §6, specs 034 and 035), as do RiftalAnvil
+    # (ADR 029) and RiftalEnchants (spec 037), which have no login.
     #
     # RiftalCustody loads on every instance from the top of ./plugins, and
     # require-custody.sh stops a boot where it is not built (ADR 013 item 11).
@@ -159,6 +160,9 @@ services:
       # RiftalCells connects as the cells login the same way. instance-b
       # loads no cells and is not given it.
       RIFTAL_DB_PASSWORD_CELLS: ${RIFTAL_DB_PASSWORD_CELLS}
+      # RiftalRiots connects as the riots login the same way. instance-b
+      # loads no riots and is not given it.
+      RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS}
       # RiftalRares and RiftalWelcome connect as the rares and welcome logins
       # the same way. instance-b loads neither and is given neither.
       RIFTAL_DB_PASSWORD_RARES: ${RIFTAL_DB_PASSWORD_RARES}

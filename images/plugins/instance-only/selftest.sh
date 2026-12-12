@@ -9,7 +9,8 @@
 # instances (riftal-infra#460), and the seed step and lumber level mount that
 # `instance` alone carries (riftal-infra#1324). RiftalGangs (riftal-infra#697)
 # and RiftalCells (riftal-infra#1545) load the way RiftalRanks does, and
-# RiftalEffects (riftal-infra#1539) loads on both instances.
+# RiftalEffects (riftal-infra#1539) loads on both instances. RiftalRiots and
+# RiftalAnvil (riftal-infra#1714) load on `instance` alone.
 #
 # It reads the compose model docker compose resolves, renders the config into
 # a scratch directory, and runs start-instance.sh there with php and wget
@@ -17,7 +18,7 @@
 # fixtures in a throwaway php:8.3-cli-alpine container, so it needs Docker and
 # that image, but neither the dev stack nor a built RiftalMines.phar,
 # RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
-# RiftalCells.phar or RiftalEffects.phar.
+# RiftalRiots.phar, RiftalCells.phar, RiftalEffects.phar or RiftalAnvil.phar.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,12 +39,13 @@ EFFECTS_PW=selftestEffectsPassword01
 ITEMS_PW=selftestItemsPassword0001
 RARES_PW=selftestRaresPassword0001
 WELCOME_PW=selftestWelcomePassword01
-printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\nRIFTAL_DB_PASSWORD_ITEMS=%s\nRIFTAL_DB_PASSWORD_RARES=%s\nRIFTAL_DB_PASSWORD_WELCOME=%s\n' \
-  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" "$ITEMS_PW" "$RARES_PW" "$WELCOME_PW" > "$work/env"
+RIOTS_PW=selftestRiotsPassword0001
+printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKEN=t\nRIFTAL_DB_PASSWORD_ACCOUNTS=%s\nRIFTAL_DB_PASSWORD_RANKS=%s\nRIFTAL_DB_PASSWORD_ECONOMY=%s\nRIFTAL_DB_PASSWORD_MINES=%s\nRIFTAL_DB_PASSWORD_PLOTS=%s\nRIFTAL_DB_PASSWORD_GANGS=%s\nRIFTAL_DB_PASSWORD_CELLS=%s\nRIFTAL_DB_PASSWORD_EFFECTS=%s\nRIFTAL_DB_PASSWORD_ITEMS=%s\nRIFTAL_DB_PASSWORD_RARES=%s\nRIFTAL_DB_PASSWORD_WELCOME=%s\nRIFTAL_DB_PASSWORD_RIOTS=%s\n' \
+  "$ACCOUNTS_PW" "$RANKS_PW" "$ECONOMY_PW" "$MINES_PW" "$PLOTS_PW" "$GANGS_PW" "$CELLS_PW" "$EFFECTS_PW" "$ITEMS_PW" "$RARES_PW" "$WELCOME_PW" "$RIOTS_PW" > "$work/env"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=211
+EXPECTED_ASSERTIONS=218
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -206,7 +208,8 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # PLOTS set, RiftalPlots.phar, with GANGS set, RiftalGangs.phar, and with
 # CELLS set, RiftalCells.phar, with EFFECTS set, RiftalEffects.phar, with
 # RARES set, RiftalRares.phar, with WELCOME set, RiftalWelcome.phar, and with
-# ENCHANTS set, RiftalEnchants.phar. With KEPT set, the volume holds a
+# ENCHANTS set, RiftalEnchants.phar, with RIOTS set, RiftalRiots.phar, and with
+# ANVIL set, RiftalAnvil.phar. With KEPT set, the volume holds a
 # config.yml and one other file in the RiftalAnvil and RiftalEnchants data
 # folders. With
 # ITEMS set, RiftalItems.phar sits at the top of /plugins, and with UNSTAGED set
@@ -221,7 +224,7 @@ boot() {
   cp "$DIR/render-config.sh" "$DIR/RiftalMines.config.yml.template" "$DIR/RiftalRanks.config.yml" \
     "$DIR/RiftalEconomy.config.yml" "$DIR/RiftalPlots.config.yml" "$DIR/RiftalGangs.config.yml" \
     "$DIR/RiftalCells.config.yml" "$DIR/RiftalEffects.config.yml" "$DIR/RiftalRares.config.yml" \
-    "$DIR/RiftalWelcome.config.yml" "$root/"
+    "$DIR/RiftalWelcome.config.yml" "$DIR/RiftalRiots.config.yml" "$root/"
   if [ -z "${UNSTAGED:-}" ]; then
     cp "$DIR/RiftalItems.config.yml" "$root/"
   fi
@@ -233,6 +236,12 @@ boot() {
   fi
   if [ -n "${WELCOME:-}" ]; then
     : > "$root/RiftalWelcome.phar"
+  fi
+  if [ -n "${RIOTS:-}" ]; then
+    : > "$root/RiftalRiots.phar"
+  fi
+  if [ -n "${ANVIL:-}" ]; then
+    : > "$root/RiftalAnvil.phar"
   fi
   if [ -n "${MINES:-}" ]; then
     : > "$root/RiftalMines.phar"
@@ -438,8 +447,8 @@ check "with RiftalEffects.phar built, an unset RIFTAL_DB_PASSWORD_EFFECTS stops 
 check "without RiftalEffects.phar, no effects config lands and no effects password is needed" \
   'boot "$me" && [ ! -e "$effects_on_volume" ] && ! grep -q RiftalEffects "$b/roster"'
 
-printf '\n== RiftalRares and RiftalWelcome load on `instance` alone, each as its own login (riftal-infra#1662)\n'
-for pit_plugin in Rares:RARES Welcome:WELCOME; do
+printf '\n== RiftalRiots, RiftalRares and RiftalWelcome load on `instance` alone, each as its own login (riftal-infra#1662, #1714)\n'
+for pit_plugin in Riots:RIOTS Rares:RARES Welcome:WELCOME; do
   name="Riftal${pit_plugin%%:*}"
   flag="${pit_plugin#*:}"
   login="${flag,,}"
@@ -473,6 +482,12 @@ check "no config.yml of RiftalEnchants or RiftalAnvil on the volume survives a s
     [ ! -e "$b/data/plugin_data/RiftalAnvil/config.yml" ]'
 check "every other file in those two data folders is kept" \
   '[ -e "$b/data/plugin_data/RiftalEnchants/other" ] && [ -e "$b/data/plugin_data/RiftalAnvil/other" ]'
+
+printf '\n== RiftalAnvil joins the roster when built, with no login (riftal-infra#1714)\n'
+check "with RiftalAnvil.phar built it joins the roster and needs no password" \
+  'ANVIL=1 boot "$me" && grep -qx RiftalAnvil.phar "$b/roster"'
+check "without RiftalAnvil.phar the roster has no anvil and the boot still reaches php" \
+  'boot "$me" && ! grep -q RiftalAnvil "$b/roster"'
 
 printf '\n== RiftalLogo joins the roster when built and is absent otherwise (riftal-infra#1534)\n'
 check "with RiftalLogo.phar built it joins the roster" \

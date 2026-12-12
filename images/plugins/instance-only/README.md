@@ -347,6 +347,22 @@ naming it when it is unset. The migration runner provisions `effects` with
 migration 0044. A refused login does not stop the server: the plugin logs
 `effects: preferences are off` as an ERROR and every player gets Full.
 
+## `RiftalRiots` and the `riots` login
+
+`RiftalRiots.phar` (design plan §6) loads on `instance` alone. Build it with the
+recipe above, `riots` in place of `mines` in the copy loop and
+`riots:instance-only/RiftalRiots` in place of the `mines` pair. It declares
+`depend: [RiftalContracts, RiftalAccounts]`, both met at the top of `plugins/`.
+
+`start-instance.sh` copies `RiftalRiots.config.yml` to
+`/data/plugin_data/RiftalRiots/config.yml` on every boot. It holds the
+`database` section alone, so every other key is the one the phar ships.
+`deliver-world-index.sh` puts the world index in the same folder, and
+`deliver-pit-index.sh` the pit index and the position sets. The password comes
+from `RIFTAL_DB_PASSWORD_RIOTS`, which compose passes `instance` alone, and the
+boot stops naming it when it is unset. The migration runner provisions `riots`
+with `riftal_role_riots`, which riftal-game's `grants.sql` creates.
+
 ## `RiftalRares`, `RiftalWelcome` and their logins
 
 `RiftalRares.phar` (spec 035) and `RiftalWelcome.phar` (spec 034) work in the
@@ -366,6 +382,15 @@ same folders. The passwords come from `RIFTAL_DB_PASSWORD_RARES` and
 boot stops naming the one that is unset. The migration runner provisions `rares`
 and `welcome` with `riftal_role_rares` and `riftal_role_welcome`, which
 riftal-game's `grants.sql` creates.
+
+## `RiftalAnvil`
+
+`RiftalAnvil.phar` (ADR 029) combines and repairs at an anvil, and loads on
+`instance` alone. Build it with the recipe above, `anvil` in place of `mines` in
+the copy loop and `anvil:instance-only/RiftalAnvil` in place of the `mines`
+pair. It declares `depend: [RiftalContracts, RiftalItems]`, both met at the top
+of `plugins/`. It holds no table, so it has no login, no password and no
+tracked config.
 
 ## `RiftalEnchants`
 

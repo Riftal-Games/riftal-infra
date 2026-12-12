@@ -189,8 +189,8 @@ infra_commit() {
 }
 
 # $1 a plugin name. Prints the source bake_config reads for it: the dev stack's
-# config where it has one, and for RiftalRiots, which the dev stack does not
-# load, the copy of riftal-game's own.
+# config, except for RiftalRiots, whose dev stack config is the database section
+# alone, the copy of riftal-game's own.
 plugin_config() {
   local images="$SCRIPT_DIR/../images/plugins"
   case "$1" in
