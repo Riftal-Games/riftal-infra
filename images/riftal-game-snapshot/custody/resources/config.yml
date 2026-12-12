@@ -17,4 +17,11 @@ pickup-flushes-per-tick: 2
 # the instance, ADR 025 item 8, and at most one a mover. At least 1. Bounded
 # above by that ADR's proof P7, which shows W moves fit a tick beside K
 # flushes. docs/tuning-numbers.md.
-tile-moves-per-tick: 2
+tile-moves-per-tick: 1
+
+# The most blocks from a mover's eyes to an opened tile's centre, or to the
+# nearer half of a paired chest, at which a move into or out of it runs,
+# riftal-game#2246. Core opens a block from at most 7 measured the same way,
+# so below 7 a tile opened from its far edge refuses every move; higher lets
+# a window be used from further off. At least 1. docs/tuning-numbers.md.
+tile-reach: 8

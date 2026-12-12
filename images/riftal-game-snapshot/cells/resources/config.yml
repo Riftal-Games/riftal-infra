@@ -39,7 +39,9 @@ rank-layers:
 # docs/tuning-numbers.md's stash slots, cell door open time and cell
 # assignment wait. A cell chest's window shows 27 slots, so stash-slots is
 # at most that, and the plugin stays disabled while any account holds an item
-# in a slot at or above stash-slots.
+# in a slot at or above stash-slots. A door closes door-open-seconds after
+# it was opened or last kept open, long enough for a new player who stepped
+# on the plate to find the way out (riftal-pm#7626).
 stash-slots: 27
-door-open-seconds: 5
+door-open-seconds: 12
 assign-timeout-seconds: 15

@@ -29,6 +29,12 @@ too_deep:
   grace_seconds: 10
   check_ticks: 10
 
+effects:
+  renew_seconds: 5
+  lease_seconds: 15
+
+hud_lease_seconds: 86400
+
 anti_afk_min_break_interval_ms: 100
 
 rankup:

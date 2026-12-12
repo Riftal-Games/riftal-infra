@@ -73,6 +73,16 @@ reset_sweep_min_seconds: 3
 # mines/docs/tuning-numbers.md.
 inventory_full_cooldown_seconds: 3
 
+# Each miner's mining time (riftal-game#2224). It refills in real time up to
+# cap_seconds, and a break inside a mine spends the seconds the block takes
+# with the held tool, Efficiency and Haste included, times tolerance. A block
+# that breaks instantly spends instant_cost_seconds, one tick at 20 TPS. A
+# break the balance cannot cover is refused. See mines/docs/tuning-numbers.md.
+break_allowance:
+  cap_seconds: 2.0
+  tolerance: 0.8
+  instant_cost_seconds: 0.05
+
 # How many fresh whole-interior refills follow one stopped because terrain
 # could not be loaded, after refill_retry_delay_ticks each. One covers a
 # temporary failure without looping on a permanent one. A refill stopped by

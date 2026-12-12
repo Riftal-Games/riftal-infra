@@ -38,5 +38,5 @@ rank-layers:
   "N": 14
 
 stash-slots: 27
-door-open-seconds: 5
+door-open-seconds: 12
 assign-timeout-seconds: 15
