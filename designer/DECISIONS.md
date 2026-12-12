@@ -1193,3 +1193,11 @@ read another level proves nothing. The lock gains no key, so a build that passes
 
 The fake bridge's `scan_refused` classes a block by a short table of names, which stands for `lib` in the tests only.
 What `AtRest` refuses is `lib`'s own PHPUnit and, for the shipped level, a run against the real op.
+
+## 2026-12-13 The pit's stair tops are stairs, and `path_exists` takes `jump: false` (riftal-infra#1720)
+
+The pinned source ends every flight in a full block. `specs/pit_steps_clear.json` and `specs/pit_steps.json` put the
+flight's own stair there, on all 56 flights, plus the one weathered full block in each of two flights.
+With `jump: false` a step up is open only when the two facing sides differ by at most half a block: onto a bottom
+slab or a stair's low side, from a full block. A stair's corner shapes are not modelled. Full-block obstacles that a
+route walks round stay as the source has them.

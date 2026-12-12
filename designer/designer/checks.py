@@ -34,7 +34,7 @@ DEFAULTS = {"max_seconds": 10, "walk_speed": WALK_SPEED, "corridor_margin": 16}
 # Per kind: the parameters a check must name, the optional ones filled from ``defaults``, and the optional ones
 # its runner defaults itself. Any other key is refused, so a misspelling cannot run the check on a default.
 KINDS: dict[str, tuple[tuple[str, ...], dict[str, str], tuple[str, ...]]] = {
-    "path_exists": (("from", "to"), {"margin": "corridor_margin"}, ("max_drop", "world")),
+    "path_exists": (("from", "to"), {"margin": "corridor_margin"}, ("max_drop", "world", "jump")),
     "travel_time": (
         ("from", "to"), {"margin": "corridor_margin", "speed": "walk_speed", "max_seconds": "max_seconds"}, ("max_drop", "world"),
     ),
@@ -301,7 +301,10 @@ class RunContext:
 
 def _run_path(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
     world, a, b, box = _ends(index, args)
-    return path_exists(ctx.region(world, box), a, b, margin=_margin(args), max_drop=_max_drop(args))
+    jump = args.get("jump", True)
+    if not isinstance(jump, bool):
+        raise ValueError(f"jump must be true or false, got {jump!r}")
+    return path_exists(ctx.region(world, box), a, b, margin=_margin(args), max_drop=_max_drop(args), jump=jump)
 
 
 def _run_travel(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:

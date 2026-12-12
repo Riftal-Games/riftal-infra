@@ -297,6 +297,35 @@ def test_a_route_only_over_an_unmapped_floor_fails_and_names_it(flat_plane_with_
     assert (timed.ok, timed.detail, timed.coords) == (False, found.detail, found.coords)
 
 
+STAIRS = "minecraft:stone_brick_stairs[upside_down_bit=false,weirdo_direction={}]"
+
+
+def _step(block: str) -> Region:
+    """A floor along x with ``block`` standing on it at x 5 and ordinary ground one block up beyond."""
+    region = Region.empty("step", Bounds((0, 0, 0), (9, 5, 0)))
+    region.fill(Bounds((0, 0, 0), (9, 0, 0)), "minecraft:stone")
+    region.set(5, 1, 0, block)
+    region.fill(Bounds((6, 1, 0), (9, 1, 0)), "minecraft:stone")
+    return region
+
+
+@pytest.mark.parametrize("block, walked", [
+    ("minecraft:stone", False),
+    # East is 0: a stair walks up only from the side opposite the one it rises towards.
+    (STAIRS.format(0), True),
+    (STAIRS.format(1), False),
+    # North and south rise across the line of travel, so their low half is open from the west.
+    (STAIRS.format(2), True),
+    ("minecraft:stone_brick_slab[minecraft:vertical_half=bottom]", True),
+    ("minecraft:stone_brick_slab[minecraft:vertical_half=top]", False),
+])
+def test_without_a_jump_a_step_up_is_half_a_block(block: str, walked: bool) -> None:
+    region = _step(block)
+    assert path_exists(region, (0, 1, 0), (9, 2, 0), snap_radius=0).ok
+    assert path_exists(region, (0, 1, 0), (9, 2, 0), snap_radius=0, jump=False).ok is walked
+    assert path_exists(region, (9, 2, 0), (0, 1, 0), snap_radius=0, jump=False).ok
+
+
 def test_an_end_on_an_unmapped_floor_is_named(flat_plane_with_hole: Region) -> None:
     flat_plane_with_hole.fill(Bounds((35, 3, 18), (39, 3, 22)), "minecraft:info_update")
     found = path_exists(flat_plane_with_hole, A, B)
