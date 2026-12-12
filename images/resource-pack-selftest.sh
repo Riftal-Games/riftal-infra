@@ -3,8 +3,9 @@
 # riftal-infra#1538). Holds images/plugins/resource_packs to what the studio
 # handed over and to what PocketMine reads: it holds exactly the listed packs,
 # each matches its own .sha256 and carries the studio's header uuid, the
-# items pack holds a 16x16 icon for every item_texture.json entry, the icon
-# glyph page and the override that hides the sidebar's score column,
+# items pack holds a 16x16 icon for every item_texture.json entry and every
+# item texture the server registers, the icon glyph page and the override
+# that hides the sidebar's score column,
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
@@ -23,13 +24,37 @@ PACKS=(
   "riftal_effects_RP.mcpack 660a2563-b2f2-5082-8f93-af0aa910b22a"
   "riftal_items_RP.mcpack 668ecf5c-6621-5543-b5cf-8631b7448751"
 )
+# The texture name riftal-game's items/resources/items.yml gives each item. A
+# checkout of this repository cannot read riftal-game, so a new item adds its
+# name here.
+ITEM_TEXTURES=(
+  riftal_rift_shard
+  riftal_rift_pickaxe
+  riftal_riot_ember
+  riftal_unstable_core
+  riftal_soul_vial
+  riftal_soul_vial_filled
+  riftal_rift_blade
+  riftal_rune_prospector_1
+  riftal_rune_prospector_2
+  riftal_rune_momentum_1
+  riftal_rune_momentum_2
+  riftal_rune_rupture_1
+  riftal_rune_rupture_2
+  riftal_rune_executioner_1
+  riftal_rune_executioner_2
+  riftal_rune_last_stand_1
+  riftal_rune_last_stand_2
+  riftal_rune_fleet_1
+  riftal_rune_fleet_2
+)
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
 want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((13 + 5 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((14 + 5 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -107,6 +132,26 @@ PY
 case "$icons" in
   "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden and every png is 16x16 (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
+esac
+
+# A client draws an empty slot for an item whose texture name the atlas lacks.
+registered="$("$py" -I - "$SRC/riftal_items_RP.mcpack" "${ITEM_TEXTURES[@]}" <<'PY' 2>&1 || true
+import json, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+data = json.loads(z.read("textures/item_texture.json"))["texture_data"]
+bad = []
+for key in sys.argv[2:]:
+    if key not in data:
+        bad.append("item_texture.json has no entry " + key)
+    if "textures/items/" + key + ".png" not in names:
+        bad.append("no file textures/items/" + key + ".png")
+print("; ".join(bad) if bad else "ok %d textures" % len(sys.argv[2:]))
+PY
+)"
+case "$registered" in
+  "ok "*) pass "riftal_items_RP.mcpack has an entry and an icon for every registered item texture (${registered#ok })" ;;
+  *) fail "riftal_items_RP.mcpack registered items: $registered" ;;
 esac
 
 # Glyph page E3 is a 16x16 grid of 16px cells, one per code point from U+E300.
