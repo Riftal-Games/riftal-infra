@@ -20,12 +20,23 @@ expansion-rank-floors: {1: "A", 9: "B", 17: "C"}
 # ranks' rank_order, lowest first, quoted since YAML reads an unquoted N as a boolean.
 rank-order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
+# Seconds an unsettled expansion hold must have stood, by the database's clock,
+# before a server start or its owner's next /plot expand finishes it by
+# repeating its debit. Far longer than a debit takes to answer, so a hold whose
+# debit is still under way on any instance is left alone. At least 1. Not a
+# design-plan tuning number.
+expansion-hold-stale-seconds: 300
+
 # docs/tuning-numbers.md "Wilderness regrow timer" and "Wilderness regrowth
 # writes per tick" (ADR 033 item 8): a changed wilderness position regrows this
 # many seconds after its last change, and at most this many positions are
 # written in one tick across the plots world. Each at least 1.
 regrow-seconds: 600
 regrow-writes-per-tick: 64
+
+# Seconds between two tips of the same refusal to one player; 0 shows every
+# refusal. A message rate, not a design-plan tuning number.
+refusal-tip-seconds: 3
 
 # The shared MySQL database spec 017's "Instance-split impact" section names,
 # as the plots login of ADR 008. riftal-infra overrides this section per

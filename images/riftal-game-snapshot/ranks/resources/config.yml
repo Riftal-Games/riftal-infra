@@ -44,6 +44,19 @@ too_deep:
   grace_seconds: 10
   check_ticks: 10
 
+# Spec 039's rank.too_deep state on a player too deep: renewed every
+# renew_seconds through the grace, and lapsing lease_seconds after the last
+# renewal, so a stopped ranks leaves no countdown up
+# (ranks/docs/tuning-numbers.md).
+effects:
+  renew_seconds: 5
+  lease_seconds: 15
+
+# The sidebar's hud.rank state, riftal-pm#7626 section 3: fired on login, on
+# each counted block and on a rank-up, never on a timer, so RiftalEffects
+# holds it this long and drops it at quit (ranks/docs/tuning-numbers.md).
+hud_lease_seconds: 86400
+
 # docs/tuning-numbers.md's "Anti-AFK minimum block-break interval", design
 # plan §4.3. A mined block that follows the same player's previous one by
 # less than this many milliseconds does not count toward the milestone.

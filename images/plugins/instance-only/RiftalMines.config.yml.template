@@ -57,6 +57,11 @@ reset_sweep_min_seconds: 3
 
 inventory_full_cooldown_seconds: 3
 
+break_allowance:
+  cap_seconds: 2.0
+  tolerance: 0.8
+  instant_cost_seconds: 0.05
+
 # The pit mines: one entry under rings for each of layers 1 to 14, one per
 # rank A to N, and the contested mine. Each is mined over the position set the
 # delivered pit_index.json names for it. The plugin disables itself where that

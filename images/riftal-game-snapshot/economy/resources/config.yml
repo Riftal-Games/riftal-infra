@@ -13,6 +13,12 @@ database:
   port: 3306
   worker-limit: 1
 
+# The sidebar's hud.balance state, riftal-pm#7626 section 3: fired at login
+# and after each balance change committed here, an auction house purchase
+# included, never on a timer, so RiftalEffects holds it this many seconds
+# and drops it at quit. Seconds, above 0.
+hud-lease-seconds: 86400
+
 # The sell shop's price table, docs/specs/003-sell-shop.md: a map from item
 # identifier (StringToItemParser, e.g. "minecraft:oak_log") to a per-unit
 # price in minor units. There is no default price; an identifier absent here
@@ -26,12 +32,11 @@ database:
 # and crafts into nine nuggets, so any nugget price above a ninth of raw
 # gold's would mint currency. Gilded blackstone's nugget drop is unsellable.
 #
-# form-reopen-seconds: how long after a sell form is sent the shop ignores
-# further uses by the same player. A held use button repeats until the form
-# reaches the client; a form still unanswered after this window was closed by
-# the server or never arrived, and the next use replaces it. The same window
-# keeps a refusal line, such as an item the shop does not buy, from printing
-# again for the repeats of one use. Seconds, above 0.
+# form-reopen-seconds: how long one use of the shop holds. A held use button
+# repeats the use, so inside this window a use while a sale waits on its
+# account lookup, or one from the hotbar slot that just sold, sells nothing
+# and refuses nothing. A lookup still unanswered after it was lost, and the
+# next use replaces it. Seconds, above 0.
 sell-shop:
   form-reopen-seconds: 5
   prices:

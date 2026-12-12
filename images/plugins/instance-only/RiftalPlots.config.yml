@@ -20,8 +20,12 @@ expansion-rank-floors: {1: "A", 9: "B", 17: "C"}
 # Quoted, since YAML reads an unquoted N as a boolean.
 rank-order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
+expansion-hold-stale-seconds: 300
+
 regrow-seconds: 600
 regrow-writes-per-tick: 64
+
+refusal-tip-seconds: 3
 
 database:
   host: "mysql"
