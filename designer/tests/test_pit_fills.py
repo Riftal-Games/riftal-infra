@@ -39,7 +39,7 @@ def _read(name: str) -> Any:
 
 def test_the_committed_bedrock_floor_is_the_layer_under_the_build_box_across_its_whole_width() -> None:
     recipe, spec = load_recipe("pit"), _read("specs/pit_bedrock.json")
-    assert [s.build for s in recipe.steps] == ["structure", *["fill_box"] * 13, "fill_sets"]
+    assert [s.build for s in recipe.steps] == ["structure", *["fill_box"] * 15, "fill_sets"]
     floor = Bounds.from_json(spec["bounds"])
     assert spec["world"] == "pit" and spec["block"] == BEDROCK
     assert floor == Bounds((-184, -64, -184), (184, -64, 184))

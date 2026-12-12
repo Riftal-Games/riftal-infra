@@ -1,0 +1,9 @@
+{
+  "world": "pit",
+  "fills": [
+    {"bounds": {"min": [-4, 227, 127], "max": [-4, 227, 127]}, "block": "minecraft:air"},
+    {"bounds": {"min": [4, 227, 127], "max": [4, 227, 127]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-4, 67, 96], "max": [-4, 67, 96]}, "block": "minecraft:air"},
+    {"bounds": {"min": [4, 67, 96], "max": [4, 67, 96]}, "block": "minecraft:air"}
+  ]
+}

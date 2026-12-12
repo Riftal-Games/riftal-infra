@@ -17,6 +17,8 @@
     {"build": "fill_box", "spec": "specs/pit_station_shelves_south.json"},
     {"build": "fill_box", "spec": "specs/pit_station_furnace.json"},
     {"build": "fill_box", "spec": "specs/pit_station_anvil.json"},
+    {"build": "fill_box", "spec": "specs/pit_wayfinding_clear.json"},
+    {"build": "fill_box", "spec": "specs/pit_wayfinding.json"},
     {"build": "fill_sets", "spec": "specs/pit_stone.json"}
   ]
 }

@@ -78,7 +78,10 @@ read and written by `designer/level.py`.
   it. The pit's `pit_courtyard_*.json` steps wall, floor and name the forecourt this way, and
   `pit_clear.json` writes air with no `replace`, over the rock and the cut-off steps the source
   leaves there. `pit_matches_handoff` takes those as `removals`, expected empty before any
-  `additions` apply, and the additions in the order the recipe writes them.
+  `additions` apply, and the additions in the order the recipe writes them. An addition
+  replaces air, so `pit_wayfinding.json` swaps a floor block for the sell or rank-up block
+  only after `pit_wayfinding_clear.json` removes it. Those four cells are the `sell` and
+  `rankup` locations of `world_index.json`; the game reads the position, not the block.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged

@@ -157,6 +157,7 @@ checks:
     deviations: specs/pit_handoff_deviations.json
     removals:
       - specs/pit_clear.json
+      - specs/pit_wayfinding_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -169,6 +170,7 @@ checks:
       - specs/pit_station_shelves_south.json
       - specs/pit_station_furnace.json
       - specs/pit_station_anvil.json
+      - specs/pit_wayfinding.json
   - check: path_exists
     id: pit_gate_outside_to_portal_plots
     zone: pit

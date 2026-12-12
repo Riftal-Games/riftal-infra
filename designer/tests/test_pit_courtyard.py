@@ -167,7 +167,7 @@ def test_the_recipe_builds_the_courtyard_after_the_forecourt_and_the_read_back_e
     start = steps.index("specs/pit_forecourt.json")
     assert steps[start : start + 6] == ["specs/pit_forecourt.json", "specs/pit_clear.json", *COURTYARD_SPECS]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["removals"] == ["specs/pit_clear.json"]
+    assert args["removals"][0] == "specs/pit_clear.json"
     assert args["additions"][:5] == ["specs/pit_forecourt.json", *COURTYARD_SPECS]
 
 
