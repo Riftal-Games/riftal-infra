@@ -82,6 +82,9 @@ read and written by `designer/level.py`.
   replaces air, so `pit_wayfinding.json` swaps a floor block for the sell or rank-up block
   only after `pit_wayfinding_clear.json` removes it. Those four cells are the `sell` and
   `rankup` locations of `world_index.json`; the game reads the position, not the block.
+  `pit_steps_clear.json` and `pit_steps.json` work the same way on the top step of every stairway
+  flight, where the source has a full block: a stair goes in, so the flight is walked up with no
+  jump. The `pit_walk_*` checks hold the free-passage routes to that with `jump: false`.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged

@@ -130,7 +130,7 @@ def _world(box: Bounds, local: Sequence[int]) -> Pos:
 def path_exists(
     region: Region, a: Sequence[float], b: Sequence[float], *,
     max_nodes: int = 200_000, corridor: Bounds | None = None, margin: int = 16,
-    max_drop: int = 1, snap_radius: int = 2,
+    max_drop: int = 1, snap_radius: int = 2, jump: bool = True,
 ) -> PathResult:
     """A* from ``a`` to ``b`` over standable cells, four horizontal moves, up one, down ``max_drop``.
 
@@ -149,11 +149,15 @@ def path_exists(
     an unmapped block; when the route exists only over one, the result fails
     as ``path only over`` it, with ``path`` that route and ``coords`` its
     unmapped floor cells.
+
+    With ``jump`` off a step up is open only as far as a player walks up by
+    itself, half a block (``walk_edges``): onto a bottom slab or the low side of
+    a stair, from a floor that reaches the top of its block on the side left by.
     """
-    found = _search(region, stand_mask(region), a, b, max_nodes, corridor, margin, max_drop, snap_radius)
+    found = _search(region, stand_mask(region), a, b, max_nodes, corridor, margin, max_drop, snap_radius, jump)
     if found.ok or not region.unmapped().any():
         return found
-    over = _search(region, region.stand_mask(unmapped_floor=True), a, b, max_nodes, corridor, margin, max_drop, snap_radius)
+    over = _search(region, region.stand_mask(unmapped_floor=True), a, b, max_nodes, corridor, margin, max_drop, snap_radius, jump)
     if not over.ok:
         return found
     floors = [(x, y - 1, z) for x, y, z in over.path if is_unmapped(region.get(x, y - 1, z))]
@@ -163,9 +167,29 @@ def path_exists(
     )
 
 
+def walk_edges(name: str) -> tuple[list[int], list[int]]:
+    """``(enter, leave)`` heights of a block's top in half blocks, one per side in the order east, west, south, north.
+
+    ``enter`` is the lowest height a player steps onto from that side and ``leave`` the highest it can
+    step off from there. A stair's index in that order is its ``weirdo_direction``, the side it rises
+    towards; its corner shapes are not modelled. Any other shape counts as a full block, the fences
+    and walls as one and a half.
+    """
+    base, states = parse_name(name)
+    base = base.rpartition(":")[2]
+    if base.endswith("_stairs") and states.get("upside_down_bit") != "true":
+        up = int(states.get("weirdo_direction", "0"))
+        low = up ^ 1
+        return [2 if side == up else 1 for side in range(4)], [1 if side == low else 2 for side in range(4)]
+    if base.endswith("_slab") and "double" not in base and states.get("minecraft:vertical_half") != "top":
+        return [1] * 4, [1] * 4
+    height = 3 if is_tall_floor(name) else 2
+    return [height] * 4, [height] * 4
+
+
 def _search(
     region: Region, mask: np.ndarray, a: Sequence[float], b: Sequence[float],
-    max_nodes: int, corridor: Bounds | None, margin: int, max_drop: int, snap_radius: int,
+    max_nodes: int, corridor: Bounds | None, margin: int, max_drop: int, snap_radius: int, jump: bool,
 ) -> PathResult:
     """``path_exists`` over the standable cells of ``mask``."""
     start = _snap(mask, region.bounds, a, snap_radius)
@@ -189,6 +213,12 @@ def _search(
     passable = region.passable()[at].ravel().tolist()
     tall = region.on_tall_floor()[at].ravel().tolist()
     step = np.where(region.web_mask()[at], WEB_COST, 1.0).ravel().tolist()
+    enter, leave, floor = [], [], []
+    if not jump:
+        enter, leave = zip(*(walk_edges(name) for name in region.palette))
+        below = np.zeros(box.shape, dtype=np.int64)
+        below[1:] = region.blocks[at][:-1]
+        floor = below.ravel().tolist()
     g = np.full(ny * plane, np.inf, dtype=np.float32)
     closed = np.zeros(ny * plane, dtype=bool)
     parent = np.full(ny * plane, -1, dtype=np.int32)
@@ -223,7 +253,8 @@ def _search(
         y, rest = divmod(cur, plane)
         z, x = divmod(rest, nx)
         base = float(g[cur])
-        for dz, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        # East, west, south, north: the side order of ``walk_edges``.
+        for side, (dz, dx) in enumerate(((0, 1), (0, -1), (1, 0), (-1, 0))):
             z2, x2 = z + dz, x + dx
             if not (0 <= z2 < nz and 0 <= x2 < nx):
                 continue
@@ -243,7 +274,9 @@ def _search(
             if third:
                 up_tall = tall[(y + 1) * plane + col]
                 head = y + 3 if up_tall else y + 2
-                if head < ny and passable[head * plane + z * nx + x] and (tall[cur] or not up_tall):
+                # In half blocks the rise is two for the block gained, plus the top entered, less the top left.
+                rises = jump or 2 + enter[floor[(y + 1) * plane + col]][side ^ 1] - leave[floor[cur]][side] <= 1
+                if rises and head < ny and passable[head * plane + z * nx + x] and (tall[cur] or not up_tall):
                     steps.append((y + 1, base + STEP_UP))
             # The head enters the neighbour column before the feet leave the ledge.
             if off_tall and passable[(y + 1) * plane + col]:

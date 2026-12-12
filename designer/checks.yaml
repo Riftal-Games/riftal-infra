@@ -157,6 +157,7 @@ checks:
     deviations: specs/pit_handoff_deviations.json
     removals:
       - specs/pit_clear.json
+      - specs/pit_steps_clear.json
       - specs/pit_wayfinding_clear.json
     additions:
       - specs/pit_forecourt.json
@@ -170,7 +171,107 @@ checks:
       - specs/pit_station_shelves_south.json
       - specs/pit_station_furnace.json
       - specs/pit_station_anvil.json
+      - specs/pit_steps.json
       - specs/pit_wayfinding.json
+  # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
+  # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
+  # the lumber door, and the gate, its hall and the three doorways outside it.
+  - check: path_exists
+    id: pit_walk_stair_south
+    zone: pit
+    world: pit
+    from: "-11,-52,44"
+    to: "-11,228,122"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_stair_north
+    zone: pit
+    world: pit
+    from: "11,-52,-44"
+    to: "11,228,-122"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_stair_east
+    zone: pit
+    world: pit
+    from: "44,-52,11"
+    to: "122,228,11"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_stair_west
+    zone: pit
+    world: pit
+    from: "-44,-52,-11"
+    to: "-122,228,-11"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_layer_1_to_sell
+    zone: pit
+    world: pit
+    from: "0,208,116"
+    to: "-4,228,126"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_sell
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "-4,228,126"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_rankup
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "4,228,126"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_portal_lumber
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "53,228,117"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_gate_to_hall
+    zone: pit
+    world: pit
+    from: "0,65,162"
+    to: "0,68,96"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_hall_to_sell
+    zone: pit
+    world: pit
+    from: "0,68,96"
+    to: "-4,68,96"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_hall_to_rankup
+    zone: pit
+    world: pit
+    from: "0,68,96"
+    to: "4,68,96"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_hall_to_terrace_8
+    zone: pit
+    world: pit
+    from: "0,68,96"
+    to: "0,68,74"
+    margin: 24
+    jump: false
   - check: path_exists
     id: pit_gate_outside_to_portal_plots
     zone: pit
@@ -178,6 +279,7 @@ checks:
     from: "0,65,162"
     to: "0,65,176"
     margin: 4
+    jump: false
   - check: path_exists
     id: pit_gate_outside_to_portal_quarry
     zone: pit
@@ -185,6 +287,7 @@ checks:
     from: "0,65,162"
     to: "-23,65,173"
     margin: 4
+    jump: false
   - check: path_exists
     id: pit_gate_outside_to_portal_farm
     zone: pit
@@ -192,6 +295,7 @@ checks:
     from: "0,65,162"
     to: "23,65,173"
     margin: 4
+    jump: false
   - check: offdisk_clear
     zone: plots
     world: plots
