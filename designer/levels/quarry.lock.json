@@ -14,7 +14,7 @@
   "chunks": 328,
   "content_sha256": "ebdcc52ffe9ba97d7bc9169c3f11eb839dcd912fab7565292f30f31be90fbc0c",
   "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
-  "designbridge_commit": "d439cf9634cdf6ef724560436be4c4a26acd6485",
+  "designbridge_commit": "5ecb2b9bd958b3fdb87479ddf639ca21a41d5bab",
   "generator": "normal",
   "inputs": {
     "levels/quarry.json": "8363467eecc72b0c41dda755effeb24d2104e33f5a8741ffe200c20cbe15fdbb",
@@ -24,7 +24,7 @@
     "specs/quarry_access_south.json": "a45ce80171adfe58964838cd248adddbd5dab9fc13fd560f1e22855a1e9d3019"
   },
   "seed": 23,
-  "size_bytes": 496332,
-  "toolkit_commit": "858eab5298c5563dc08137f709037d8f28235799",
+  "size_bytes": 501972,
+  "toolkit_commit": "b09fc87de018a457e293aac63bbd66f9325ab6a5",
   "zone": "quarry"
 }

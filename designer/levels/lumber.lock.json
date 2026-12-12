@@ -14,7 +14,7 @@
   "chunks": 328,
   "content_sha256": "db2cab3f1b26af36aa5a05d2eb07527907c87a4cc115f72ffad268339e16c3de",
   "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
-  "designbridge_commit": "d439cf9634cdf6ef724560436be4c4a26acd6485",
+  "designbridge_commit": "5ecb2b9bd958b3fdb87479ddf639ca21a41d5bab",
   "generator": "normal",
   "inputs": {
     "levels/lumber.json": "e8eacf957c9dad85628e82f4d5c1c7f37727ca4e888fd12f9f3f2f786a7a0a9c",
@@ -24,7 +24,7 @@
     "specs/lumber_access_south.json": "7d1307a9ef11cfd6b559a33fbce0e663ecbfb0a508afaf4c53dde176576a27c2"
   },
   "seed": 23,
-  "size_bytes": 476430,
-  "toolkit_commit": "858eab5298c5563dc08137f709037d8f28235799",
+  "size_bytes": 499802,
+  "toolkit_commit": "b09fc87de018a457e293aac63bbd66f9325ab6a5",
   "zone": "lumber"
 }
