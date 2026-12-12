@@ -6,10 +6,10 @@
 # shares, so the roster is assembled in the container's own disposable
 # filesystem: every plugin at the top of /plugins, plus RiftalMines.phar,
 # RiftalRanks.phar, RiftalEconomy.phar, RiftalPlots.phar, RiftalGangs.phar,
-# RiftalCells.phar, RiftalEffects.phar, RiftalRares.phar, RiftalWelcome.phar,
-# RiftalEnchants.phar and RiftalLogo.phar once built. It mounts nothing and runs
-# as uid 1000, so /data/plugin_data on a fresh volume stays writable by
-# PocketMine.
+# RiftalRiots.phar, RiftalCells.phar, RiftalEffects.phar, RiftalRares.phar,
+# RiftalWelcome.phar, RiftalAnvil.phar, RiftalEnchants.phar and RiftalLogo.phar
+# once built. It mounts nothing and runs as uid 1000, so /data/plugin_data on a
+# fresh volume stays writable by PocketMine.
 # RiftalItems.phar sits at the top of /plugins, so its config and login are
 # handled here without a phar beside this script.
 #
@@ -141,6 +141,20 @@ if [ -f "$here/RiftalGangs.phar" ]; then
 	cp "$here/RiftalGangs.phar" "$roster/"
 fi
 
+if [ -f "$here/RiftalRiots.phar" ]; then
+	# RiftalRiots declares depend: [RiftalContracts, RiftalAccounts], both at
+	# the top of /plugins, and fails its enable without a password for the same
+	# reason as RiftalRanks. It reads the world index and, where the pit is
+	# loaded, the pit index and sets the delivery scripts put in its data folder.
+	if [ -z "${RIFTAL_DB_PASSWORD_RIOTS:-}" ]; then
+		echo "start-instance.sh: RiftalRiots.phar is built and RIFTAL_DB_PASSWORD_RIOTS is not set; the instance takes it from images/.env" >&2
+		exit 1
+	fi
+	mkdir -p /data/plugin_data/RiftalRiots
+	cp "$here/RiftalRiots.config.yml" /data/plugin_data/RiftalRiots/config.yml
+	cp "$here/RiftalRiots.phar" "$roster/"
+fi
+
 if [ -f "$here/RiftalCells.phar" ]; then
 	# RiftalCells declares depend: [RiftalContracts, RiftalAccounts], both at
 	# the top of /plugins and so already in the roster. Its shipped config
@@ -209,6 +223,13 @@ if [ -f "$here/RiftalWelcome.phar" ]; then
 	mkdir -p /data/plugin_data/RiftalWelcome
 	cp "$here/RiftalWelcome.config.yml" /data/plugin_data/RiftalWelcome/config.yml
 	cp "$here/RiftalWelcome.phar" "$roster/"
+fi
+
+if [ -f "$here/RiftalAnvil.phar" ]; then
+	# RiftalAnvil declares depend: [RiftalContracts, RiftalItems], both at the
+	# top of /plugins (ADR 029). It holds no table, so it has no login, and its
+	# config.yml is the one the phar saves.
+	cp "$here/RiftalAnvil.phar" "$roster/"
 fi
 
 if [ -f "$here/RiftalEnchants.phar" ]; then

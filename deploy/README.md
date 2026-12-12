@@ -904,11 +904,12 @@ config baked into `/opt/riftal/plugin_data` and a password variable. Anvil, Logo
 and Enchants have none of the three, so `start-release.sh` writes nothing into
 their data folders; it only removes the Anvil and Enchants `config.yml` there.
 The Gangs and Plots configs are the dev stack's, in
-`../images/plugins/instance-only/`, as for Mines, Ranks and Economy. The dev stack
-loads no Riots, so its config is `../images/release/config/RiftalRiots.config.yml`,
-a byte-for-byte copy of riftal-game's `riots/resources/config.yml`. A change to that
-file in riftal-game is not picked up here until the copy is replaced by hand, and
-nothing checks the two for drift. None of those five has any index handling of its
+`../images/plugins/instance-only/`, as for Mines, Ranks and Economy. The dev stack's
+Riots config there holds the `database` section alone, so the release image's is
+`../images/release/config/RiftalRiots.config.yml`, a byte-for-byte copy of
+riftal-game's `riots/resources/config.yml`. A change to that file in riftal-game is
+not picked up here until the copy is replaced by hand, and nothing checks the two
+for drift. None of those five has any index handling of its
 own: the world index and the pit index reach the plugins that read them through the
 deliveries described under the world index above.
 
