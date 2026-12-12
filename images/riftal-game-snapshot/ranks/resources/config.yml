@@ -16,6 +16,13 @@ database:
 # logs a warning and opens no rank-up; no copy is bundled under resources/.
 world_index: "world_index.json"
 
+# The blocks round each rankup-tagged location that answer a right-click as
+# its rank-up: across blocks to each side on both floor axes, and from the
+# marked block up blocks over it (ranks/docs/tuning-numbers.md).
+rankup_spot:
+  across: 1
+  up: 3
+
 # Lowest first, each name once. Every new account starts on the first entry.
 # The k-th entry opens pit layer k, spec 026: a break on a deeper layer's
 # mine is refused, and only blocks from the rank's own layer count. Fourteen
