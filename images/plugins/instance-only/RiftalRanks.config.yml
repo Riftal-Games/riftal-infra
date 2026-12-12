@@ -19,6 +19,10 @@ database:
 
 world_index: "world_index.json"
 
+rankup_spot:
+  across: 1
+  up: 3
+
 rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
 pit_index: "pit_index.json"
