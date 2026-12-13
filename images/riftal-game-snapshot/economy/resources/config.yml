@@ -19,6 +19,13 @@ database:
 # and drops it at quit. Seconds, above 0.
 hud-lease-seconds: 86400
 
+# The blocks round each sell-tagged location that sell on a use: across
+# blocks to each side on both floor axes, and from the marked block up blocks
+# over it (economy/docs/tuning-numbers.md). Whole numbers of blocks, 0 or more.
+sell-spot:
+  across: 1
+  up: 3
+
 # The sell shop's price table, docs/specs/003-sell-shop.md: a map from item
 # identifier (StringToItemParser, e.g. "minecraft:oak_log") to a per-unit
 # price in minor units. There is no default price; an identifier absent here
