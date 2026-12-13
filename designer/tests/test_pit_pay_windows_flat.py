@@ -22,6 +22,11 @@ from tests.test_pit_racks_windows import COUNTER, digest, positions, sealed, sta
 from tests.test_pit_steps import Pos, built, cells_of
 
 CLEAR, WINDOWS = "specs/pit_pay_windows_l03_l14_flat_clear.json", "specs/pit_pay_windows_l03_l14_flat.json"
+STEPS = "specs/pit_pay_windows_l13_steps.json"
+# The four layer 13 cells where a grand stairway's stair step must survive the window's counter backing, which the
+# builder's piece.json names as replaced stairs, each with the block it must hold afterwards.
+STEP = "minecraft:polished_blackstone_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction={}]"
+STEP_CELLS = {(-49, -26, 3): STEP.format(3), (-3, -26, -49): STEP.format(0), (3, -26, 49): STEP.format(1), (49, -26, -3): STEP.format(2)}
 EARLIER = ("specs/pit_pay_windows_l01_clear.json", "specs/pit_pay_windows_l01.json", "specs/pit_prop_racks.json", "specs/pit_farm_clear.json", "specs/pit_farm.json")
 # The builder's two specs by the sha256 of their parsed JSON in canonical form (sorted keys, compact separators). The
 # committed files pack ten fills to a line, so their bytes differ from the builder's.
@@ -80,18 +85,18 @@ def walk_start(name: str, ends: dict[tuple[int, str], list[int]]) -> Pos:
 
 @pytest.fixture(scope="module")
 def levels() -> tuple[Region, Region]:
-    return built((CLEAR, WINDOWS))
+    return built((CLEAR, STEPS, WINDOWS))
 
 
 def test_the_two_specs_hold_the_builders_content_repacked() -> None:
     assert {n: canonical_sha(n) for n in CANONICAL_SHA} == CANONICAL_SHA
 
 
-def test_the_recipe_clears_then_writes_the_windows_after_the_farm_and_the_read_back_expects_each() -> None:
+def test_the_recipe_clears_then_writes_the_four_steps_then_the_windows_after_the_farm_and_the_read_back_expects_each() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
-    assert steps[steps.index("specs/pit_farm.json") + 1 :] == [CLEAR, WINDOWS, "specs/pit_stone.json"]
+    assert steps[steps.index("specs/pit_farm.json") + 1 :] == [CLEAR, STEPS, WINDOWS, "specs/pit_stone.json"]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["removals"][-2:] == ["specs/pit_farm_clear.json", CLEAR] and args["additions"][-2:] == ["specs/pit_farm.json", WINDOWS]
+    assert args["removals"][-2:] == ["specs/pit_farm_clear.json", CLEAR] and args["additions"][-3:] == ["specs/pit_farm.json", STEPS, WINDOWS]
     assert len(fills.clearances([spec(CLEAR)])) == 121 and len(fills.additions([spec(WINDOWS)])) == 1108
 
 
@@ -100,9 +105,16 @@ def test_the_clear_empties_the_2998_cells_the_builder_named_and_every_window_cel
     windows, emptied = written(WINDOWS), cleared()
     assert len(emptied) == 2998 and digest([[list(p), before.get(*p)] for p in sorted(emptied)]) == REPLACED_SHA
     assert all(before.get(*p) != AIR for p in emptied) and len(windows) == 2808
-    assert {p: after.get(*p) for p in emptied if after.get(*p) != windows.get(p, AIR)} == {}
+    assert {p: after.get(*p) for p in emptied if p not in STEP_CELLS and after.get(*p) != windows.get(p, AIR)} == {}
     assert {p: before.get(*p) for p in windows if p not in emptied and before.get(*p) != AIR} == {}
-    assert {p: after.get(*p) for p, block in windows.items() if after.get(*p) != block} == {}
+    assert {p: after.get(*p) for p, block in windows.items() if p not in STEP_CELLS and after.get(*p) != block} == {}
+
+
+def test_the_steps_spec_writes_the_four_stair_cells_the_builder_replaced_each_inside_the_clear_and_the_window_backing(levels: tuple[Region, Region]) -> None:
+    after = levels[1]
+    assert written(STEPS) == STEP_CELLS and len(fills.additions([spec(STEPS)])) == 4
+    assert set(STEP_CELLS) <= cleared() and {windows for windows in written(WINDOWS) if windows in STEP_CELLS} == set(STEP_CELLS)
+    assert {p: after.get(*p) for p in STEP_CELLS} == STEP_CELLS
 
 
 def test_the_index_holds_28_window_locations_four_per_layer_and_none_is_a_rank_up_point() -> None:

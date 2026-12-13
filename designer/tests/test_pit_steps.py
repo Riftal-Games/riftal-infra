@@ -100,9 +100,7 @@ def test_every_column_of_every_flight_is_walked_up_only_with_the_steps(levels: t
                 stuck.append(name)
             if path_exists(before, a, b, **lane).ok:
                 walked.append(name)
-    # The layer 13 pay windows (riftal-infra#1743) swap the stair step at one column of each flight for a full block, so
-    # that column needs a jump; the other three columns of each flight still walk.
-    assert stuck == [("north", 13, 1), ("east", 13, -1), ("south", 13, -1), ("west", 13, 1)]
+    assert stuck == []
     assert walked == []
 
 

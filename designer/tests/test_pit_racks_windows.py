@@ -97,7 +97,7 @@ def test_the_recipe_clears_then_writes_the_windows_then_the_racks_and_the_read_b
     steps = [s.spec for s in load_recipe("pit").steps if s.build == "fill_box"]
     assert steps[steps.index(CLEAR) :][:3] == [CLEAR, WINDOWS, RACK_SPEC]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert CLEAR in args["removals"] and args["additions"][-4:-2] == [WINDOWS, RACK_SPEC]
+    assert CLEAR in args["removals"] and args["additions"][-5:-3] == [WINDOWS, RACK_SPEC]
     assert len(fills.clearances([spec(CLEAR)])) == 16 and len(fills.additions([spec(WINDOWS), spec(RACK_SPEC)])) == 164 + 115
 
 
