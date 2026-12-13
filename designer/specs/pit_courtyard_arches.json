@@ -12,6 +12,7 @@
     {"bounds": {"min": [25, 65, 172], "max": [26, 65, 174]}, "block": "minecraft:cobbled_deepslate"},
     {"bounds": {"min": [20, 66, 172], "max": [21, 68, 174]}, "block": "minecraft:stone_bricks"},
     {"bounds": {"min": [25, 66, 172], "max": [26, 68, 174]}, "block": "minecraft:stone_bricks"},
+    {"bounds": {"min": [22, 65, 172], "max": [24, 68, 174]}, "block": "minecraft:stone_bricks"},
     {"bounds": {"min": [-4, 69, 178], "max": [4, 70, 180]}, "block": "minecraft:polished_andesite"},
     {"bounds": {"min": [-4, 65, 178], "max": [-3, 65, 180]}, "block": "minecraft:cobbled_deepslate"},
     {"bounds": {"min": [3, 65, 178], "max": [4, 65, 180]}, "block": "minecraft:cobbled_deepslate"},
