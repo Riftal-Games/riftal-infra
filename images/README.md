@@ -243,6 +243,10 @@ on-failure`; the status is for whoever reads it.
 same in each. It logs the stored and the running value of each level as it loads.
 `plugins/difficulty/selftest.sh` holds it.
 
+`plugins/RiftalPitTime.php`, also loaded by both instances from the top of
+`./plugins`, holds the level named `pit` at late afternoon and does nothing where no
+level has that name. `plugins/pit-time/selftest.sh` holds it.
+
 The release image carries the gate and the ping itself: `release/start-release.sh`
 runs the gate first, and the image declares the healthcheck, so a release service
 needs only the restart policy (`../deploy/README.md`, Release image).

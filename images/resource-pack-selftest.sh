@@ -6,9 +6,12 @@
 # uuid, and no pack changes its contents without a higher version than the git
 # base's. The items pack holds a 16x16 icon for every item_texture.json entry
 # and every item texture the server registers, no two the same, the logo at
-# 256x64, the icon glyph page with every glyph inside its band, and the two UI
-# overrides (the sidebar and the boss-bar name plate) with every texture they
-# name. Generated packs prove that the icon check and the version check can fail.
+# 256x64, the cloud map at 256x256 with every pixel the client's clear-sky value,
+# the icon glyph page with every glyph inside its band, and the two UI overrides
+# (the sidebar and the boss-bar name plate) with every texture they name. No
+# listed pack describes a block the server does not register. Generated packs
+# prove that the icon check, the version check, the cloud check and the block
+# check can fail.
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
@@ -68,7 +71,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((21 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((25 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -118,7 +121,8 @@ done
 # Every atlas entry of the items pack names a texture the pack holds, the
 # terrain atlas overrides the two carrier ores of spec 035 under their vanilla
 # keys, and every png under textures/ is 16x16, which is what the client's
-# atlases expect, except the sidebar logo, which is exactly 256x64.
+# atlases expect, except the sidebar logo, which is exactly 256x64, and the cloud
+# map, which is exactly 256x256.
 icons="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
 import json, struct, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
@@ -134,12 +138,14 @@ for key in ("nether_gold_ore", "deepslate_gold_ore"):
     if key not in terrain:
         bad.append("terrain_texture.json does not override " + key)
 logo = "textures/ui/riftal_logo.png"
-if logo not in names:
-    bad.append("the pack has no " + logo)
+clouds = "textures/environment/clouds.png"
+for required in (logo, clouds):
+    if required not in names:
+        bad.append("the pack has no " + required)
 pngs = sorted(n for n in names if n.startswith("textures/") and n.endswith(".png"))
 for n in pngs:
     head = z.read(n)[:24]
-    want = (256, 64) if n == logo else (16, 16)
+    want = {logo: (256, 64), clouds: (256, 256)}.get(n, (16, 16))
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
     elif struct.unpack(">II", head[16:24]) != want:
@@ -148,7 +154,7 @@ print("; ".join(bad) if bad else "ok %d items, %d blocks, %d pngs" % (len(data),
 PY
 )"
 case "$icons" in
-  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 and the logo is 256x64 (${icons#ok })" ;;
+  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 except the 256x64 logo and the 256x256 cloud map (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
 esac
 
@@ -310,6 +316,98 @@ for spec in "twin-icons.mcpack|riftal_rift_shard: identical to riftal_rift_blade
     fail "the icon check refused $what without saying '$want': $out"
   fi
 done
+
+# The client draws a cloud wherever the cloud map's pixel is opaque, and the
+# pit's layers 1 and 2 sit at cloud height. The map the items pack ships holds
+# only the client's own clear-sky pixel, (255,255,255,1), everywhere.
+# $1 pack. Prints ok, or what is wrong.
+clouds_check() {
+  "$py" -I - "$1" "$DIR/check-icons.py" <<'PY' 2>&1 || true
+import importlib.util, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+try:
+    width, height, rgba = ci.read_png(zipfile.ZipFile(sys.argv[1]).read("textures/environment/clouds.png"))
+except (KeyError, ValueError) as err:
+    sys.exit("textures/environment/clouds.png is not an 8-bit RGBA png: %s" % err)
+if (width, height) != (256, 256):
+    sys.exit("clouds.png is %dx%d, not 256x256" % (width, height))
+pixels = [bytes(rgba[i:i + 4]) for i in range(0, len(rgba), 4)]
+off = sum(1 for p in pixels if p != b"\xff\xff\xff\x01")
+print("%d pixels are not (255,255,255,1)" % off if off else "ok %d pixels" % len(pixels))
+PY
+}
+
+# A custom block the server never registers makes the client log it as missing
+# from the registry and warn on the loading screen. The server registers no
+# custom block, so a blocks.json holds only vanilla names.
+# $@ packs. Prints ok, or what is wrong.
+blocks_check() {
+  "$py" -I - "$@" <<'PY' 2>&1 || true
+import json, sys, zipfile
+bad = []
+for path in sys.argv[1:]:
+    z = zipfile.ZipFile(path)
+    if "blocks.json" not in z.namelist():
+        continue
+    for key in json.loads(z.read("blocks.json")):
+        if key != "format_version" and ":" in key and not key.startswith("minecraft:"):
+            bad.append("%s blocks.json describes %s" % (path.rsplit("/", 1)[-1], key))
+print("; ".join(bad) if bad else "ok %d packs" % len(sys.argv[1:]))
+PY
+}
+
+out="$(clouds_check "$SRC/riftal_items_RP.mcpack")"
+case "$out" in
+  "ok "*) pass "the cloud map of riftal_items_RP.mcpack is clear sky, (255,255,255,1), in every pixel (${out#ok })" ;;
+  *) fail "riftal_items_RP.mcpack cloud map: $out" ;;
+esac
+out="$(blocks_check "${NAMES[@]/#/$SRC/}")"
+case "$out" in
+  "ok "*) pass "no listed pack describes a block the server does not register (${out#ok })" ;;
+  *) fail "a listed pack describes an unregistered block: $out" ;;
+esac
+
+# Generated packs the two checks above must refuse: a cloud map with one cloud
+# pixel in it, and the clay kiln's blocks.json put back in the studio pack.
+"$py" -I - "$SRC" "$DIR/check-icons.py" "$fix" <<'PY'
+import importlib.util, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+
+def variant(pack, path, replace):
+    src = zipfile.ZipFile(sys.argv[1] + "/" + pack)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+        for info in src.infolist():
+            out.writestr(info.filename, replace.get(info.filename, src.read(info.filename)))
+        for name in replace.keys() - set(src.namelist()):
+            out.writestr(name, replace[name])
+
+width, height, rgba = ci.read_png(zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack").read("textures/environment/clouds.png"))
+cloudy = bytearray(rgba)
+cloudy[(128 * 256 + 128) * 4 + 3] = 255
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/cloudy.mcpack",
+        {"textures/environment/clouds.png": ci.write_png(width, height, bytes(cloudy))})
+variant("bbstudio_RP.mcpack", sys.argv[3] + "/kiln.mcpack",
+        {"blocks.json": b'{"format_version": "1.21.40", "bbstudio:clay_kiln": {"sound": "stone"}}'})
+PY
+
+out="$(clouds_check "$fix/cloudy.mcpack")"
+if [ "$out" = "1 pixels are not (255,255,255,1)" ]; then
+  pass "the cloud check refuses a cloud map with one cloud pixel, saying '$out'"
+else
+  fail "the cloud check on a map with one cloud pixel said: $out"
+fi
+out="$(blocks_check "$fix/kiln.mcpack")"
+if grep -qF -- "kiln.mcpack blocks.json describes bbstudio:clay_kiln" <<<"$out"; then
+  pass "the block check refuses a pack describing bbstudio:clay_kiln, saying '$out'"
+else
+  fail "the block check on a pack describing bbstudio:clay_kiln said: $out"
+fi
 
 # A pack whose contents changed needs a higher version than the one at the git
 # base: the merge base with origin/main, or the first parent when HEAD is on

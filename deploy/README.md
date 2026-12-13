@@ -644,7 +644,8 @@ seventeen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar`, `RiftalLogo.phar`, `RiftalRares.phar`, `RiftalWelcome.phar` and
 `RiftalEnchants.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`,
-`RiftalDifficulty.php` and `RiftalCapture.php` from `../images/plugins`. A
+`RiftalDifficulty.php`, `RiftalPitTime.php` and
+`RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
@@ -696,7 +697,8 @@ not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
 RiftalAccounts, contracts, RiftalEffects, RiftalItems, `RiftalDownstreamLimit.php`, `RiftalCapture.php`,
-`RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and `RiftalDifficulty.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+`RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`, `RiftalDifficulty.php` and
+`RiftalPitTime.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil`, `RiftalLogo`, `RiftalRares`,
 `RiftalWelcome` and `RiftalEnchants`, space or comma
@@ -826,6 +828,16 @@ that stored value for hunger, natural healing and the join packet, so a
 `server.properties` line cannot make a loaded level normal. The plugin sets it in
 memory and writes no file; core saves the level's data as it always does.
 `images/plugins/difficulty/selftest.sh` holds it.
+
+`RiftalPitTime.php` holds the level whose folder is named `pit` at 12000 of 24000, late
+afternoon, whatever time that level stored, and logs `level pit: stored time <n>, held at
+12000` as it loads. The sun is then about 12 degrees above the horizon, the sky about 93
+percent of noon's brightness and the sunset colour about 44 percent blended, so signs
+read and the sky is warm. Core saves a level's time but not that its clock is stopped,
+so the plugin stops it on every boot. Core never sends the daylight cycle game rule, so
+the plugin also tells a player who joins in the pit, or enters it, to stop their own
+cycle, and to start it again on leaving for another level. An instance without a level
+named `pit` does nothing. `images/plugins/pit-time/selftest.sh` holds it.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's
@@ -1071,6 +1083,14 @@ studio's `check-icons.cjs`. It refuses an item icon that is missing, blank, not
 16x16 or identical to another, and a glyph drawn outside its band or identical
 to another; there is no exemption for an icon meant to repeat. Generated packs
 in the self-test keep proving it can fail.
+
+**The sky.** The items pack ships `textures/environment/clouds.png`, 256 x 256,
+every pixel (255,255,255,1), which is the client's own clear-sky value: the
+client draws no cloud where the map holds it. Clouds sit at the height of layers
+1 and 2, inside the pit, and read from a terrace as a white floor. A new studio
+export must keep that file, and no listed pack may describe a block the server
+does not register, so the clay kiln stays out of `bbstudio_RP.mcpack`. The
+self-test pins both.
 
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
