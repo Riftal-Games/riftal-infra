@@ -528,8 +528,8 @@ def rack_problems(index: dict[str, Any], directory: Path, wanted: list[Mine]) ->
     problems: list[str] = []
     for name, rack in racks.items():
         listed = rack.get("positions")
-        if not isinstance(listed, list) or any(not isinstance(p, list) or len(p) != 3 for p in listed):
-            problems.append(f"{name}: positions are not a list of triples")
+        if not isinstance(listed, list) or any(not isinstance(p, list) or len(p) != 3 or not all(type(v) is int for v in p) for p in listed):
+            problems.append(f"{name}: positions are not a list of integer triples")
             continue
         cells = [(p[0], p[1], p[2]) for p in listed]
         if not cells or rack.get("count") != len(cells):

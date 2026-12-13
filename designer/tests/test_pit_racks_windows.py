@@ -216,6 +216,8 @@ def a_mine_cell(index: dict[str, Any]) -> list[int]:
         (lambda i: i["racks"]["rack_north"]["positions"].__setitem__(0, i["racks"]["rack_south"]["positions"][0]), "rack_south"),
         (lambda i: i["racks"]["rack_east"]["positions"].__setitem__(0, a_mine_cell(i)), "layer 1"),
         (lambda i: i["racks"]["rack_east"].update(positions=[], count=0), "rack_east: count 0, lists 0"),
+        (lambda i: i["racks"]["rack_west"]["positions"].__setitem__(1, [-119.5, 208, -13]), "rack_west: positions are not a list of integer triples"),
+        (lambda i: i["racks"]["rack_north"]["positions"].__setitem__(1, [4, 209]), "rack_north: positions are not a list of integer triples"),
     ],
 )
 def test_the_verifier_refuses_a_rack_whose_count_or_cells_do_not_hold(tmp_path: Path, mutate: Any, message: str) -> None:
