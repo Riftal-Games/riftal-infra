@@ -178,6 +178,8 @@ checks:
       - specs/pit_station_anvil.json
       - specs/pit_steps.json
       - specs/pit_ways.json
+      # The south rim rebuilds cells of the wayfinding post that its clear empties, and the first addition listed keeps a cell.
+      - specs/pit_south_rim.json
       - specs/pit_wayfinding.json
       - specs/pit_rim_edge_fix.json
       - specs/pit_pay_windows_l01.json
@@ -185,7 +187,6 @@ checks:
       - specs/pit_farm.json
       - specs/pit_pay_windows_l13_steps.json
       - specs/pit_pay_windows_l03_l14_flat.json
-      - specs/pit_south_rim.json
       - specs/pit_furnaces.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and

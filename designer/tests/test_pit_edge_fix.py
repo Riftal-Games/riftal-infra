@@ -78,6 +78,9 @@ def test_the_recipe_runs_it_after_the_wayfinding_steps_and_the_read_back_expects
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert SPEC in args["additions"] and SPEC not in args["removals"]
     recipe_order = [s for s in specs if s in args["additions"]]
+    rim, wayfinding = "specs/pit_south_rim.json", "specs/pit_wayfinding.json"
+    recipe_order.remove(rim)
+    recipe_order.insert(recipe_order.index(wayfinding), rim)
     assert recipe_order == args["additions"]
 
 

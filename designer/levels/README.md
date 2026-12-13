@@ -78,7 +78,9 @@ read and written by `designer/level.py`.
   it. The pit's `pit_courtyard_*.json` steps wall, floor and name the forecourt this way, and
   `pit_clear.json` writes air with no `replace`, over the rock and the cut-off steps the source
   leaves there. `pit_matches_handoff` takes those as `removals`, expected empty before any
-  `additions` apply, and the additions in the order the recipe writes them. An addition
+  `additions` apply, and the additions in the order the recipe writes them, except that
+  `pit_south_rim.json` is listed just before `pit_wayfinding.json`: its clear empties the three
+  cells of the wayfinding post that it then rebuilds, and the first addition listed keeps a cell. An addition
   replaces air, so `pit_wayfinding.json` swaps a floor block for the sell or rank-up block
   only after `pit_wayfinding_clear.json` removes it. Those four cells are the `sell` and
   `rankup` locations of `world_index.json`; the game reads the position, not the block.

@@ -118,7 +118,13 @@ def test_the_recipe_clears_then_writes_the_piece_then_the_furnaces_after_the_far
     assert steps[steps.index("specs/pit_pay_windows_l03_l14_flat.json") + 1 :] == [CLEAR, RIM, FURNACES, "specs/pit_stone.json"]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert args["removals"][-2:] == ["specs/pit_pay_windows_l03_l14_flat_clear.json", CLEAR]
-    assert args["additions"][-3:] == ["specs/pit_pay_windows_l03_l14_flat.json", RIM, FURNACES]
+    # The rim rebuilds the wayfinding post its clear empties, so the first-listed-wins read-back needs it before wayfinding.
+    additions = args["additions"]
+    assert additions[additions.index(RIM) + 1] == "specs/pit_wayfinding.json"
+    assert additions[-2:] == ["specs/pit_pay_windows_l03_l14_flat.json", FURNACES]
+    wayfinding, post = fills.additions([spec("specs/pit_wayfinding.json")]), cleared()
+    shared = {p for box, _ in wayfinding for p in cells_of(box)} & set(written(RIM))
+    assert shared == {(4, 228, 128), (4, 229, 128), (4, 230, 128)} and shared <= post
     assert len(fills.clearances([spec(CLEAR)])) == 16 and len(fills.additions([spec(RIM), spec(FURNACES)])) == 725
 
 
