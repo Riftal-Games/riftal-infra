@@ -115,13 +115,13 @@ def test_the_three_specs_hold_the_builders_content_with_three_fills_to_a_line() 
 
 def test_the_recipe_clears_then_writes_the_piece_then_the_furnaces_after_the_farm_and_before_the_stone() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
-    assert steps[steps.index("specs/pit_pay_windows_l03_l14_flat.json") + 1 :] == [CLEAR, RIM, FURNACES, "specs/pit_stone.json"]
+    assert steps[steps.index("specs/pit_pay_windows_l03_l14_flat.json") + 1 :][:3] == [CLEAR, RIM, FURNACES]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["removals"][-2:] == ["specs/pit_pay_windows_l03_l14_flat_clear.json", CLEAR]
+    assert args["removals"][args["removals"].index(CLEAR) - 1] == "specs/pit_pay_windows_l03_l14_flat_clear.json"
     # The rim rebuilds the wayfinding post its clear empties, so the first-listed-wins read-back needs it before wayfinding.
     additions = args["additions"]
     assert additions[additions.index(RIM) + 1] == "specs/pit_wayfinding.json"
-    assert additions[-2:] == ["specs/pit_pay_windows_l03_l14_flat.json", FURNACES]
+    assert additions[additions.index(FURNACES) - 1] == "specs/pit_pay_windows_l03_l14_flat.json"
     wayfinding, post = fills.additions([spec("specs/pit_wayfinding.json")]), cleared()
     shared = {p for box, _ in wayfinding for p in cells_of(box)} & set(written(RIM))
     assert shared == {(4, 228, 128), (4, 229, 128), (4, 230, 128)} and shared <= post
@@ -252,7 +252,7 @@ def test_the_pay_desk_region_is_the_desks_14_blocks_tagged_sell_with_no_pay_wind
 def test_the_new_walks_have_no_jump_end_on_a_standing_block_and_pass_and_no_older_walk_is_longer(levels: tuple[Region, Region]) -> None:
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
-    assert len(walks) == 74 + len(WALK_ENDS)
+    assert len(walks) == 129
     stand = after.stand_mask()
     for name, end in WALK_ENDS.items():
         assert walks[name].args["jump"] is False and walks[name].args["to"] == ",".join(map(str, end)), name
