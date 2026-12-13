@@ -41,20 +41,22 @@ hud_lease_seconds: 86400
 
 anti_afk_min_break_interval_ms: 100
 
+rank_load_retry_seconds: [1, 2, 5, 10, 15]
+
 rankup:
-  "B": {cost_minor_units: 100, blocks_mined: 50}
-  "C": {cost_minor_units: 100, blocks_mined: 50}
-  "D": {cost_minor_units: 100, blocks_mined: 50}
-  "E": {cost_minor_units: 100, blocks_mined: 50}
-  "F": {cost_minor_units: 100, blocks_mined: 50}
-  "G": {cost_minor_units: 100, blocks_mined: 50}
-  "H": {cost_minor_units: 100, blocks_mined: 50}
-  "I": {cost_minor_units: 100, blocks_mined: 50}
-  "J": {cost_minor_units: 100, blocks_mined: 50}
-  "K": {cost_minor_units: 100, blocks_mined: 50}
-  "L": {cost_minor_units: 100, blocks_mined: 50}
-  "M": {cost_minor_units: 100, blocks_mined: 50}
-  "N": {cost_minor_units: 100, blocks_mined: 50}
+  "B": {cost_minor_units: 150, blocks_mined: 50}
+  "C": {cost_minor_units: 2800, blocks_mined: 320}
+  "D": {cost_minor_units: 5800, blocks_mined: 530}
+  "E": {cost_minor_units: 11000, blocks_mined: 1100}
+  "F": {cost_minor_units: 19000, blocks_mined: 1900}
+  "G": {cost_minor_units: 33000, blocks_mined: 2600}
+  "H": {cost_minor_units: 55000, blocks_mined: 3500}
+  "I": {cost_minor_units: 91000, blocks_mined: 4200}
+  "J": {cost_minor_units: 150000, blocks_mined: 4300}
+  "K": {cost_minor_units: 230000, blocks_mined: 5900}
+  "L": {cost_minor_units: 370000, blocks_mined: 9800}
+  "M": {cost_minor_units: 560000, blocks_mined: 11000}
+  "N": {cost_minor_units: 840000, blocks_mined: 12000}
 
 rankup_claim:
   lease_seconds: 180

@@ -40,3 +40,4 @@ rank-layers:
 stash-slots: 27
 door-open-seconds: 12
 assign-timeout-seconds: 15
+finding-notice-seconds: 1.5

@@ -22,6 +22,7 @@ hud-lease-seconds: 86400
 # The blocks round each sell-tagged location that sell on a use: across
 # blocks to each side on both floor axes, and from the marked block up blocks
 # over it (economy/docs/tuning-numbers.md). Whole numbers of blocks, 0 or more.
+# A sell-tagged region sells from exactly the blocks in its box.
 sell-spot:
   across: 1
   up: 3
@@ -31,45 +32,59 @@ sell-spot:
 # price in minor units. There is no default price; an identifier absent here
 # is unsellable, not free-priced. An entry names the item a block drops, not
 # the block: iron ore breaks to raw iron, and a mature wheat crop to wheat. The
-# entries cover M1's haul, spec 005's ores sold raw plus the lumber yard's
-# logs, spec 010's quarry and farm rows, spec 021's contested mine gold
-# and diamond, and the drops of pit layers 4 to 14 (riftal-pm#2259), each at
-# the flat placeholder in docs/tuning-numbers.md, "Sell shop prices, per
-# material". gold_nugget and gold_ingot stay unpriced: one raw gold smelts
-# and crafts into nine nuggets, so any nugget price above a ninth of raw
-# gold's would mint currency. Gilded blackstone's nugget drop is unsellable.
+# entries are what the pit's fourteen layers, the contested mine, the lumber
+# yard, the quarry and the farm drop, and potato. Each layer's own material
+# carries its step, so a minute in a layer pays at least 1.15 times a minute
+# in the one above it (docs/tuning-numbers.md, "Sell shop prices, per
+# material"; LaunchPricesTest does the sum from mines' mix and core's break
+# times and drops). Nothing crafted or cooked is priced: no ingot, nugget,
+# plank, stick, tool, bread, baked potato or golden carrot. One raw gold
+# smelts and crafts into nine nuggets, so any nugget price above a ninth of
+# raw gold's would mint currency. Gilded blackstone's nugget drop is unsellable.
 #
 # form-reopen-seconds: how long one use of the shop holds. A held use button
 # repeats the use, so inside this window a use while a sale waits on its
 # account lookup, or one from the hotbar slot that just sold, sells nothing
-# and refuses nothing. A lookup still unanswered after it was lost, and the
-# next use replaces it. Seconds, above 0.
+# and refuses nothing. A different item in that slot is a new use, handled at
+# once. A lookup still unanswered after it was lost, and the next use replaces
+# it. Seconds, above 0.
+# A sale that gave its items back holds the shop for the same time.
+#
+# hold-repeat-seconds: uses closer together than this are one held button, so
+# crouching or standing up during it sells nothing more. Seconds, above 0.
+#
+# pay-window-fee-percent: the share of a sale's total kept at a sell spot also
+# tagged pay_window, rounded down once on the whole sale. Every other spot pays
+# in full. A whole number from 0 to 100.
 sell-shop:
   form-reopen-seconds: 5
+  hold-repeat-seconds: 0.4
+  pay-window-fee-percent: 10
   prices:
-    "minecraft:cobblestone": 5
-    "minecraft:coal": 5
-    "minecraft:raw_copper": 5
-    "minecraft:raw_iron": 5
-    "minecraft:raw_gold": 5
-    "minecraft:diamond": 5
-    "minecraft:lapis_lazuli": 5
-    "minecraft:oak_log": 5
-    "minecraft:andesite": 5
-    "minecraft:wheat": 5
-    "minecraft:carrot": 5
-    "minecraft:redstone": 5
+    "minecraft:cobblestone": 4
+    "minecraft:coal": 8
+    "minecraft:raw_copper": 3
+    "minecraft:raw_iron": 10
+    "minecraft:raw_gold": 50
+    "minecraft:diamond": 800
+    "minecraft:lapis_lazuli": 3
+    "minecraft:oak_log": 4
+    "minecraft:andesite": 3
+    "minecraft:wheat": 3
+    "minecraft:carrot": 2
+    "minecraft:potato": 2
+    "minecraft:redstone": 3
     "minecraft:tuff": 5
-    "minecraft:amethyst_block": 5
-    "minecraft:calcite": 5
-    "minecraft:smooth_basalt": 5
-    "minecraft:cobbled_deepslate": 5
-    "minecraft:quartz": 5
-    "minecraft:glowstone_dust": 5
-    "minecraft:gilded_blackstone": 5
-    "minecraft:emerald": 5
-    "minecraft:obsidian": 5
-    "minecraft:blackstone": 5
+    "minecraft:amethyst_block": 20
+    "minecraft:calcite": 16
+    "minecraft:smooth_basalt": 30
+    "minecraft:cobbled_deepslate": 60
+    "minecraft:quartz": 90
+    "minecraft:glowstone_dust": 10
+    "minecraft:gilded_blackstone": 60
+    "minecraft:emerald": 200
+    "minecraft:obsidian": 1100
+    "minecraft:blackstone": 24
 
 # listing-tax-percent: the share of a sold listing's price the seller does not
 # receive, docs/specs/009-auction-house.md, rounded down to a whole minor unit.

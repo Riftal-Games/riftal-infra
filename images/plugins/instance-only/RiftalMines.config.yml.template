@@ -62,6 +62,9 @@ break_allowance:
   tolerance: 0.8
   instant_cost_seconds: 0.05
 
+crops:
+  ripen_seconds: 1800
+
 # The pit mines: one entry under rings for each of layers 1 to 14, one per
 # rank A to N, and the contested mine. Each is mined over the position set the
 # delivered pit_index.json names for it. The plugin disables itself where that
@@ -178,10 +181,15 @@ pit:
       reset_percent: 60
   contested:
     ores:
-      "minecraft:iron_ore": 1.0
-      "minecraft:gold_ore": 0.4
-      "minecraft:diamond_ore": 0.1
+      "minecraft:iron_ore": 30
+      "minecraft:gold_ore": 55
+      "minecraft:diamond_ore": 15
     reset_percent: 60
+
+pit_racks:
+  ores:
+    "minecraft:oak_log": 1.0
+  reset_percent: 60
 
 # The way between the pit and the lumber yard, quarry, farm and plots. Region
 # bounds come from the delivered pit_index.json, and each "to" is a name in one

@@ -238,6 +238,11 @@ old. A hung main thread therefore reads `unhealthy` after the retries. Neither
 compose nor Docker restarts an `unhealthy` container under `restart:
 on-failure`; the status is for whoever reads it.
 
+`plugins/RiftalDifficulty.php`, also loaded by both instances from the top of
+`./plugins`, runs every level on normal difficulty, so hunger and healing are the
+same in each. It logs the stored and the running value of each level as it loads.
+`plugins/difficulty/selftest.sh` holds it.
+
 `plugins/RiftalPitTime.php`, also loaded by both instances from the top of
 `./plugins`, holds the level named `pit` at late afternoon and does nothing where no
 level has that name. `plugins/pit-time/selftest.sh` holds it.

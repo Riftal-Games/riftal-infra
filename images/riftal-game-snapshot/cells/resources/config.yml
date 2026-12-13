@@ -45,3 +45,6 @@ rank-layers:
 stash-slots: 27
 door-open-seconds: 12
 assign-timeout-seconds: 15
+# How long after the join a player with no cell yet is told one is being
+# found. A cell comes well inside it, so only a slow database shows the line.
+finding-notice-seconds: 1.5

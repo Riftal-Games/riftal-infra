@@ -93,6 +93,13 @@ refill_retry_limit: 1
 # just failed to load is not asked again in the same tick.
 refill_retry_delay_ticks: 100
 
+# A mine above whose ores are all crops, and each crop set the pit index names
+# under farms, has no reset: a broken crop is written back young and is ripe
+# ripen_seconds later, and breaking it sooner is refused. Its formula is in
+# mines/docs/tuning-numbers.md.
+crops:
+  ripen_seconds: 1800
+
 # docs/specs/026-pit-world-and-ring-mines.md, Layer mines: one mine per rings
 # entry, keyed <name>_l<layer>, its set the one the pit index in this plugin's
 # data folder names for that layer. A layer with no entry is never declared,
@@ -219,10 +226,20 @@ pit:
   # guard query. Leave it out and the cylinder stays unbreakable.
   contested:
     ores:
-      "minecraft:iron_ore": 1.0
-      "minecraft:gold_ore": 0.4
-      "minecraft:diamond_ore": 0.1
+      "minecraft:iron_ore": 30
+      "minecraft:gold_ore": 55
+      "minecraft:diamond_ore": 15
     reset_percent: 60
+
+# The log racks beside Mine 1 (mines/docs/config.md, Log racks): what they are
+# made of and when one refills. Where they are comes from the pit index's
+# racks. `pit_racks: ~` turns them off. It stands beside pit, not in it, since
+# only a missing top-level key is filled from this file, so an instance whose
+# own config.yml already holds pit gets it too.
+pit_racks:
+  ores:
+    "minecraft:oak_log": 1.0
+  reset_percent: 60
 
 # docs/specs/026-pit-world-and-ring-mines.md, Doorways: walking into a region
 # under the pit index's doorways moves a player to its "to", a world_index

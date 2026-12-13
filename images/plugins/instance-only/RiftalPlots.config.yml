@@ -14,8 +14,8 @@ plots-world: "plots"
 max-plot-side-chunks: 5
 border-chunks: 2
 
-expansion-cost-base-minor-units: 100
-expansion-cost-step-minor-units: 50
+expansion-cost-base-minor-units: 2000
+expansion-cost-step-minor-units: 1000
 expansion-rank-floors: {1: "A", 9: "B", 17: "C"}
 # Quoted, since YAML reads an unquoted N as a boolean.
 rank-order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]

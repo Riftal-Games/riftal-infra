@@ -92,8 +92,10 @@ REQUIRED_PHARS=(
 # the heartbeat restart/raknet-ping.php requires, so without it the image's
 # healthcheck never passes. Without RiftalNetherNetTimeout.php a first join
 # fails while the client asks whether to trust the server. Without
-# RiftalPitTime.php the level named pit runs through its night, close to black.
-SHIPPED_PLUGINS=(RiftalDownstreamLimit.php RiftalHeartbeat.php RiftalNetherNetTimeout.php RiftalPitTime.php)
+# RiftalDifficulty.php a level that stores another difficulty hungers and heals
+# differently from the rest. Without RiftalPitTime.php the level named pit runs
+# through its night, close to black.
+SHIPPED_PLUGINS=(RiftalDownstreamLimit.php RiftalHeartbeat.php RiftalNetherNetTimeout.php RiftalDifficulty.php RiftalPitTime.php)
 
 # The script plugin a backup run needs on every instance (ADR 015). Its sha256
 # is recorded in org.riftal.phars, beside the phars' (ADR 045).
