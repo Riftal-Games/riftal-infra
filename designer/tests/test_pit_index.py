@@ -345,6 +345,7 @@ NAMED_PLACES = [
     ("points", "board_gate_hall"), ("points", "board_rim_south"), ("doorways", "portal_lumber"),
     ("landings", "landing_1_east"), ("landings", "landing_1_north"), ("landings", "landing_1_south"), ("landings", "landing_1_west"),
     ("points", "sell_rim"), ("points", "rankup_rim"), ("points", "forge_rim_south"), ("points", "forge_gate_hall"),
+    ("racks", "rack_south"), ("racks", "rack_west"), ("racks", "rack_north"), ("racks", "rack_east"),
 ]
 ZONE_OF = {name: zone for _, name, zone in pit_index.PLACES}
 

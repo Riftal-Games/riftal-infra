@@ -37,5 +37,15 @@
     "portal_lumber_out": [53, 162, 117],
     "portal_quarry_out": [-23, -1, 169],
     "portal_farm_out": [23, -1, 169]
+  },
+  "racks": {
+    "spec": "specs/pit_prop_racks.json",
+    "block": "minecraft:oak_log[pillar_axis=y]",
+    "boxes": {
+      "rack_south": {"min": [-14, 142, 118], "max": [-4, 147, 119], "point": [-10, 142, 117]},
+      "rack_west": {"min": [-119, 142, -14], "max": [-118, 147, -4], "point": [-117, 142, -9]},
+      "rack_north": {"min": [4, 142, -119], "max": [14, 147, -118], "point": [10, 142, -117]},
+      "rack_east": {"min": [118, 142, 4], "max": [119, 147, 14], "point": [117, 142, 9]}
+    }
   }
 }

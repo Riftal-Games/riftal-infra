@@ -126,7 +126,7 @@ def test_each_of_the_four_stairways_has_a_pair_on_the_rim_and_on_layers_1_to_3()
 def test_the_sell_and_rank_up_blocks_stand_at_the_places_the_game_reads(levels: tuple[Region, Region]) -> None:
     before, after = levels
     at = points()
-    tagged = {loc.name: tuple(loc.pos) for loc in WorldIndex.load().locations if loc.world == "pit" and {"sell", "rankup"} & set(loc.tags)}
+    tagged = {loc.name: tuple(loc.pos) for loc in WorldIndex.load().locations if loc.world == "pit" and {"sell", "rankup"} & set(loc.tags) and "pay_window" not in loc.tags}
     assert tagged == at
     cleared = {tuple(one["bounds"]["min"]) for one in fills.boxes(_read(CLEAR))}
     assert cleared == set(at.values())
@@ -181,7 +181,7 @@ def test_the_way_from_a_cell_up_the_stairs_to_the_rim_and_the_sell_block_is_no_l
 
 def test_the_recipe_clears_before_it_writes_and_the_read_back_expects_both() -> None:
     steps = [s.spec for s in load_recipe("pit").steps if s.build == "fill_box"]
-    assert steps[-2:] == [CLEAR, LIGHTS]
+    assert steps[steps.index(CLEAR) :][:2] == [CLEAR, LIGHTS]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert CLEAR in args["removals"] and LIGHTS in args["additions"]
     assert len(fills.clearances([_read(CLEAR)])) == len(TRADE)

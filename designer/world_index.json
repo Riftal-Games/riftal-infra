@@ -191,6 +191,66 @@
       "yaw": 0
     },
     {
+      "name": "sell_l01_e",
+      "pitch": 0,
+      "pos": [
+        120,
+        208,
+        0
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l01_n",
+      "pitch": 0,
+      "pos": [
+        0,
+        208,
+        -120
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l01_s",
+      "pitch": 0,
+      "pos": [
+        0,
+        208,
+        120
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l01_w",
+      "pitch": 0,
+      "pos": [
+        -120,
+        208,
+        0
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "sell_npc_a",
       "pitch": 0,
       "pos": [
