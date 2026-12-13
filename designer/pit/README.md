@@ -2,9 +2,10 @@
 
 Written by `python -m designer.pit_index write`, compared by `check`. `pit_index.json` is in world coordinates,
 `mine_sets/layer_01.bin` to `layer_13.bin` hold each deck bed's `packed_mud`, `layer_14.bin` the floor ring's and
-`contested.bin` the contested cylinder's terracotta, one bit per cell of the mine's box (format `RPS1`, spec 026), and
-`pit.sha256` is the `sha256sum` manifest of all 16. `images/plugins/deliver-pit-index.sh` refuses a boot when a file
-differs, then copies `pit_index.json` and all 15 sets into the data folders of `RiftalMines`, `RiftalRanks`,
+`contested.bin` the contested cylinder's terracotta, `rack_south.bin`, `rack_west.bin`, `rack_north.bin` and
+`rack_east.bin` the upright oak logs of layer 1's four log racks, one bit per cell of the mine's box (format `RPS1`,
+spec 026), and `pit.sha256` is the `sha256sum` manifest of all 20. `images/plugins/deliver-pit-index.sh` refuses a boot
+when a file differs or is missing, then copies `pit_index.json` and all 19 sets into the data folders of `RiftalMines`, `RiftalRanks`,
 `RiftalCells`, `RiftalGangs`, `RiftalRiots`, `RiftalEffects`, `RiftalRares` and `RiftalWelcome`.
 `RiftalCustody` gets no file (spec 026, ADR 014 item 4). A transit
 flight or balcony is a band box plus `r`, an inclusive range of the pit radius; no transit region holds a bridge
@@ -12,9 +13,15 @@ strip. Only the gate, doorway and point region bounds, and the sell and rank-up 
 `specs/pit_index.json`; the flight and balcony bounds (`HALF_BAND`, each terrace's wall radius) are in
 `designer/pit_index.py`.
 
+`racks` lists the four racks, south, west, north, east: `name`, `block` (what a refill places), `stand_y` and `set`, the
+same shape as `contested.set`. A rack's set is every cell the fills of `specs/pit_prop_racks.json` give that block inside
+the box `specs/pit_index.json` declares for it; posts, beams, the stump and lanterns are in no set. Its trail point is
+`points.rack_south`, `rack_west`, `rack_north` or `rack_east`. The pay windows are `sell_l01_s`, `_w`, `_n` and `_e` in
+`world_index.json`, each at the middle of its three counter blocks.
+
 `points` names the places a board, a forge or a trail reads: `board_gate_hall`, `board_rim_south`, `forge_gate_hall`,
 `forge_rim_south`, `sell_rim`, `rankup_rim`. With `doorways.portal_lumber` and deck 1's four landings (`landing_1_east`,
-`_north`, `_south`, `_west`, under `bridges`) they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
+`_north`, `_south`, `_west`, under `bridges`) and the four rack points, in zone `deck_1` too, they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
 index's `zones` (`gate_hall`, `rim`, `rim_south`, `deck_1`; `r` is the same inclusive pit radius). `check` fails a place
 the index lacks or puts outside its zone, and fails when the pit build, the structure and the level's own fill steps
 together, holds any `minecraft:nether_gold_ore` or `minecraft:deepslate_gold_ore`, the blocks spec 035 gives to minted

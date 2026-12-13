@@ -1,0 +1,21 @@
+{
+  "world": "pit",
+  "fills": [
+    {"bounds": {"min": [-2, 207, -121], "max": [2, 212, -121]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-2, 207, -119], "max": [2, 207, -119]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-121, 207, -2], "max": [-121, 212, 2]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-119, 207, -2], "max": [-119, 207, 2]}, "block": "minecraft:air"},
+    {"bounds": {"min": [119, 207, -2], "max": [119, 207, 2]}, "block": "minecraft:air"},
+    {"bounds": {"min": [121, 207, -2], "max": [121, 212, 2]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-2, 207, 119], "max": [2, 207, 119]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-2, 207, 121], "max": [2, 212, 121]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-2, 208, -122], "max": [2, 211, -122]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-3, 208, -120], "max": [3, 214, -120]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-120, 208, -3], "max": [-120, 214, 3]}, "block": "minecraft:air"},
+    {"bounds": {"min": [120, 208, -3], "max": [120, 214, 3]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-122, 208, -2], "max": [-122, 211, 2]}, "block": "minecraft:air"},
+    {"bounds": {"min": [122, 208, -2], "max": [122, 211, 2]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-3, 208, 120], "max": [3, 214, 120]}, "block": "minecraft:air"},
+    {"bounds": {"min": [-2, 208, 122], "max": [2, 211, 122]}, "block": "minecraft:air"}
+  ]
+}

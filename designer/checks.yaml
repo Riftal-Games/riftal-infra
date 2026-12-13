@@ -160,6 +160,7 @@ checks:
       - specs/pit_steps_clear.json
       - specs/pit_ways_clear.json
       - specs/pit_wayfinding_clear.json
+      - specs/pit_pay_windows_l01_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -175,6 +176,8 @@ checks:
       - specs/pit_steps.json
       - specs/pit_ways.json
       - specs/pit_wayfinding.json
+      - specs/pit_pay_windows_l01.json
+      - specs/pit_prop_racks.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
@@ -307,6 +310,71 @@ checks:
     from: "-111,208,7"
     to: "-111,208,5"
     margin: 2
+    jump: false
+  # From each first-layer bridge's terrace end to the cell in front of its pay window and to its rack's point.
+  - check: path_exists
+    id: pit_walk_window_south
+    zone: pit
+    world: pit
+    from: "0,208,105"
+    to: "0,208,119"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_window_west
+    zone: pit
+    world: pit
+    from: "-105,208,0"
+    to: "-119,208,0"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_window_north
+    zone: pit
+    world: pit
+    from: "0,208,-105"
+    to: "0,208,-119"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_window_east
+    zone: pit
+    world: pit
+    from: "105,208,0"
+    to: "119,208,0"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rack_south
+    zone: pit
+    world: pit
+    from: "0,208,105"
+    to: "-10,208,117"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rack_west
+    zone: pit
+    world: pit
+    from: "-105,208,0"
+    to: "-117,208,-9"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rack_north
+    zone: pit
+    world: pit
+    from: "0,208,-105"
+    to: "10,208,-117"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rack_east
+    zone: pit
+    world: pit
+    from: "105,208,0"
+    to: "117,208,9"
+    margin: 8
     jump: false
   # Out of each mine: from the bottom step of one of its flights, over a bridge to the terrace for a
   # deck, and round the wall walkway to a grand stairway for the floor ring. The ring's starts two

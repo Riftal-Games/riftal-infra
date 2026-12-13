@@ -166,8 +166,8 @@ started without the mount stops before PocketMine does, naming the path. A `wslc
 index delivery. It checks every file against `pit.sha256`, stops the boot naming
 any that differs or is missing, then copies `pit_index.json` into
 `/data/plugin_data/RiftalMines/`, `RiftalRanks/`, `RiftalCells/`, `RiftalGangs/`,
-`RiftalRiots/` and `RiftalEffects/`, with all 15 sets (`mine_sets/layer_01.bin` to `layer_14.bin`
-and `contested.bin`) beside it in each. RiftalCustody gets no file (spec 026,
+`RiftalRiots/` and `RiftalEffects/`, with all 19 sets (`mine_sets/layer_01.bin` to `layer_14.bin`,
+`contested.bin` and `rack_south.bin`, `_west`, `_north`, `_east`) beside it in each. RiftalCustody gets no file (spec 026,
 ADR 014 item 4). A `wslc run` of either instance needs the same `-v` and command.
 
 ## The built levels
