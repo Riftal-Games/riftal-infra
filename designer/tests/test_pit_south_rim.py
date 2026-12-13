@@ -115,7 +115,7 @@ def test_the_three_specs_hold_the_builders_content_with_three_fills_to_a_line() 
 
 def test_the_recipe_clears_then_writes_the_piece_then_the_furnaces_after_the_farm_and_before_the_stone() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
-    assert steps[steps.index("specs/pit_pay_windows_l03_l14_flat.json") + 1 :] == [CLEAR, RIM, FURNACES, "specs/pit_stone.json"]
+    assert steps[steps.index("specs/pit_pay_windows_l03_l14_flat.json") + 1 :] == [CLEAR, RIM, FURNACES, "specs/pit_south_wall_closure.json", "specs/pit_rim_crane_fences.json", "specs/pit_stone.json"]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert args["removals"][-2:] == ["specs/pit_pay_windows_l03_l14_flat_clear.json", CLEAR]
     # The rim rebuilds the wayfinding post its clear empties, so the first-listed-wins read-back needs it before wayfinding.
