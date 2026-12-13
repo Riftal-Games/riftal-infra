@@ -783,7 +783,7 @@ checks:
     to: "-127,228,0"
     margin: 8
     jump: false
-  # Mine 1's mouths and half steps (specs/pit_mine1.json): over each bridge and through the mouth onto the bed,
+  # Mine 1's mouths and half steps (specs/pit_mine1.json): over each bridge and onto the bed beside the mouth,
   # round the walkway past each mouth, and up each contested-mine stair. The stair walks start at -55 over the rim, the lowest y
   # that keeps the box the check reads inside the recipe's; the check snaps the start onto the tread at -56 under the rim, so the
   # rim's half step is part of the walk.

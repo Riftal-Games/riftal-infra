@@ -1,4 +1,4 @@
-"""The builder's mine 1 piece: its clear and its fills, run last in the pit recipe before the stone sets (riftal-infra#1752)."""
+"""The builder's mine 1 piece: its clear and its fills, run after the corner pay booths and before the guide line, then the stone sets (riftal-infra#1752)."""
 
 from __future__ import annotations
 
