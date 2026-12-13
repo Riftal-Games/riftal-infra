@@ -215,7 +215,7 @@ def test_the_farm_walks_fail_without_the_two_specs_and_no_pit_walk_is_longer_wit
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     assert len(walks) == 129
     new = {"pit_walk_rim_to_farm_rim", "pit_walk_rim_to_farm_barn"}
-    assert {n for n in walks if "farm" in n} == new | {"pit_gate_outside_to_portal_farm"}
+    assert {n for n in walks if "farm" in n} == new | {"pit_gate_outside_to_portal_farm_out"}
     # Each end of a walk snaps to a standable cell within two blocks, so without the farm the gate walk ends two
     # blocks short of the point, 22 away, and with it ends on the point itself, 24 away.
     assert not walk(before, walks["pit_walk_rim_to_farm_barn"]).ok

@@ -76,10 +76,11 @@ def test_the_two_specs_hold_the_builders_content_repacked() -> None:
 def test_the_recipe_runs_the_clear_then_the_line_after_every_other_piece_and_before_the_stone_and_the_read_back_expects_each() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
     corner, mine1 = "specs/pit_pay_windows_l02_l12_corner", "specs/pit_mine1"
-    assert steps[-8:] == ["specs/pit_furnaces.json", f"{corner}_clear.json", f"{corner}.json", f"{mine1}_clear.json", f"{mine1}.json", CLEAR, LINE, "specs/pit_stone.json"]
+    closure = ["specs/pit_south_wall_closure.json", "specs/pit_rim_crane_fences.json"]
+    assert steps[-10:] == ["specs/pit_furnaces.json", *closure, f"{corner}_clear.json", f"{corner}.json", f"{mine1}_clear.json", f"{mine1}.json", CLEAR, LINE, "specs/pit_stone.json"]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert args["removals"][-4:] == ["specs/pit_south_rim_clear.json", f"{corner}_clear.json", f"{mine1}_clear.json", CLEAR]
-    assert args["additions"][-4:] == ["specs/pit_furnaces.json", f"{corner}.json", f"{mine1}.json", LINE]
+    assert args["additions"][-6:] == ["specs/pit_furnaces.json", *closure, f"{corner}.json", f"{mine1}.json", LINE]
     assert len(fills.clearances([spec(CLEAR)])) == FILLS[CLEAR] and len(fills.additions([spec(LINE)])) == FILLS[LINE]
 
 

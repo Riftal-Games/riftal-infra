@@ -191,6 +191,8 @@ checks:
       - specs/pit_pay_windows_l13_steps.json
       - specs/pit_pay_windows_l03_l14_flat.json
       - specs/pit_furnaces.json
+      - specs/pit_south_wall_closure.json
+      - specs/pit_rim_crane_fences.json
       - specs/pit_pay_windows_l02_l12_corner.json
       - specs/pit_mine1.json
       - specs/pit_guide_line_l01.json
@@ -751,11 +753,11 @@ checks:
     margin: 4
     jump: false
   - check: path_exists
-    id: pit_gate_outside_to_portal_farm
+    id: pit_gate_outside_to_portal_farm_out
     zone: pit
     world: pit
     from: "0,65,162"
-    to: "23,65,173"
+    to: portal_farm_out
     margin: 4
     jump: false
   # Round the rim between the corner towers, over the stone rows and the barred windows of specs/pit_rim_edge_fix.json.
