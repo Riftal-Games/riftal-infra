@@ -40,7 +40,11 @@ def cells_of(box: Bounds) -> list[Pos]:
 
 @pytest.fixture(scope="module")
 def levels() -> tuple[Region, Region]:
-    """``CONTEXT`` as the recipe builds it, without and with the two step specs."""
+    return built((CLEAR, STEPS))
+
+
+def built(without: tuple[str, ...]) -> tuple[Region, Region]:
+    """``CONTEXT`` as the recipe builds it, without and with the specs ``without`` names."""
     spec = StructureSpec.from_dict(read_json(PROJECT_ROOT / "specs" / "pit_structure.json"))
     ids = {AIR: 0}
     blocks = expected_blocks(source_cells(SOURCE_DIR / STRUCTURE, spec), CONTEXT, ids)
@@ -55,7 +59,7 @@ def levels() -> tuple[Region, Region]:
                 continue
             clipped = replace(op, bounds=inside)
             clipped.paint(after)
-            if step.spec not in (CLEAR, STEPS):
+            if step.spec not in without:
                 clipped.paint(before)
     return before, after
 

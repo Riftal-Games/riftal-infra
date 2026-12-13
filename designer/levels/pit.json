@@ -19,6 +19,8 @@
     {"build": "fill_box", "spec": "specs/pit_station_anvil.json"},
     {"build": "fill_box", "spec": "specs/pit_steps_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_steps.json"},
+    {"build": "fill_box", "spec": "specs/pit_ways_clear.json"},
+    {"build": "fill_box", "spec": "specs/pit_ways.json"},
     {"build": "fill_box", "spec": "specs/pit_wayfinding_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_wayfinding.json"},
     {"build": "fill_sets", "spec": "specs/pit_stone.json"}
