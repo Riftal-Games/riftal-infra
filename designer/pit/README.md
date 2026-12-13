@@ -24,6 +24,9 @@ flat ones on layers 3 to 14 are `specs/pit_pay_windows_l03_l14_flat_clear.json` 
 repacked twelve fills to a line. Layer 14 is the floor ring, so its walks start on the causeway, not on a bridge.
 `specs/pit_pay_windows_l13_steps.json` runs between the two and keeps the one stair step in each grand stairway flight that a
 layer 13 window's backing would otherwise replace with a full block, so every column of the flights still walks up.
+Layers 2, 4, 6, 8, 10 and 12 add four corner booths each, `sell_l02_se` to `sell_l12_ne` (24 more, 56 pay windows in all), each
+at the middle block of an L of three counter blocks, from `specs/pit_pay_windows_l02_l12_corner_clear.json` and
+`specs/pit_pay_windows_l02_l12_corner.json`. A walk ends on the cell diagonal to the bend of the L.
 
 `farms` maps `farm_wheat`, `farm_carrots` and `farm_potatoes` to `{"set": {file, count, sha256}}`, the keys and shape
 RiftalMines reads (riftal-game#2354). A set holds the plants' own positions at y 228, never the farmland under them:

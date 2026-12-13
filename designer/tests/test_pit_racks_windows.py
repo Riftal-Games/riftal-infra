@@ -181,7 +181,7 @@ def test_each_bridge_end_reaches_its_window_and_its_rack_with_no_jump_and_no_pit
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {b["bearing"]: b["terrace_end"] for b in committed_index()["bridges"] if b["deck"] == 1}
-    assert len(walks) == 93
+    assert len(walks) == 117
     for side in SIDES:
         for kind, goal in (("window", stand_of(WINDOWS_AT[f"sell_l01_{side[0]}"])), ("rack", POINTS[f"rack_{side}"])):
             args = walks[f"pit_walk_{kind}_{side}"].args
