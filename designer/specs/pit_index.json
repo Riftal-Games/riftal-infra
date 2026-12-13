@@ -18,6 +18,10 @@
     "portal_plots": {"world": "pit", "min": [-2, -1, 178], "max": [2, 1, 180]},
     "gate_closed": {"world": "pit", "min": [-7, 1, 110], "max": [7, 6, 112]}
   },
+  "rim_sites": {
+    "farm_shelf": {"min": [-42, 146, 130], "max": [42, 168, 152]},
+    "timber_yard": {"min": [43, 140, 128], "max": [76, 176, 167]}
+  },
   "points": {
     "sell_rim": [-4, 161, 127],
     "rankup_rim": [4, 161, 127],
