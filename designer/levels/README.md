@@ -93,6 +93,10 @@ read and written by `designer/level.py`.
   `pit_farm_clear.json` and `pit_farm.json`, the builder's files (the second repacked to three
   fills a line), hang the farm shelf on the south wall's outside and cut its gate through the
   parapet; the pit index's `farms` sets are the plants that spec places.
+  `pit_south_rim_clear.json`, `pit_south_rim.json` and `pit_furnaces.json`, the builder's files
+  repacked to three fills a line, follow it: the south rim's market, pay desk, board, rank spire
+  and smithy, then five furnaces in the gate hall and on layer 12's south balcony. The index's
+  `station_*` points stand on them, and `world_index.json`'s `sell_rim_desk` is the desk.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged

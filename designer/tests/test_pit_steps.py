@@ -24,7 +24,7 @@ from designer.world_index import WorldIndex
 Pos = tuple[int, int, int]
 CLEAR, STEPS = "specs/pit_steps_clear.json", "specs/pit_steps.json"
 # The four stairways from the pit floor to the rim, and the forecourt south of the gate.
-CONTEXT = Bounds((-136, -63, -136), (136, 250, 176))
+CONTEXT = Bounds((-136, -63, -136), (136, 272, 176))
 STAIRWAYS = ("south", "north", "east", "west")
 # The four columns of a flight across its width, from its top landing's.
 LANES = {"south": range(-1, 3), "east": range(-1, 3), "north": range(-2, 2), "west": range(-2, 2)}

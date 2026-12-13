@@ -32,6 +32,9 @@
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l03_l14_flat_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l13_steps.json"},
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l03_l14_flat.json"},
+    {"build": "fill_box", "spec": "specs/pit_south_rim_clear.json"},
+    {"build": "fill_box", "spec": "specs/pit_south_rim.json"},
+    {"build": "fill_box", "spec": "specs/pit_furnaces.json"},
     {"build": "fill_sets", "spec": "specs/pit_stone.json"}
   ]
 }

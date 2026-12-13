@@ -29,7 +29,7 @@ STEP = "minecraft:polished_blackstone_brick_stairs[minecraft:corner=none,upside_
 STEP_CELLS = {(-49, -26, 3): STEP.format(3), (-3, -26, -49): STEP.format(0), (3, -26, 49): STEP.format(1), (49, -26, -3): STEP.format(2)}
 EARLIER = ("specs/pit_pay_windows_l01_clear.json", "specs/pit_pay_windows_l01.json", "specs/pit_prop_racks.json", "specs/pit_farm_clear.json", "specs/pit_farm.json")
 # The builder's two specs by the sha256 of their parsed JSON in canonical form (sorted keys, compact separators). The
-# committed files pack ten fills to a line, so their bytes differ from the builder's.
+# committed files pack twelve fills to a line, so their bytes differ from the builder's.
 CANONICAL_SHA = {
     CLEAR: "5f7b94f061b2fb3f9c85b84b2ebbf981761eb8b0d15acae75b14d71867aee651",
     WINDOWS: "fc3b8c07badc9183d0d30deb90bab3ba03905163ae2159610326a0b5ac2398fc",
@@ -159,7 +159,7 @@ def test_the_28_walks_run_from_the_bridge_end_or_the_causeway_to_the_stand_cell_
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {(b["deck"], b["bearing"]): b["terrace_end"] for b in committed_index()["bridges"]}
-    assert len(walks) == 74
+    assert len(walks) == 93
     for name in NAMES:
         args = walks[f"pit_walk_{name}"].args
         assert args["jump"] is False and args["from"] == ",".join(map(str, walk_start(name, ends))) and args["to"] == ",".join(map(str, stand_of(window_at(name)))), name
