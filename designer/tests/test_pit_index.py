@@ -358,6 +358,116 @@ def test_the_index_names_every_place_the_walkthrough_the_boards_and_the_forges_r
     assert sorted(index["zones"]) == ["deck_1", "gate_hall", "rim", "rim_south"]
 
 
+RIM_RING = {"min": [-134, 227, -134], "max": [134, 231, 134], "r": [120, 134]}
+FARM_SHELF = {"min": [-42, 227, 130], "max": [42, 234, 152]}
+TIMBER_YARD = {"min": [43, 227, 128], "max": [76, 242, 167]}
+
+
+def test_the_rim_zone_holds_the_farm_shelf_and_the_timber_yard_from_the_rim_floor_up() -> None:
+    zones = committed_index()["zones"]
+    assert zones["rim"] == {**RIM_RING, "also": {"farm_shelf": FARM_SHELF, "timber_yard": TIMBER_YARD}}
+
+
+def test_the_other_zones_are_what_they_were() -> None:
+    zones = committed_index()["zones"]
+    assert zones["gate_hall"] == {"min": [-22, 67, 82], "max": [22, 80, 110]}
+    assert zones["rim_south"] == {"min": [-16, 227, 0], "max": [16, 231, 134], "r": [120, 134]}
+    assert zones["deck_1"] == {"min": [-120, 207, -120], "max": [120, 210, 120], "r": [0, 120]}
+    assert {k: v for k, v in zones["rim"].items() if k != "also"} == RIM_RING
+
+
+def test_a_site_reaching_below_the_rim_floor_is_cut_to_it() -> None:
+    routes = {"rim": {"walkway_r": [120, 134], "walkway_y": 161}, "terraces": [{"wall_radius": 120, "surface_y": 141}]}
+    sites = {"low": {"min": [1, 100, 2], "max": [3, 170, 4]}, "high": {"min": [5, 170, 6], "max": [7, 180, 8]}}
+    layout = {"transit": {"gate_hall": {"min": [0, 0, 0], "max": [1, 1, 1]}}, "rim_sites": sites}
+    assert pit_index.zones(routes, layout, (10, 66, 20))["rim"]["also"] == {
+        "low": {"min": [11, 227, 22], "max": [13, 236, 24]},
+        "high": {"min": [15, 227, 26], "max": [17, 246, 28]},
+    }
+
+
+def reached_before_rim(index: dict[str, Any], box: dict[str, list[int]], feet_from: int = 228) -> list[str]:
+    """What PitGeometry::zoneAt tests ahead of `rim` that a foot position in ``box`` from y ``feet_from`` up to its top could meet.
+
+    Names each of these the box reaches: outside the build box, closer to the pit axis than layer 1's wall radius, a
+    cell interior, a gate box, a bridge landing, a bridge strip or a ladder column. A transit region is safe like the
+    rim, so it is not named.
+    """
+    low, high = np.array([box["min"][0], feet_from, box["min"][2]]), np.array([box["max"][0], box["max"][1], box["max"][2]])
+    found = []
+
+    def meets(other_min: list[int], other_max: list[int]) -> bool:
+        return bool((np.array(other_min) <= high).all() and (np.array(other_max) >= low).all())
+
+    build = index["build_box"]
+    if not (np.array(build["min"]) <= low).all() or not (np.array(build["max"]) >= high).all():
+        found.append("outside the build box")
+    near, _ = pit_index._radii(low.tolist(), high.tolist(), index["origin"])
+    if near < index["layers"][0]["wall_radius"]:
+        found.append(f"pit radius {near:.1f} is inside layer 1's wall")
+    found += [f"cell {c['id']}" for c in index["cells"] if meets(c["interior_min"], c["interior_max"])]
+    found += [f"gate {n}" for n, b in index["gate"].items() if meets(b["min"], b["max"])]
+    found += [f"landing {b['landing']['name']}" for b in index["bridges"] if meets(b["landing"]["min"], b["landing"]["max"])]
+    found += [f"ladder at {c['x']} {c['z']}" for c in index["ladders"] if meets([c["x"], c["y_from"], c["z"]], [c["x"], c["y_to"], c["z"]])]
+    for bridge in index["bridges"]:
+        points = strip(bridge)
+        if ((points >= low) & (points <= high)).all(axis=1).any():
+            found.append(f"bridge {bridge['name']}")
+    return found
+
+
+@pytest.mark.parametrize("site", ["farm_shelf", "timber_yard"])
+def test_no_foot_position_in_a_site_meets_what_zone_at_tests_before_rim(site: str) -> None:
+    index = committed_index()
+    assert reached_before_rim(index, index["zones"]["rim"]["also"][site]) == []
+
+
+def test_the_guard_names_a_box_that_reaches_a_cell_the_gate_a_landing_the_layer_1_wall_or_the_build_box_edge() -> None:
+    index = committed_index()
+
+    def column(low: list[int], high: list[int]) -> dict[str, list[int]]:
+        return {"min": [low[0], 228, low[2]], "max": [high[0], 232, high[2]]}
+
+    cell = index["cells"][0]
+    inside = {"min": cell["interior_min"], "max": cell["interior_max"]}
+    assert f"cell {cell['id']}" in reached_before_rim(index, inside, cell["interior_min"][1])
+    gate = index["gate"]["tunnel"]
+    assert "gate tunnel" in reached_before_rim(index, gate, gate["min"][1])
+    landing = next(b["landing"] for b in index["bridges"] if b["landing"]["name"] == "landing_1_south")
+    assert "landing landing_1_south" in reached_before_rim(index, landing, landing["min"][1])
+    assert any("layer 1's wall" in f for f in reached_before_rim(index, column([0, 0, 100], [10, 0, 119])))
+    assert "outside the build box" in reached_before_rim(index, column([0, 0, 170], [10, 0, 190]))
+
+
+def site_problems(low: list[int], monkeypatch: pytest.MonkeyPatch, high: list[int] | None = None) -> list[str]:
+    index = committed_index()
+    if high is None:
+        monkeypatch.setattr(pit_index, "PLACES", (("points", "site", "rim"),))
+        index["points"]["site"] = low
+    else:
+        monkeypatch.setattr(pit_index, "PLACES", (("doorways", "site", "rim"),))
+        index["doorways"]["site"] = {"min": low, "max": high}
+    return pit_index.place_problems(index)
+
+
+@pytest.mark.parametrize("point", [[0, 228, 140], [-42, 227, 130], [42, 234, 152], [60, 228, 150], [43, 242, 167], [76, 227, 128], [125, 228, 0], [0, 229, -130]])
+def test_a_place_on_the_shelf_in_the_yard_or_on_the_ring_is_inside_the_rim_zone(point: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
+    assert site_problems(point, monkeypatch) == []
+
+
+@pytest.mark.parametrize(
+    "point",
+    [[0, 228, 153], [-43, 228, 140], [43, 228, 127], [0, 235, 140], [0, 226, 140], [77, 228, 150], [60, 243, 150], [60, 228, 168]],
+)
+def test_a_place_just_outside_a_site_is_outside_the_rim_zone(point: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
+    assert site_problems(point, monkeypatch) == [f"points.site {point}..{point} lies outside zone rim"]
+
+
+def test_a_place_across_the_shelf_and_the_yard_is_outside_the_rim_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    low, high = [40, 228, 135], [46, 229, 140]
+    assert site_problems(low, monkeypatch, high) == [f"doorways.site {low}..{high} lies outside zone rim"]
+
+
 @pytest.mark.parametrize(("section", "name"), NAMED_PLACES)
 def test_a_missing_place_is_named(section: str, name: str) -> None:
     index = committed_index()
