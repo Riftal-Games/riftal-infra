@@ -1,0 +1,10 @@
+{
+  "world": "pit",
+  "replace": "minecraft:air",
+  "fills": [
+    {"bounds": {"min": [-49, -26, 3], "max": [-49, -26, 3]}, "block": "minecraft:polished_blackstone_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=3]"},
+    {"bounds": {"min": [-3, -26, -49], "max": [-3, -26, -49]}, "block": "minecraft:polished_blackstone_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=0]"},
+    {"bounds": {"min": [3, -26, 49], "max": [3, -26, 49]}, "block": "minecraft:polished_blackstone_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=1]"},
+    {"bounds": {"min": [49, -26, -3], "max": [49, -26, -3]}, "block": "minecraft:polished_blackstone_brick_stairs[minecraft:corner=none,upside_down_bit=false,weirdo_direction=2]"}
+  ]
+}

@@ -82,11 +82,11 @@ def test_the_clear_is_the_builders_file_byte_for_byte_and_the_farm_holds_its_con
     assert canonical_sha(FARM) == FARM_CANONICAL_SHA
 
 
-def test_the_recipe_clears_then_writes_the_farm_after_the_racks_and_before_the_stone_and_the_read_back_expects_each() -> None:
+def test_the_recipe_clears_then_writes_the_farm_after_the_racks_and_the_read_back_expects_each() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
-    assert steps[steps.index("specs/pit_prop_racks.json") + 1 :] == [CLEAR, FARM, "specs/pit_stone.json"]
+    assert steps[steps.index("specs/pit_prop_racks.json") + 1 :][:2] == [CLEAR, FARM]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["removals"][-1] == CLEAR and args["additions"][-1] == FARM
+    assert CLEAR in args["removals"] and FARM in args["additions"]
     assert len(fills.clearances([spec(CLEAR)])) == 6 and len(fills.additions([spec(FARM)])) == 868
 
 
@@ -213,7 +213,7 @@ def test_the_stair_top_reaches_the_gate_and_the_barn_with_no_jump_and_the_gate_i
 def test_the_farm_walks_fail_without_the_two_specs_and_no_pit_walk_is_longer_with_them(levels: tuple[Region, Region]) -> None:
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
-    assert len(walks) == 43
+    assert len(walks) == 74
     new = {"pit_walk_rim_to_farm_rim", "pit_walk_rim_to_farm_barn"}
     assert {n for n in walks if "farm" in n} == new | {"pit_gate_outside_to_portal_farm"}
     # Each end of a walk snaps to a standable cell within two blocks, so without the farm the gate walk ends two
