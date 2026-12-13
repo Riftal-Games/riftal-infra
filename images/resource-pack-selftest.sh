@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Self-test for the resource packs an instance sends (riftal-infra#1534,
-# riftal-infra#1538). Holds images/plugins/resource_packs to what the studio
-# handed over and to what PocketMine reads: it holds exactly the listed packs,
-# each matches its own .sha256 and carries the studio's header uuid, the
-# items pack holds a 16x16 icon for every item_texture.json entry and every
-# item texture the server registers, the icon glyph page and the override
-# that hides the sidebar's score column,
+# riftal-infra#1538, riftal-infra#1730). Holds images/plugins/resource_packs to
+# what the studio handed over and to what PocketMine reads: it holds exactly the
+# listed packs, each matches its own .sha256 and carries the studio's header
+# uuid, and no pack changes its contents without a higher version than the git
+# base's. The items pack holds a 16x16 icon for every item_texture.json entry
+# and every item texture the server registers, no two the same, the logo at
+# 256x64, the icon glyph page with every glyph inside its band, and the two UI
+# overrides (the sidebar and the boss-bar name plate) with every texture they
+# name. Generated packs prove that the icon check and the version check can fail.
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
 # differs before writing anything.
-# Needs bash, sha256sum and python3; no container engine.
+# Needs bash, git, sha256sum and python3; no container engine. The version check
+# reads the base from git history, so a checkout needs origin/main, and a push to
+# main is compared with its first parent.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,13 +53,22 @@ ITEM_TEXTURES=(
   riftal_rune_fleet_1
   riftal_rune_fleet_2
 )
+# The override files the items pack holds under ui/, each with its namespace and
+# the top-level controls it may define. Putting the sidebar back to the one-key
+# file of 1.5.0 (deploy/README.md, "Resource packs") changes these lines: the
+# scoreboards.json line keeps scoreboard_sidebar_score only and the hud_screen.json
+# line goes.
+UI_OVERRIDES=(
+  "ui/scoreboards.json scoreboard scoreboard_sidebar_score,scoreboard_sidebar"
+  "ui/hud_screen.json hud boss_name_panel"
+)
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
 want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((14 + 5 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((21 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -104,7 +118,7 @@ done
 # Every atlas entry of the items pack names a texture the pack holds, the
 # terrain atlas overrides the two carrier ores of spec 035 under their vanilla
 # keys, and every png under textures/ is 16x16, which is what the client's
-# atlases expect.
+# atlases expect, except the sidebar logo, which is exactly 256x64.
 icons="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
 import json, struct, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
@@ -119,18 +133,22 @@ for key, entry in list(data.items()) + list(terrain.items()):
 for key in ("nether_gold_ore", "deepslate_gold_ore"):
     if key not in terrain:
         bad.append("terrain_texture.json does not override " + key)
+logo = "textures/ui/riftal_logo.png"
+if logo not in names:
+    bad.append("the pack has no " + logo)
 pngs = sorted(n for n in names if n.startswith("textures/") and n.endswith(".png"))
 for n in pngs:
     head = z.read(n)[:24]
+    want = (256, 64) if n == logo else (16, 16)
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
-    elif struct.unpack(">II", head[16:24]) != (16, 16):
-        bad.append(n + " is %dx%d" % struct.unpack(">II", head[16:24]))
+    elif struct.unpack(">II", head[16:24]) != want:
+        bad.append("%s is %dx%d, not %dx%d" % ((n,) + struct.unpack(">II", head[16:24]) + want))
 print("; ".join(bad) if bad else "ok %d items, %d blocks, %d pngs" % (len(data), len(terrain), len(pngs)))
 PY
 )"
 case "$icons" in
-  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden and every png is 16x16 (${icons#ok })" ;;
+  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 and the logo is 256x64 (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
 esac
 
@@ -155,39 +173,31 @@ case "$registered" in
 esac
 
 # Glyph page E3 is a 16x16 grid of 16px cells, one per code point from U+E300.
-# The server's text uses the cells listed here, so each holds a one-colour icon
-# and every other cell stays clear.
-glyphs="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
-import struct, sys, zipfile, zlib
-png = zipfile.ZipFile(sys.argv[1]).read("font/glyph_E3.png")
-if png[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">IIBBBBB", png[16:29]) != (256, 256, 8, 6, 0, 0, 0):
-    sys.exit("not a 256x256 8-bit RGBA png")
-at, idat = 8, b""
-while at < len(png):
-    size = struct.unpack(">I", png[at:at + 4])[0]
-    if png[at + 4:at + 8] == b"IDAT":
-        idat += png[at + 8:at + 8 + size]
-    at += size + 12
-raw, rows, above = zlib.decompress(idat), [], bytes(1024)
-for y in range(256):
-    kind, row = raw[y * 1025], bytearray(raw[y * 1025 + 1:(y + 1) * 1025])
-    for i in range(1024):
-        a, b, c = row[i - 4] if i >= 4 else 0, above[i], above[i - 4] if i >= 4 else 0
-        paeth = min((abs(b - c), 0, a), (abs(a - c), 1, b), (abs(a + b - 2 * c), 2, c))[2]
-        row[i] = (row[i] + (0, a, b, (a + b) // 2, paeth)[kind]) & 255
-    rows.append(row)
-    above = row
-used = set(range(0xE300, 0xE308)) | set(range(0xE310, 0xE318))
+# The server's text uses the cells listed here, so each holds a multi-colour
+# icon of opaque pixels and every other cell stays clear.
+glyphs="$("$py" -I - "$SRC/riftal_items_RP.mcpack" "$DIR/check-icons.py" <<'PY' 2>&1 || true
+import importlib.util, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+try:
+    width, height, rgba = ci.read_png(zipfile.ZipFile(sys.argv[1]).read("font/glyph_E3.png"))
+except ValueError as err:
+    sys.exit("not an 8-bit RGBA png: %s" % err)
+if (width, height) != (256, 256):
+    sys.exit("not 256x256")
+used = set(range(0xE300, 0xE30C)) | set(range(0xE320, 0xE328))
 bad = []
 for cell in range(256):
     top, left = cell // 16 * 16, cell % 16 * 16
-    pixels = [bytes(rows[y][x * 4:x * 4 + 4]) for y in range(top, top + 16) for x in range(left, left + 16)]
+    pixels = [bytes(rgba[((y * 256) + x) * 4:((y * 256) + x) * 4 + 4]) for y in range(top, top + 16) for x in range(left, left + 16)]
     drawn = {p for p in pixels if p[3]}
     point = 0xE300 + cell
     if point not in used and drawn:
         bad.append("U+%X is drawn and no icon is listed for it" % point)
-    elif point in used and (len(drawn) != 1 or next(iter(drawn))[3] != 255):
-        bad.append("U+%X holds %d colours, not one opaque colour" % (point, len(drawn)))
+    elif point in used and (len(drawn) < 2 or any(p[3] != 255 for p in drawn)):
+        bad.append("U+%X holds %d colours, not several opaque colours" % (point, len(drawn)))
 print("; ".join(bad) if bad else "ok %d icons" % len(used))
 PY
 )"
@@ -196,19 +206,188 @@ case "$glyphs" in
   *) fail "riftal_items_RP.mcpack glyphs: $glyphs" ;;
 esac
 
-# The override hides the sidebar's score label and touches no other control.
-sidebar="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
-import json, sys, zipfile
-got = json.loads(zipfile.ZipFile(sys.argv[1]).read("ui/scoreboards.json"))
-want = {"namespace": "scoreboard", "scoreboard_sidebar_score": {"visible": False}}
-print("ok" if got == want else json.dumps(got))
+# The pack's ui folder holds exactly the override files listed in UI_OVERRIDES,
+# each valid JSON in the namespace it overrides, defining only the controls
+# listed. The sidebar still hides the score column, has no title strip behind a
+# logo that replaces the title and sizes its rule from its siblings, and every
+# riftal texture either file names is in the pack.
+ui="$("$py" -I - "$SRC/riftal_items_RP.mcpack" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
+import json, re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+bad = []
+want = {line.split()[0] for line in sys.argv[2:]}
+held = {n for n in names if n.startswith("ui/")}
+if held != want:
+    bad.append("ui/ holds %s, not %s" % (sorted(held), sorted(want)))
+
+def find(node, key):
+    if isinstance(node, dict):
+        return ([node[key]] if key in node else []) + [hit for v in node.values() for hit in find(v, key)]
+    if isinstance(node, list):
+        return [hit for v in node for hit in find(v, key)]
+    return []
+
+for line in sys.argv[2:]:
+    name, namespace, keys = line.split()
+    if name not in names:
+        bad.append(name + " is missing")
+        continue
+    try:
+        doc = json.loads(z.read(name))
+    except ValueError as err:
+        bad.append("%s is not JSON: %s" % (name, err))
+        continue
+    if doc.get("namespace") != namespace:
+        bad.append("%s namespace is %r, not %r" % (name, doc.get("namespace"), namespace))
+    controls = set(doc) - {"namespace"}
+    if controls != set(keys.split(",")):
+        bad.append("%s defines %s, not %s" % (name, sorted(controls), sorted(keys.split(","))))
+    if name == "ui/scoreboards.json":
+        if doc.get("scoreboard_sidebar_score") != {"visible": False}:
+            bad.append("the sidebar score column is not hidden")
+        if "scoreboard_sidebar" in doc:
+            if find(doc, "displayed_objective_background"):
+                bad.append("displayed_objective_background still draws a strip behind the logo")
+            rules = find(doc, "rule")
+            if len(rules) != 1 or rules[0].get("size", [None])[0] != "100%sm":
+                bad.append("the rule is not exactly one control sized 100%sm wide")
+    for ref in sorted(set(re.findall(r"textures/ui/riftal_[A-Za-z0-9_]+", z.read(name).decode()))):
+        if ref + ".png" not in names:
+            bad.append("%s names %s, which the pack lacks" % (name, ref))
+print("; ".join(bad) if bad else "ok %d override files" % len(want))
 PY
 )"
-if [ "$sidebar" = "ok" ]; then
-  pass "ui/scoreboards.json of riftal_items_RP.mcpack hides the sidebar score label and nothing else"
+case "$ui" in
+  "ok "*) pass "the ui overrides of riftal_items_RP.mcpack are the listed files, hide the score column and resolve every riftal texture (${ui#ok })" ;;
+  *) fail "riftal_items_RP.mcpack ui overrides: $ui" ;;
+esac
+
+# The icon check of images/check-icons.py: no two item icons alike, none blank,
+# and every glyph inside rows 3-11 and columns 0-8 of its cell, with no
+# exemption for a pack that means to repeat an icon.
+icon_check="$work/icon-check.out"
+if "$py" -I "$DIR/check-icons.py" "$SRC/riftal_items_RP.mcpack" >"$icon_check" 2>&1 && [ "$(cut -c1-3 "$icon_check")" = "ok:" ]; then
+  pass "riftal_items_RP.mcpack passes the icon check ($(tr -d '\r' <"$icon_check"))"
 else
-  fail "riftal_items_RP.mcpack ui/scoreboards.json: $sidebar"
+  fail "riftal_items_RP.mcpack fails the icon check: $(cat "$icon_check")"
 fi
+
+# Generated packs that the icon check must refuse: one whose two icons are the
+# same picture and one with a glyph pixel below its band. They prove the check
+# can fail, so it cannot decay into one that passes everything.
+fix="$work/fixtures"
+mkdir -p "$fix"
+"$py" -I - "$SRC/riftal_items_RP.mcpack" "$DIR/check-icons.py" "$fix" <<'PY'
+import importlib.util, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+src = zipfile.ZipFile(sys.argv[1])
+
+def variant(path, replace):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+        for info in src.infolist():
+            out.writestr(info.filename, replace.get(info.filename, src.read(info.filename)))
+
+blade = src.read("textures/items/riftal_rift_blade.png")
+variant(sys.argv[3] + "/twin-icons.mcpack", {"textures/items/riftal_rift_shard.png": blade})
+width, height, rgba = ci.read_png(src.read("font/glyph_E3.png"))
+low = bytearray(rgba)
+low[((12 * 256) + 0) * 4:((12 * 256) + 0) * 4 + 4] = b"\xff\xff\xff\xff"
+variant(sys.argv[3] + "/low-glyph.mcpack", {"font/glyph_E3.png": ci.write_png(width, height, bytes(low))})
+PY
+
+for spec in "twin-icons.mcpack|riftal_rift_shard: identical to riftal_rift_blade|two item icons that are the same picture" \
+            "low-glyph.mcpack|U+E300: drawn outside rows 3-11, columns 0-8|a glyph drawn below its band"; do
+  IFS="|" read -r file want what <<<"$spec"
+  if out="$("$py" -I "$DIR/check-icons.py" "$fix/$file" 2>&1)"; then
+    fail "the icon check passed $what"
+  elif grep -qF -- "$want" <<<"$out"; then
+    pass "the icon check refuses $what, saying '$want'"
+  else
+    fail "the icon check refused $what without saying '$want': $out"
+  fi
+done
+
+# A pack whose contents changed needs a higher version than the one at the git
+# base: the merge base with origin/main, or the first parent when HEAD is on
+# main itself.
+base_rev="" base_err=""
+if ! head_rev="$(git -C "$SRC" rev-parse --verify --quiet 'HEAD^{commit}')"; then
+  base_err="HEAD is not a commit in $SRC"
+elif ! merge_base="$(git -C "$SRC" merge-base HEAD origin/main 2>/dev/null)"; then
+  base_err="git cannot find a merge base of HEAD and origin/main; run git fetch origin main with the full history"
+elif [ "$merge_base" != "$head_rev" ]; then
+  base_rev="$merge_base"
+elif ! base_rev="$(git -C "$SRC" rev-parse --verify --quiet 'HEAD^1^{commit}')"; then
+  base_err="HEAD is on origin/main and has no parent to compare with"
+fi
+prefix="$(git -C "$SRC" rev-parse --show-prefix 2>/dev/null || true)"
+
+for name in "${NAMES[@]}"; do
+  if [ -n "$base_err" ]; then
+    fail "the version of $name cannot be checked: $base_err"
+  elif ! git -C "$SRC" cat-file -e "$base_rev:$prefix$name" 2>/dev/null; then
+    pass "$name is not at the base ${base_rev:0:12}, so any version is new"
+  elif ! git -C "$SRC" show "$base_rev:$prefix$name" >"$work/base-$name" 2>"$work/base.err"; then
+    fail "the version of $name cannot be checked, its base copy is unreadable: $(cat "$work/base.err")"
+  elif out="$("$py" -I "$DIR/check-pack-version.py" "$work/base-$name" "$SRC/$name" 2>&1)"; then
+    pass "$name is unchanged or has a higher version than at ${base_rev:0:12}"
+  else
+    fail "$name against ${base_rev:0:12}: $out"
+  fi
+done
+
+# Generated version cases, so the check cannot decay into one that passes every
+# pack: the base pack itself, a changed lang file with the version left alone,
+# with only the header raised, and with the header and every module raised.
+"$py" -I - "$SRC/riftal_items_RP.mcpack" "$fix" <<'PY'
+import json, sys, zipfile
+src = zipfile.ZipFile(sys.argv[1])
+
+def variant(path, lang=False, header=False, modules=False):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if lang and info.filename == "texts/en_US.lang":
+                data += b"item.riftal:fixture=Fixture\n"
+            if info.filename == "manifest.json":
+                doc = json.loads(data)
+                if header:
+                    doc["header"]["version"][2] += 1
+                if modules:
+                    for module in doc["modules"]:
+                        module["version"][2] += 1
+                data = json.dumps(doc).encode()
+            out.writestr(info.filename, data)
+
+variant(sys.argv[2] + "/v-unchanged.mcpack")
+variant(sys.argv[2] + "/v-no-bump.mcpack", lang=True)
+variant(sys.argv[2] + "/v-header-only.mcpack", lang=True, header=True)
+variant(sys.argv[2] + "/v-bumped.mcpack", lang=True, header=True, modules=True)
+PY
+
+# $1 fixture, $2 pass or fail, $3 what it is, $4 text a refusal must carry.
+version_case() {
+  local out
+  if out="$("$py" -I "$DIR/check-pack-version.py" "$SRC/riftal_items_RP.mcpack" "$fix/$1" 2>&1)"; then
+    if [ "$2" = pass ]; then
+      pass "the version check passes $3"
+    else
+      fail "the version check passed $3"
+    fi
+  elif [ "$2" = fail ] && grep -qF -- "$4" <<<"$out"; then
+    pass "the version check refuses $3, saying '$4'"
+  else
+    fail "the version check on $3 said: $out"
+  fi
+}
+version_case v-unchanged.mcpack pass "a pack with unchanged contents"
+version_case v-no-bump.mcpack fail "changed contents with the version left alone" "not above"
+version_case v-header-only.mcpack fail "changed contents with only the header version raised" "a module is at"
+version_case v-bumped.mcpack pass "changed contents with the header and every module raised"
 
 yml="$SRC/resource_packs.yml"
 if [ "$(grep -c '^force_resources: true$' "$yml")" -eq 1 ] && ! grep -q '^force_resources: false' "$yml"; then
