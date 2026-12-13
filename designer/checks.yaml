@@ -175,6 +175,7 @@ checks:
       - specs/pit_steps.json
       - specs/pit_ways.json
       - specs/pit_wayfinding.json
+      - specs/pit_rim_edge_fix.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
@@ -446,6 +447,31 @@ checks:
     from: "0,65,162"
     to: "23,65,173"
     margin: 4
+    jump: false
+  # Round the rim between the corner towers, over the stone rows and the barred windows of specs/pit_rim_edge_fix.json.
+  - check: path_exists
+    id: pit_walk_rim_south_to_east
+    zone: pit
+    world: pit
+    from: "0,228,127"
+    to: "127,228,0"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_east_to_north
+    zone: pit
+    world: pit
+    from: "127,228,0"
+    to: "0,228,-127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_south_to_west
+    zone: pit
+    world: pit
+    from: "0,228,127"
+    to: "-127,228,0"
+    margin: 8
     jump: false
   - check: offdisk_clear
     zone: plots

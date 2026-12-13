@@ -165,7 +165,8 @@ def _legs() -> list[tuple[Pos, Pos]]:
     flights = [(tuple(s["bottom"]), tuple(s["top"])) for s in reversed(south)]
     onward = [(warps["rim_south"], at["sell_rim"]), (warps["rim_south"], at["rankup_rim"]), (warps["gate_hall"], warps["layer_8"])]
     feet = [(a, (b[0], b[1] + 1, b[2]) if b in at.values() else b) for a, b in onward]
-    lumber = (tuple(index["points"]["portal_lumber_out"]), ((door["min"][0] + door["max"][0]) // 2, door["min"][1], door["max"][2]))
+    # A closed door is solid to the path search, so the leg ends in front of it, where a player opens it.
+    lumber = (tuple(index["points"]["portal_lumber_out"]), ((door["min"][0] + door["max"][0]) // 2, door["min"][1], door["min"][2] - 1))
     cell = next(c for c in index["cells"] if c["layer"] == 1 and c["door_lower"][1] == 208)
     front = tuple(2 * d - p for d, p in zip(cell["door_lower"], cell["plate_inside"], strict=True))
     return [(front, flights[-1][0]), *flights, *feet, lumber]
@@ -181,7 +182,7 @@ def test_the_way_from_a_cell_up_the_stairs_to_the_rim_and_the_sell_block_is_no_l
 
 def test_the_recipe_clears_before_it_writes_and_the_read_back_expects_both() -> None:
     steps = [s.spec for s in load_recipe("pit").steps if s.build == "fill_box"]
-    assert steps[-2:] == [CLEAR, LIGHTS]
+    assert steps[steps.index(CLEAR) :][:2] == [CLEAR, LIGHTS]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
     assert CLEAR in args["removals"] and LIGHTS in args["additions"]
     assert len(fills.clearances([_read(CLEAR)])) == len(TRADE)
