@@ -1012,7 +1012,7 @@ check "a shipped plots-world the plots config does not carry is caught" \
 check "every line in riftal-game's gangs config.yml but the schema matches the gangs config" \
   '[ -n "$(settings "$GANGS_SHIPPED")" ] && [ "$(settings "$GANGS_SHIPPED")" = "$(settings "$GANGS_CONFIG")" ]'
 check "a shipped gang level threshold the gangs config does not carry is caught" \
-  'sed "s/^  - {threshold: 1000,/  - {threshold: 1001,/" "$GANGS_SHIPPED" > "$mutated" &&
+  'sed "s/^  - {threshold: 20000,/  - {threshold: 20001,/" "$GANGS_SHIPPED" > "$mutated" &&
     ! cmp -s "$GANGS_SHIPPED" "$mutated" && [ "$(settings "$mutated")" != "$(settings "$GANGS_CONFIG")" ]'
 
 check "every line in riftal-game's cells config.yml but the schema matches the cells config" \

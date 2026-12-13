@@ -17,16 +17,16 @@ database:
   port: 3306
   worker-limit: 1
 
-creation_cost_minor_units: 500
+creation_cost_minor_units: 10000
 rank_floor: "C"
 rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
 levels:
   - {threshold: 0, member_cap: 4}
-  - {threshold: 1000, member_cap: 6}
-  - {threshold: 3000, member_cap: 8}
-  - {threshold: 6000, member_cap: 10}
-  - {threshold: 10000, member_cap: 12}
+  - {threshold: 20000, member_cap: 6}
+  - {threshold: 60000, member_cap: 8}
+  - {threshold: 120000, member_cap: 10}
+  - {threshold: 200000, member_cap: 12}
 
 contested_mine_eligibility_level: 5
 vault_unlock_level: 4
