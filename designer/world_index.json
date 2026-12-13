@@ -2,6 +2,18 @@
   "default_world": "design",
   "locations": [
     {
+      "name": "farm_rim",
+      "pitch": 0,
+      "pos": [
+        0,
+        228,
+        135
+      ],
+      "tags": [],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "farm_spawn",
       "pitch": 0,
       "pos": [

@@ -87,6 +87,11 @@ read and written by `designer/level.py`.
   jump. `pit_ways_clear.json` and `pit_ways.json` do the same for the top step of the mine
   flights that end on fixed ground, and open the side of each first-layer landing towards its
   stairwell. The `pit_walk_*` checks hold these routes to that with `jump: false`.
+  `pit_farm_clear.json` and `pit_farm.json`, the builder's files byte for byte, hang the farm
+  shelf on the outside of the south wall and cut its gate through the parapet; the pit index's
+  `farms` sets are the plants that spec places. The forecourt's east arch, the old way to the
+  `farm` zone, is bricked up by a fill in `pit_courtyard_arches.json`, and `pit_courtyard_names.json`
+  carries no letters on the east wall.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
@@ -113,7 +118,8 @@ read and written by `designer/level.py`.
   thirteen checks of the pit plan's section 4.4 against the hand-off's `cells.json`,
   `routes.json` and `census.json` and the source cut again by `convert`: the read-back
   against the source cell by cell (01), `packed_mud` in each deck's bed box and the floor
-  ring's (02) and nowhere else (03), the contested cylinder's terracotta (04), every
+  ring's (02) and nowhere else (03, which leaves out the `packed_mud` an `additions` fill places itself, as the farm shelf does),
+  the contested cylinder's terracotta (04), every
   cell's blocks and gray bed (05), the census totals of iron door halves, chests and
   beds (06), each ladder (07), a solid block under and two air blocks at every stair
   landing, warp and bridge end (08), `path_exists` along the south stairway, from the

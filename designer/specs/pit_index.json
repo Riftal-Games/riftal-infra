@@ -18,8 +18,17 @@
     "portal_plots": {"world": "pit", "min": [-2, -1, 178], "max": [2, 1, 180]},
     "gate_closed": {"world": "pit", "min": [-7, 1, 110], "max": [7, 6, 112]}
   },
+  "farms": {
+    "spec": "specs/pit_farm.json",
+    "blocks": {
+      "farm_wheat": "minecraft:wheat[growth=7]",
+      "farm_carrots": "minecraft:carrots[growth=7]",
+      "farm_potatoes": "minecraft:potatoes[growth=7]"
+    }
+  },
   "rim_sites": {
-    "farm_shelf": {"min": [-42, 146, 130], "max": [42, 168, 152]},
+    "farm_gateway": {"min": [-2, 161, 132], "max": [2, 167, 136]},
+    "farm_shelf": {"min": [-42, 161, 129], "max": [42, 180, 152]},
     "timber_yard": {"min": [43, 140, 128], "max": [76, 176, 167]}
   },
   "points": {
@@ -34,6 +43,7 @@
     "board_rim_south": [0, 164, 127],
     "forge_gate_hall": [18, 2, 95],
     "forge_rim_south": [12, 162, 127],
+    "farm_rim": [0, 162, 135],
     "portal_lumber_out": [53, 162, 117],
     "portal_quarry_out": [-23, -1, 169],
     "portal_farm_out": [23, -1, 169],

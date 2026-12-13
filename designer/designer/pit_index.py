@@ -1,4 +1,4 @@
-"""The pit index and its 19 position sets (pit plan 6.1 and 15.1 item 8, spec 026).
+"""The pit index and its 22 position sets (pit plan 6.1 and 15.1 item 8, spec 026).
 
 ``designer/pit/`` holds what an instance receives at boot: ``pit_index.json`` in world
 coordinates, ``mine_sets/layer_01.bin`` to ``layer_14.bin``, ``contested.bin``, ``rack_south.bin``,
@@ -8,6 +8,8 @@ it copies anything. Layers 1 to 13 are the ``packed_mud`` of each deck's bed, la
 ring, and ``contested.bin`` the ``terracotta`` of the contested cylinder, all of the pinned
 structure: the same bytes ``pit_matches_handoff`` checks 02 to 04 hold the built level to. A rack's
 set is the upright oak logs ``specs/pit_prop_racks.json`` places in its box, and no other block of it.
+``farm_wheat.bin``, ``farm_carrots.bin`` and ``farm_potatoes.bin`` hold the plants of the farm shelf,
+each the cells ``specs/pit_farm.json`` first gives that crop, never the farmland under them.
 
     python -m designer.pit_index write    # regenerate designer/pit/ from designer/sources/
     python -m designer.pit_index check    # regenerate and compare with the committed files, then the named places and the ore count
@@ -21,6 +23,7 @@ import json
 import math
 import struct
 import sys
+from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -44,6 +47,7 @@ POSITIONS = (
     "bed_head", "bed_foot", "chest", "light",
 )
 RACKS = ("rack_south", "rack_west", "rack_north", "rack_east")
+FARMS = ("farm_wheat", "farm_carrots", "farm_potatoes")
 BANDS = {"south": ("z", 1), "north": ("z", -1), "east": ("x", 1), "west": ("x", -1)}
 HALF_BAND = 16
 RIM_HEIGHT = 4
@@ -59,6 +63,7 @@ PLACES = (
     ("points", "sell_rim", "rim_south"),
     ("points", "rankup_rim", "rim_south"),
     ("doorways", "portal_lumber", "rim"),
+    ("points", "farm_rim", "rim"),
     *(("landings", f"landing_1_{bearing}", "deck_1") for bearing in ("east", "north", "south", "west")),
     *(("points", rack, "deck_1") for rack in RACKS),
 )
@@ -75,6 +80,10 @@ def set_name(layer: int) -> str:
 
 
 def rack_file(name: str) -> str:
+    return f"mine_sets/{name}.bin"
+
+
+def farm_file(name: str) -> str:
     return f"mine_sets/{name}.bin"
 
 
@@ -225,6 +234,56 @@ def rack_files(layout: dict[str, Any], spec: dict[str, Any], origin: Vec) -> dic
     if (claimed != 1).any():
         raise PitIndexError(f"{int((claimed == 0).sum())} logs lie in no rack's box and {int((claimed > 1).sum())} in more than one")
     return files
+
+
+def farm_files(layout: dict[str, Any], spec: dict[str, Any]) -> dict[str, bytes]:
+    """One set file per crop: each cell whose first fill in the spec places that crop, in the box that just holds them.
+
+    The spec is in world coordinates and its fills replace air only, so the first fill over a cell decides what it holds.
+    """
+    placed: dict[Vec, str] = {}
+    for fill in spec["fills"]:
+        low, high = fill["bounds"]["min"], fill["bounds"]["max"]
+        for cell in product(*(range(lo, hi + 1) for lo, hi in zip(low, high, strict=True))):
+            placed.setdefault(cell, fill["block"])
+    files: dict[str, bytes] = {}
+    for name in FARMS:
+        block = layout["farms"]["blocks"][name]
+        found = np.array([cell for cell, placed_block in placed.items() if placed_block == block], dtype=np.int64)
+        if not len(found):
+            raise PitIndexError(f"{name}: the farm spec places no {block}")
+        low, high = found.min(axis=0), found.max(axis=0)
+        files[farm_file(name)] = encode_set(tuple(int(c) for c in low), tuple(int(c) for c in high - low + 1), found)
+    return files
+
+
+def _keys(points: np.ndarray) -> np.ndarray:
+    """One integer per position, for set arithmetic; every pit coordinate lies within 1024 of zero."""
+    return ((points[:, 0] + 1024) << 22) | ((points[:, 1] + 1024) << 11) | (points[:, 2] + 1024)
+
+
+def farm_problems(directory: Path, index: dict[str, Any]) -> list[str]:
+    """Where the crop sets break what the mines plugin and the safe zone need; empty when nothing does.
+
+    Every plant lies in a box the rim zone holds, and neither a plant nor the farmland under it is a position of a
+    layer mine, the contested mine or another crop's plant.
+    """
+    boxes = list(index["zones"]["rim"]["also"].values())
+    others = [index["contested"]["set"], *(layer["mine"]["set"] for layer in index["layers"])]
+    taken = np.concatenate([_keys(decode_set((directory / entry["file"]).read_bytes())[2]) for entry in others])
+    crops = {name: decode_set((directory / farm_file(name)).read_bytes())[2].astype(np.int64) for name in FARMS}
+    problems: list[str] = []
+    for name, points in crops.items():
+        outside = [tuple(int(c) for c in p) for p in points if not any(_within(box, list(p), list(p)) for box in boxes)]
+        if outside:
+            problems.append(f"{name}: {len(outside)} plants lie outside the rim zone, first at {outside[0]}")
+        below = points - np.array([0, 1, 0])
+        if np.isin(_keys(points), taken).any() or np.isin(_keys(below), taken).any():
+            problems.append(f"{name}: a plant or its farmland is a position of a layer mine or the contested mine")
+        for other, rows in crops.items():
+            if other != name and (np.isin(_keys(points), _keys(rows)).any() or np.isin(_keys(below), _keys(rows)).any()):
+                problems.append(f"{name}: a plant or its farmland is a plant of {other}")
+    return problems
 
 
 def _box(low: list[int], high: list[int], origin: Vec) -> dict[str, list[int]]:
@@ -454,6 +513,7 @@ def index_document(
         "racks": [
             {"name": n, "block": layout["racks"]["block"], "stand_y": layout["points"][n][1] + origin[1], "set": _set(files, rack_file(n))} for n in RACKS
         ],
+        "farms": {n: {"set": _set(files, farm_file(n))} for n in FARMS},
         "warps": {n: {"pos": _w(w["local"], origin), "yaw": w["yaw"]} for n, w in routes["warps"].items()},
         "doorways": doorways,
         "points": {n: _w(p, origin) for n, p in layout["points"].items()},
@@ -467,6 +527,7 @@ def build_files(source: Path = SOURCE_DIR, root: Path = ROOT) -> dict[str, bytes
     files = split_mines(placeholder_positions(source / STRUCTURE, spec), routes, spec.origin)
     layout = read_json(root / "specs" / "pit_index.json")
     files.update(rack_files(layout, read_json(root / layout["racks"]["spec"]), spec.origin))
+    files.update(farm_files(layout, read_json(root / layout["farms"]["spec"])))
     gate = ArchSpec.from_dict(read_json(root / "specs" / "plots_gate.json"))
     document = index_document(source, layout, read_json(root / "world_index.json"), spec.origin, files, gate)
     files[INDEX] = (json.dumps(document, separators=(",", ":")) + "\n").encode("utf-8")
@@ -486,7 +547,7 @@ def verify(directory: Path, source: Path = SOURCE_DIR) -> list[str]:
         else:
             problems.append(f"{MANIFEST}: malformed line {line!r}")
     wanted = mines(read_json(source / "routes.json"))
-    for name in [INDEX, *(mine.file for mine in wanted), *map(rack_file, RACKS)]:
+    for name in [INDEX, *(mine.file for mine in wanted), *map(rack_file, RACKS), *map(farm_file, FARMS)]:
         path = directory / name
         got = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"
         if named.get(name) != got:
@@ -505,6 +566,16 @@ def verify(directory: Path, source: Path = SOURCE_DIR) -> list[str]:
     for rack in racks:
         if (count := _read_set(directory, rack["set"], problems)) is not None and count != rack["set"]["count"]:
             problems.append(f"{rack['name']}: set {count}, index {rack['set']['count']}")
+    farms = index.get("farms", {})
+    if list(farms) != list(FARMS):
+        problems.append(f"{INDEX}: farms are {list(farms)}, expected {list(FARMS)}")
+    for name, farm in farms.items():
+        if farm["set"]["file"] != farm_file(name):
+            problems.append(f"{name}: the index names {farm['set']['file']}, expected {farm_file(name)}")
+        elif (count := _read_set(directory, farm["set"], problems)) is not None and count != farm["set"]["count"]:
+            problems.append(f"{name}: set {count}, index {farm['set']['count']}")
+    if not problems:
+        problems += farm_problems(directory, index)
     return problems
 
 

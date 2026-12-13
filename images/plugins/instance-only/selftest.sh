@@ -734,8 +734,8 @@ unfilled() {
     done < "$PIT_DIR/pit.sha256"
   done
 }
-check "every plugin the delivery serves gets the pit index and all 19 sets byte for byte, and the start command runs" \
-  '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 20 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
+check "every plugin the delivery serves gets the pit index and all 22 sets byte for byte, and the start command runs" \
+  '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 23 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
     [ -z "$(unfilled)" ] && [ "$(cat "$work/pit-deliver/out")" = "a|b c|" ]'
 for skipped in RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome; do
   check "a pit delivery that skips $skipped is caught" \
