@@ -87,6 +87,10 @@ read and written by `designer/level.py`.
   jump. `pit_ways_clear.json` and `pit_ways.json` do the same for the top step of the mine
   flights that end on fixed ground, and open the side of each first-layer landing towards its
   stairwell. The `pit_walk_*` checks hold these routes to that with `jump: false`.
+  `pit_mine1_clear.json` and `pit_mine1.json` come last: lamps in the fixed floor and pillars of
+  mines 1 to 3, a shored mouth over each stair into mine 1, a coal heap and an ore tub beside each
+  bridge, and half steps out of the contested mine. The clear empties the 489 solid cells the piece
+  replaces. No cell of either is in a mine set, so the lamps and the ore blocks cannot be broken.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
