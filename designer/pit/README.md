@@ -8,7 +8,7 @@ differs, then copies `pit_index.json` and all 15 sets into the data folders of `
 `RiftalCells`, `RiftalGangs`, `RiftalRiots`, `RiftalEffects`, `RiftalRares` and `RiftalWelcome`.
 `RiftalCustody` gets no file (spec 026, ADR 014 item 4). A transit
 flight or balcony is a band box plus `r`, an inclusive range of the pit radius; no transit region holds a bridge
-strip. Only the gate, doorway and point region bounds, and the sell and rank-up positions, are in
+strip. Only the gate, doorway, point and rim site bounds, and the sell and rank-up positions, are in
 `specs/pit_index.json`; the flight and balcony bounds (`HALF_BAND`, each terrace's wall radius) are in
 `designer/pit_index.py`.
 
@@ -20,3 +20,10 @@ the index lacks or puts outside its zone, and fails when the pit build, the stru
 together, holds any `minecraft:nether_gold_ore` or `minecraft:deepslate_gold_ore`, the blocks spec 035 gives to minted
 ore. An index point is a position, not a block: `forge_gate_hall` is the anvil `specs/pit_station_anvil.json` places,
 and `forge_rim_south` is a cell on the south rim with no anvil in it until the build gains one.
+
+The `rim` zone is the rim ring plus `also`, the boxes of two sites that stand beside it: `farm_shelf` and `timber_yard`.
+Nothing is built in either yet. A place lies in `rim` when it lies wholly in the ring or wholly in one `also` box. Their
+bounds are in `specs/pit_index.json` under `rim_sites`, in pit coordinates, and each box starts at the rim floor
+(world y 227), whatever height the site's own bounds start at: below the rim the pit's first layer is not safe in a riot.
+No plugin reads `zones`; `PitGeometry::zoneAt()` names `rim` for feet at or above the rim floor's standing height (y 228)
+and at or beyond layer 1's wall radius, so the two boxes agree with it from y 228 up.

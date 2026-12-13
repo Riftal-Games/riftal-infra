@@ -265,14 +265,20 @@ def transit_regions(routes: dict[str, Any], layout: dict[str, Any], origin: Vec)
 
 
 def zones(routes: dict[str, Any], layout: dict[str, Any], origin: Vec) -> dict[str, dict[str, Any]]:
-    """The regions ``PLACES`` must lie in. ``r`` is an inclusive range of the pit radius, as for a transit flight."""
+    """The regions ``PLACES`` must lie in. ``r`` is an inclusive range of the pit radius, as for a transit flight.
+
+    The ``rim`` zone's ``also`` holds the boxes of ``layout["rim_sites"]``, builds that stand beside the rim ring and
+    are always safe with it. A site's own bounds may reach below the rim floor, where the pit's first layer is not
+    safe in a riot, so each box starts at the rim floor, the same height as the ring.
+    """
     rim, deck = routes["rim"], routes["terraces"][0]
     reach, wall, ring = rim["walkway_r"][1], deck["wall_radius"], rim["walkway_r"]
     top, floor = rim["walkway_y"], deck["surface_y"]
     hall = layout["transit"]["gate_hall"]
+    sites = {n: _box([b["min"][0], top, b["min"][2]], b["max"], origin) for n, b in layout["rim_sites"].items()}
     return {
         "gate_hall": _box(hall["min"], hall["max"], origin),
-        "rim": {**_box([-reach, top, -reach], [reach, top + RIM_HEIGHT, reach], origin), "r": list(ring)},
+        "rim": {**_box([-reach, top, -reach], [reach, top + RIM_HEIGHT, reach], origin), "r": list(ring), "also": sites},
         "rim_south": {**_box([-HALF_BAND, top, 0], [HALF_BAND, top + RIM_HEIGHT, reach], origin), "r": list(ring)},
         "deck_1": {**_box([-wall, floor, -wall], [wall, floor + DECK_HEIGHT, wall], origin), "r": [0, wall]},
     }
@@ -296,6 +302,17 @@ def _radii(low: list[int], high: list[int], origin: list[int]) -> tuple[float, f
     return near, far
 
 
+def _within(box: dict[str, Any], low: list[int], high: list[int]) -> bool:
+    return all(box["min"][i] <= low[i] and high[i] <= box["max"][i] for i in range(3))
+
+
+def _in_ring(zone: dict[str, Any], low: list[int], high: list[int], origin: list[int]) -> bool:
+    if "r" not in zone:
+        return True
+    near, far = _radii(low, high, origin)
+    return zone["r"][0] <= near and far <= zone["r"][1]
+
+
 def place_problems(index: dict[str, Any]) -> list[str]:
     """Every place in ``PLACES`` the index lacks or puts outside its zone; empty when none."""
     problems: list[str] = []
@@ -309,10 +326,8 @@ def place_problems(index: dict[str, Any]) -> list[str]:
             problems.append(f"{section}.{name}: the index has no zone {zone_name}")
             continue
         low, high = extent
-        held = all(zone["min"][i] <= low[i] and high[i] <= zone["max"][i] for i in range(3))
-        if held and "r" in zone:
-            near, far = _radii(low, high, index["origin"])
-            held = zone["r"][0] <= near and far <= zone["r"][1]
+        held = _within(zone, low, high) and _in_ring(zone, low, high, index["origin"])
+        held = held or any(_within(box, low, high) for box in zone.get("also", {}).values())
         if not held:
             problems.append(f"{section}.{name} {low}..{high} lies outside zone {zone_name}")
     return problems
