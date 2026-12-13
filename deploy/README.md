@@ -643,7 +643,8 @@ seventeen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar`, `RiftalLogo.phar`, `RiftalRares.phar`, `RiftalWelcome.phar` and
 `RiftalEnchants.phar`, from `../images/release/Dockerfile`, and the script
-plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and
+plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`,
+`RiftalPitTime.php` and
 `RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
@@ -696,7 +697,8 @@ not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
 RiftalAccounts, contracts, RiftalEffects, RiftalItems, `RiftalDownstreamLimit.php`, `RiftalCapture.php`,
-`RiftalHeartbeat.php` and `RiftalNetherNetTimeout.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
+`RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and
+`RiftalPitTime.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil`, `RiftalLogo`, `RiftalRares`,
 `RiftalWelcome` and `RiftalEnchants`, space or comma
@@ -818,6 +820,16 @@ channels in place of the 5 s default, so a first join is not lost while the
 client asks whether to trust the server (PocketMine-MP#289). It changes no other
 setting and does nothing on an instance without NetherNet.
 `images/plugins/nethernet-timeout/selftest.sh` holds it.
+
+`RiftalPitTime.php` holds the level whose folder is named `pit` at 12000 of 24000, late
+afternoon, whatever time that level stored, and logs `level pit: stored time <n>, held at
+12000` as it loads. The sun is then about 12 degrees above the horizon, the sky about 93
+percent of noon's brightness and the sunset colour about 44 percent blended, so signs
+read and the sky is warm. Core saves a level's time but not that its clock is stopped,
+so the plugin stops it on every boot. Core never sends the daylight cycle game rule, so
+the plugin also tells a player who joins in the pit, or enters it, to stop their own
+cycle, and to start it again on leaving for another level. An instance without a level
+named `pit` does nothing. `images/plugins/pit-time/selftest.sh` holds it.
 
 `RiftalDownstreamLimit.php` turns RakLib's per-address packet limit off on
 every RakLib interface, because behind the proxy all players share the proxy's

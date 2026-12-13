@@ -238,6 +238,10 @@ old. A hung main thread therefore reads `unhealthy` after the retries. Neither
 compose nor Docker restarts an `unhealthy` container under `restart:
 on-failure`; the status is for whoever reads it.
 
+`plugins/RiftalPitTime.php`, also loaded by both instances from the top of
+`./plugins`, holds the level named `pit` at late afternoon and does nothing where no
+level has that name. `plugins/pit-time/selftest.sh` holds it.
+
 The release image carries the gate and the ping itself: `release/start-release.sh`
 runs the gate first, and the image declares the healthcheck, so a release service
 needs only the restart policy (`../deploy/README.md`, Release image).
