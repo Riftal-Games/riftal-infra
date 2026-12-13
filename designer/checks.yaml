@@ -158,6 +158,7 @@ checks:
     removals:
       - specs/pit_clear.json
       - specs/pit_steps_clear.json
+      - specs/pit_ways_clear.json
       - specs/pit_wayfinding_clear.json
     additions:
       - specs/pit_forecourt.json
@@ -172,6 +173,7 @@ checks:
       - specs/pit_station_furnace.json
       - specs/pit_station_anvil.json
       - specs/pit_steps.json
+      - specs/pit_ways.json
       - specs/pit_wayfinding.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
@@ -270,6 +272,155 @@ checks:
     world: pit
     from: "0,68,96"
     to: "0,68,74"
+    margin: 24
+    jump: false
+  # Each first-layer landing's side towards its stairwell: from the walkway outside its wall into
+  # the landing. The margin leaves no room for the way round the stairwell.
+  - check: path_exists
+    id: pit_walk_landing_south
+    zone: pit
+    world: pit
+    from: "7,208,111"
+    to: "5,208,111"
+    margin: 2
+    jump: false
+  - check: path_exists
+    id: pit_walk_landing_north
+    zone: pit
+    world: pit
+    from: "-7,208,-111"
+    to: "-5,208,-111"
+    margin: 2
+    jump: false
+  - check: path_exists
+    id: pit_walk_landing_east
+    zone: pit
+    world: pit
+    from: "111,208,-7"
+    to: "111,208,-5"
+    margin: 2
+    jump: false
+  - check: path_exists
+    id: pit_walk_landing_west
+    zone: pit
+    world: pit
+    from: "-111,208,7"
+    to: "-111,208,5"
+    margin: 2
+    jump: false
+  # Out of each mine: from the bottom step of one of its flights, over a bridge to the terrace for a
+  # deck, and round the wall walkway to a grand stairway for the floor ring. The ring's starts two
+  # steps up, which keeps the box the check reads inside the recipe's.
+  - check: path_exists
+    id: pit_walk_mine_01
+    zone: pit
+    world: pit
+    from: "28,203,0"
+    to: "105,208,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_02
+    zone: pit
+    world: pit
+    from: "19,183,20"
+    to: "70,188,70"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_03
+    zone: pit
+    world: pit
+    from: "26,163,0"
+    to: "93,168,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_04
+    zone: pit
+    world: pit
+    from: "17,143,19"
+    to: "62,148,62"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_05
+    zone: pit
+    world: pit
+    from: "24,123,0"
+    to: "81,128,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_06
+    zone: pit
+    world: pit
+    from: "16,103,17"
+    to: "53,108,53"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_07
+    zone: pit
+    world: pit
+    from: "22,83,0"
+    to: "69,88,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_08
+    zone: pit
+    world: pit
+    from: "14,63,16"
+    to: "45,68,45"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_09
+    zone: pit
+    world: pit
+    from: "20,43,0"
+    to: "57,48,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_10
+    zone: pit
+    world: pit
+    from: "13,23,14"
+    to: "36,28,36"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_11
+    zone: pit
+    world: pit
+    from: "18,3,0"
+    to: "45,8,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_12
+    zone: pit
+    world: pit
+    from: "12,-17,13"
+    to: "28,-12,28"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_13
+    zone: pit
+    world: pit
+    from: "16,-37,0"
+    to: "33,-32,0"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine_14
+    zone: pit
+    world: pit
+    from: "29,-55,22"
+    to: "44,-52,11"
     margin: 24
     jump: false
   - check: path_exists

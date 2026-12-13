@@ -1201,3 +1201,14 @@ flight's own stair there, on all 56 flights, plus the one weathered full block i
 With `jump: false` a step up is open only when the two facing sides differ by at most half a block: onto a bottom
 slab or a stair's low side, from a full block. A stair's corner shapes are not modelled. Full-block obstacles that a
 route walks round stay as the source has them.
+
+## 2026-12-13 The first-layer landings open, and the mine flights end in stairs (riftal-infra#1724)
+
+A wall block draws a block high and stops a player at one and a half, so a landing's side wall towards its stairwell
+reads as something to step over and holds them. `specs/pit_ways_clear.json` and `specs/pit_ways.json` take two blocks
+of that wall out on each of the four first-layer landings.
+
+The same specs put a flight's own stair over its full-block top step on all eight flights of each deck and the four
+floor ring flights that climb to the wall walkway. Where the middle lane's step is the source's flush light, the light
+moves one block on. The ring's other four flights end among its mine blocks, and stay: a stair there would take cells
+out of the layer 14 set.

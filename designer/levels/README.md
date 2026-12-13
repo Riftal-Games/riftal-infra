@@ -84,7 +84,9 @@ read and written by `designer/level.py`.
   `rankup` locations of `world_index.json`; the game reads the position, not the block.
   `pit_steps_clear.json` and `pit_steps.json` work the same way on the top step of every stairway
   flight, where the source has a full block: a stair goes in, so the flight is walked up with no
-  jump. The `pit_walk_*` checks hold the free-passage routes to that with `jump: false`.
+  jump. `pit_ways_clear.json` and `pit_ways.json` do the same for the top step of the mine
+  flights that end on fixed ground, and open the side of each first-layer landing towards its
+  stairwell. The `pit_walk_*` checks hold these routes to that with `jump: false`.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
