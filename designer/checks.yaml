@@ -163,6 +163,7 @@ checks:
       - specs/pit_pay_windows_l01_clear.json
       - specs/pit_farm_clear.json
       - specs/pit_pay_windows_l03_l14_flat_clear.json
+      - specs/pit_pay_windows_l02_l12_corner_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -183,6 +184,7 @@ checks:
       - specs/pit_farm.json
       - specs/pit_pay_windows_l13_steps.json
       - specs/pit_pay_windows_l03_l14_flat.json
+      - specs/pit_pay_windows_l02_l12_corner.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
@@ -428,6 +430,31 @@ checks:
   - {check: path_exists, id: pit_walk_sell_l14_w, zone: pit, world: pit, from: "-27,-52,0", to: "-41,-52,0", margin: 8, jump: false}
   - {check: path_exists, id: pit_walk_sell_l14_n, zone: pit, world: pit, from: "0,-52,-27", to: "0,-52,-41", margin: 8, jump: false}
   - {check: path_exists, id: pit_walk_sell_l14_e, zone: pit, world: pit, from: "27,-52,0", to: "41,-52,0", margin: 8, jump: false}
+  # From each corner bridge's terrace end to the cell diagonal to its pay booth's counter.
+  - {check: path_exists, id: pit_walk_sell_l02_se, zone: pit, world: pit, from: "70,188,70", to: "80,188,80", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l02_sw, zone: pit, world: pit, from: "-70,188,70", to: "-80,188,80", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l02_nw, zone: pit, world: pit, from: "-70,188,-70", to: "-80,188,-80", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l02_ne, zone: pit, world: pit, from: "70,188,-70", to: "79,188,-80", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l04_se, zone: pit, world: pit, from: "62,148,62", to: "74,148,68", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l04_sw, zone: pit, world: pit, from: "-62,148,62", to: "-74,148,68", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l04_nw, zone: pit, world: pit, from: "-62,148,-62", to: "-74,148,-68", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l04_ne, zone: pit, world: pit, from: "62,148,-62", to: "68,148,-74", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l06_se, zone: pit, world: pit, from: "53,108,53", to: "62,108,63", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l06_sw, zone: pit, world: pit, from: "-53,108,53", to: "-62,108,63", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l06_nw, zone: pit, world: pit, from: "-53,108,-53", to: "-62,108,-63", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l06_ne, zone: pit, world: pit, from: "53,108,-53", to: "62,108,-63", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l08_se, zone: pit, world: pit, from: "45,68,45", to: "57,68,51", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l08_sw, zone: pit, world: pit, from: "-45,68,45", to: "-57,68,51", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l08_nw, zone: pit, world: pit, from: "-45,68,-45", to: "-56,68,-52", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l08_ne, zone: pit, world: pit, from: "45,68,-45", to: "51,68,-57", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l10_se, zone: pit, world: pit, from: "36,28,36", to: "45,28,46", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l10_sw, zone: pit, world: pit, from: "-36,28,36", to: "-45,28,46", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l10_nw, zone: pit, world: pit, from: "-36,28,-36", to: "-45,28,-46", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l10_ne, zone: pit, world: pit, from: "36,28,-36", to: "45,28,-46", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l12_se, zone: pit, world: pit, from: "28,-12,28", to: "38,-12,37", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l12_sw, zone: pit, world: pit, from: "-28,-12,28", to: "-38,-12,36", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l12_nw, zone: pit, world: pit, from: "-28,-12,-28", to: "-38,-12,-37", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l12_ne, zone: pit, world: pit, from: "28,-12,-28", to: "36,-12,-38", margin: 8, jump: false}
   # Out of each mine: from the bottom step of one of its flights, over a bridge to the terrace for a
   # deck, and round the wall walkway to a grand stairway for the floor ring. The ring's starts two
   # steps up, which keeps the box the check reads inside the recipe's.

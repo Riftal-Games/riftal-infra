@@ -94,9 +94,10 @@ def test_the_two_specs_hold_the_builders_content_repacked() -> None:
 
 def test_the_recipe_clears_then_writes_the_four_steps_then_the_windows_after_the_farm_and_the_read_back_expects_each() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
-    assert steps[steps.index("specs/pit_farm.json") + 1 :] == [CLEAR, STEPS, WINDOWS, "specs/pit_stone.json"]
+    assert steps[steps.index("specs/pit_farm.json") + 1 :][:3] == [CLEAR, STEPS, WINDOWS]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["removals"][-2:] == ["specs/pit_farm_clear.json", CLEAR] and args["additions"][-3:] == ["specs/pit_farm.json", STEPS, WINDOWS]
+    assert args["removals"][args["removals"].index("specs/pit_farm_clear.json") :][:2] == ["specs/pit_farm_clear.json", CLEAR]
+    assert args["additions"][args["additions"].index("specs/pit_farm.json") :][:3] == ["specs/pit_farm.json", STEPS, WINDOWS]
     assert len(fills.clearances([spec(CLEAR)])) == 121 and len(fills.additions([spec(WINDOWS)])) == 1108
 
 
@@ -118,12 +119,12 @@ def test_the_steps_spec_writes_the_four_stair_cells_the_builder_replaced_each_in
 
 
 def test_the_index_holds_28_window_locations_four_per_layer_and_none_is_a_rank_up_point() -> None:
-    found = {loc.name: loc for loc in WorldIndex.load().locations if loc.name.startswith("sell_l") and loc.name[6:8] != "01"}
+    found = {loc.name: loc for loc in WorldIndex.load().locations if loc.name.startswith("sell_l") and len(loc.name) == 10 and loc.name[6:8] != "01"}
     assert sorted(found) == sorted(NAMES) and len(found) == 28
     for name, loc in found.items():
         assert (loc.world, tuple(loc.pos), loc.yaw, loc.pitch, loc.tags) == ("pit", window_at(name), 0, 0, ["pay_window", "sell"]), name
     pay = [loc for loc in WorldIndex.load().locations if "pay_window" in loc.tags]
-    assert len(pay) == 32 and not any("rankup" in loc.tags for loc in pay)
+    assert len([loc for loc in pay if len(loc.name) == 10]) == 32 and not any("rankup" in loc.tags for loc in pay)
     assert {n: sum(1 for k in SIDES if f"sell_l{n:02d}_{k}" in found) for n in LAYERS} == dict.fromkeys(LAYERS, 4)
 
 
@@ -159,7 +160,7 @@ def test_the_28_walks_run_from_the_bridge_end_or_the_causeway_to_the_stand_cell_
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {(b["deck"], b["bearing"]): b["terrace_end"] for b in committed_index()["bridges"]}
-    assert len(walks) == 71
+    assert len(walks) == 95
     for name in NAMES:
         args = walks[f"pit_walk_{name}"].args
         assert args["jump"] is False and args["from"] == ",".join(map(str, walk_start(name, ends))) and args["to"] == ",".join(map(str, stand_of(window_at(name)))), name

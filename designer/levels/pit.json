@@ -31,6 +31,8 @@
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l03_l14_flat_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l13_steps.json"},
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l03_l14_flat.json"},
+    {"build": "fill_box", "spec": "specs/pit_pay_windows_l02_l12_corner_clear.json"},
+    {"build": "fill_box", "spec": "specs/pit_pay_windows_l02_l12_corner.json"},
     {"build": "fill_sets", "spec": "specs/pit_stone.json"}
   ]
 }

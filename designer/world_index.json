@@ -263,6 +263,66 @@
       "yaw": 0
     },
     {
+      "name": "sell_l02_ne",
+      "pitch": 0,
+      "pos": [
+        80,
+        188,
+        -81
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l02_nw",
+      "pitch": 0,
+      "pos": [
+        -81,
+        188,
+        -81
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l02_se",
+      "pitch": 0,
+      "pos": [
+        81,
+        188,
+        81
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l02_sw",
+      "pitch": 0,
+      "pos": [
+        -81,
+        188,
+        81
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "sell_l03_e",
       "pitch": 0,
       "pos": [
@@ -314,6 +374,66 @@
         -108,
         168,
         0
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l04_ne",
+      "pitch": 0,
+      "pos": [
+        69,
+        148,
+        -75
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l04_nw",
+      "pitch": 0,
+      "pos": [
+        -75,
+        148,
+        -69
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l04_se",
+      "pitch": 0,
+      "pos": [
+        75,
+        148,
+        69
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l04_sw",
+      "pitch": 0,
+      "pos": [
+        -75,
+        148,
+        69
       ],
       "tags": [
         "pay_window",
@@ -383,6 +503,66 @@
       "yaw": 0
     },
     {
+      "name": "sell_l06_ne",
+      "pitch": 0,
+      "pos": [
+        63,
+        108,
+        -64
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l06_nw",
+      "pitch": 0,
+      "pos": [
+        -63,
+        108,
+        -64
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l06_se",
+      "pitch": 0,
+      "pos": [
+        63,
+        108,
+        64
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l06_sw",
+      "pitch": 0,
+      "pos": [
+        -63,
+        108,
+        64
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "sell_l07_e",
       "pitch": 0,
       "pos": [
@@ -434,6 +614,66 @@
         -84,
         88,
         0
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l08_ne",
+      "pitch": 0,
+      "pos": [
+        52,
+        68,
+        -58
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l08_nw",
+      "pitch": 0,
+      "pos": [
+        -57,
+        68,
+        -53
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l08_se",
+      "pitch": 0,
+      "pos": [
+        58,
+        68,
+        52
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l08_sw",
+      "pitch": 0,
+      "pos": [
+        -58,
+        68,
+        52
       ],
       "tags": [
         "pay_window",
@@ -503,6 +743,66 @@
       "yaw": 0
     },
     {
+      "name": "sell_l10_ne",
+      "pitch": 0,
+      "pos": [
+        46,
+        28,
+        -47
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l10_nw",
+      "pitch": 0,
+      "pos": [
+        -46,
+        28,
+        -47
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l10_se",
+      "pitch": 0,
+      "pos": [
+        46,
+        28,
+        47
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l10_sw",
+      "pitch": 0,
+      "pos": [
+        -46,
+        28,
+        47
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
       "name": "sell_l11_e",
       "pitch": 0,
       "pos": [
@@ -554,6 +854,66 @@
         -60,
         8,
         0
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l12_ne",
+      "pitch": 0,
+      "pos": [
+        37,
+        -12,
+        -39
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l12_nw",
+      "pitch": 0,
+      "pos": [
+        -39,
+        -12,
+        -38
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l12_se",
+      "pitch": 0,
+      "pos": [
+        39,
+        -12,
+        38
+      ],
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit",
+      "yaw": 0
+    },
+    {
+      "name": "sell_l12_sw",
+      "pitch": 0,
+      "pos": [
+        -39,
+        -12,
+        37
       ],
       "tags": [
         "pay_window",

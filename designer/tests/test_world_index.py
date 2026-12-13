@@ -12,6 +12,7 @@ from designer.builders.mine_spec import MineSpec
 from designer.config import PROJECT_ROOT
 from designer.region import Bounds
 from designer.world_index import Location, NamedRegion, WorldEntry, WorldIndex
+from tests.test_pit_pay_windows_corner import MIDDLE
 
 SPEC_WORLDS = {"mine_a", "mine_b", "mine_c", "lumber", "quarry", "farm", "contested", "plots", "pit"}
 LEVEL_ZONES = ("lumber", "mine_a", "mine_b", "mine_c", "quarry", "farm")
@@ -90,6 +91,7 @@ def test_the_pit_sell_and_rankup_points_are_the_pit_index_points(index: WorldInd
             for n, (y, d) in {1: (208, 120), 3: (168, 108), 5: (128, 96), 7: (88, 84), 9: (48, 72), 11: (8, 60), 13: (-32, 48), 14: (-52, 42)}.items()
             for k, p in {"s": [0, y, d], "w": [-d, y, 0], "n": [0, y, -d], "e": [d, y, 0]}.items()
         },
+        **{name: ("pit", list(at), ["pay_window", "sell"]) for name, at in MIDDLE.items()},
     }
     assert [index.resolve(n).yaw for n in ("portal_lumber_out", "portal_quarry_out", "portal_farm_out")] == [180, 180, 180]
 
@@ -161,7 +163,7 @@ def test_save_is_byte_stable_and_name_ordered(index: WorldIndex, tmp_path: Path)
     assert first == other.save(tmp_path / "b.json", updated=STAMP).read_bytes()
     assert first == WorldIndex.load(tmp_path / "a.json").save(tmp_path / "c.json", updated=STAMP).read_bytes()
     assert b"\r" not in first and first.endswith(b"}\n")
-    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_rim", "farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_l01_e", "sell_l01_n", "sell_l01_s", "sell_l01_w", "sell_l03_e", "sell_l03_n", "sell_l03_s", "sell_l03_w", "sell_l05_e", "sell_l05_n", "sell_l05_s", "sell_l05_w", "sell_l07_e", "sell_l07_n", "sell_l07_s", "sell_l07_w", "sell_l09_e", "sell_l09_n", "sell_l09_s", "sell_l09_w", "sell_l11_e", "sell_l11_n", "sell_l11_s", "sell_l11_w", "sell_l13_e", "sell_l13_n", "sell_l13_s", "sell_l13_w", "sell_l14_e", "sell_l14_n", "sell_l14_s", "sell_l14_w", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
+    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_rim", "farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_l01_e", "sell_l01_n", "sell_l01_s", "sell_l01_w", "sell_l02_ne", "sell_l02_nw", "sell_l02_se", "sell_l02_sw", "sell_l03_e", "sell_l03_n", "sell_l03_s", "sell_l03_w", "sell_l04_ne", "sell_l04_nw", "sell_l04_se", "sell_l04_sw", "sell_l05_e", "sell_l05_n", "sell_l05_s", "sell_l05_w", "sell_l06_ne", "sell_l06_nw", "sell_l06_se", "sell_l06_sw", "sell_l07_e", "sell_l07_n", "sell_l07_s", "sell_l07_w", "sell_l08_ne", "sell_l08_nw", "sell_l08_se", "sell_l08_sw", "sell_l09_e", "sell_l09_n", "sell_l09_s", "sell_l09_w", "sell_l10_ne", "sell_l10_nw", "sell_l10_se", "sell_l10_sw", "sell_l11_e", "sell_l11_n", "sell_l11_s", "sell_l11_w", "sell_l12_ne", "sell_l12_nw", "sell_l12_se", "sell_l12_sw", "sell_l13_e", "sell_l13_n", "sell_l13_s", "sell_l13_w", "sell_l14_e", "sell_l14_n", "sell_l14_s", "sell_l14_w", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
 
     index.save(tmp_path / "now.json")
     assert datetime.fromisoformat(index.updated).tzinfo is not None
