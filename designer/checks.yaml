@@ -518,8 +518,9 @@ checks:
     margin: 4
     jump: false
   # Mine 1's mouths and half steps (specs/pit_mine1.json): over each bridge and through the mouth onto the bed,
-  # round the walkway past each mouth, and up each contested-mine stair. Those start at -55, the lowest y that keeps the box
-  # the check reads inside the recipe's.
+  # round the walkway past each mouth, and up each contested-mine stair. The stair walks start at -55 over the rim, the lowest y
+  # that keeps the box the check reads inside the recipe's; the check snaps the start onto the tread at -56 under the rim, so the
+  # rim's half step is part of the walk.
   - check: path_exists
     id: pit_walk_mine1_bridge_east
     zone: pit
@@ -540,7 +541,7 @@ checks:
     id: pit_walk_contested_out_east
     zone: pit
     world: pit
-    from: "13,-55,0"
+    from: "15,-55,0"
     to: "25,-52,0"
     margin: 16
     jump: false
@@ -564,7 +565,7 @@ checks:
     id: pit_walk_contested_out_west
     zone: pit
     world: pit
-    from: "-13,-55,0"
+    from: "-16,-55,0"
     to: "-25,-52,0"
     margin: 16
     jump: false
@@ -588,7 +589,7 @@ checks:
     id: pit_walk_contested_out_south
     zone: pit
     world: pit
-    from: "0,-55,13"
+    from: "0,-55,15"
     to: "0,-52,25"
     margin: 16
     jump: false
@@ -612,7 +613,7 @@ checks:
     id: pit_walk_contested_out_north
     zone: pit
     world: pit
-    from: "0,-55,-13"
+    from: "0,-55,-16"
     to: "0,-52,-25"
     margin: 16
     jump: false
