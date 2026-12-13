@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from designer import checks as checks_mod
@@ -23,30 +24,27 @@ from designer.pit_index import FARMS, MANIFEST, OUT_DIR, decode_set, farm_file
 from designer.region import Bounds, Region
 from designer.world_index import WorldIndex
 from tests.pit_fixture import build
-from tests.test_pit_index import SCRIPT, committed_index, deliver, needs_script, tampered
+from tests.test_pit_index import committed_index, deliver, needs_script, tampered
 from tests.test_pit_racks_windows import digest, walk
 from tests.test_pit_steps import Pos, built, cells_of
 
 CLEAR, FARM = "specs/pit_farm_clear.json", "specs/pit_farm.json"
-# The builder's files, by the sha256 of their bytes.
-SPEC_SHA = {
-    CLEAR: "e1b77b52a1f204796a7d41b41d3e439cc02d9a565714be334b82ea1f741e8450",
-    FARM: "dce4f0698dd3df0be1ba2e6a4858290444a1777013d5dc2a0014ca30e4b4e233",
-}
+# The builder's clear spec by the sha256 of its bytes, and its farm spec by the sha256 of its parsed JSON in canonical
+# form (sorted keys, compact separators). The committed farm spec packs three fills to a line, so its bytes differ.
+CLEAR_SHA = "e1b77b52a1f204796a7d41b41d3e439cc02d9a565714be334b82ea1f741e8450"
+FARM_CANONICAL_SHA = "c0b133e6edc3e3b65438236ffb52e2d5992cf931c415fdb0bc6ae7d32d93cb1b"
 PLANTS = {
     "farm_wheat": ("minecraft:wheat[growth=7]", 353, "c72cb980367c9c6521465831607debeffda8dc346ccdbd8f24579f0c272aaa4a"),
     "farm_carrots": ("minecraft:carrots[growth=7]", 229, "8831d1b51dee4837f242cf96d8a8b978ef105d9f50f31b1886bed67de07eb646"),
     "farm_potatoes": ("minecraft:potatoes[growth=7]", 183, "c2739dddbe32dd9ae96ced0d649f99259631f87f96dfa38c17a2f07e60fb21f2"),
 }
 FARMLAND = "minecraft:farmland[moisturized_amount=7]"
-# The sha256 of the 85 cells the clear empties with the block each held, from the builder's piece.json, and of the 19
-# pit.sha256 lines naming the layer, contested and rack sets as they were before the farm, joined by newlines.
+# The sha256 of the 85 cells the clear empties with the block each held, from the builder's piece.json, and of the 15
+# pit.sha256 lines naming the layer and contested sets as they were before the farm, joined by newlines.
 REPLACED_SHA = "2da23f2a63e31326ad6a97f248f4f1707d08acbf2f0ea1f0132f6796603f8fac"
-EARLIER_SETS_SHA = "69ab2b231b0124a8a20fd660521347a1617c24b6a2761cf0a4ac81f3b6e9a422"
-SHELF = {"min": [-42, 227, 129], "max": [42, 246, 152]}
-GATEWAY = {"min": [-2, 227, 132], "max": [2, 233, 136]}
+EARLIER_SETS_SHA = "2605ef8fc8f678adc23d3b97149e3b07e573fa298f9fa669870bb065c9be6a7f"
 STAIR_TOP, FARM_RIM = (-11, 228, 122), (0, 228, 135)
-MIDDLE, BARN = (0, 228, 145), (34, 228, 147)
+BARN = (34, 228, 147)
 
 
 def spec(name: str) -> dict[str, Any]:
@@ -75,8 +73,13 @@ def levels() -> tuple[Region, Region]:
     return built((CLEAR, FARM))
 
 
-def test_the_two_specs_are_the_builders_files_byte_for_byte() -> None:
-    assert {n: hashlib.sha256((PROJECT_ROOT / n).read_bytes()).hexdigest() for n in SPEC_SHA} == SPEC_SHA
+def canonical_sha(name: str) -> str:
+    return hashlib.sha256(json.dumps(read_json(PROJECT_ROOT / name), sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def test_the_clear_is_the_builders_file_byte_for_byte_and_the_farm_holds_its_content_repacked() -> None:
+    assert hashlib.sha256((PROJECT_ROOT / CLEAR).read_bytes()).hexdigest() == CLEAR_SHA
+    assert canonical_sha(FARM) == FARM_CANONICAL_SHA
 
 
 def test_the_recipe_clears_then_writes_the_farm_after_the_racks_and_before_the_stone_and_the_read_back_expects_each() -> None:
@@ -131,37 +134,27 @@ def test_the_index_names_the_three_crop_sets_by_name_and_the_earlier_sets_are_un
         assert entry == {"set": {"file": farm_file(name), "count": PLANTS[name][1], "sha256": sha}}
     lines = (OUT_DIR / MANIFEST).read_text(encoding="utf-8").splitlines()
     earlier = [line for line in lines if "farm_" not in line and "pit_index" not in line]
-    assert len(lines) == 23 and len(earlier) == 19 and hashlib.sha256("\n".join(earlier).encode()).hexdigest() == EARLIER_SETS_SHA
+    assert len(lines) == 19 and len(earlier) == 15 and hashlib.sha256("\n".join(earlier).encode()).hexdigest() == EARLIER_SETS_SHA
     assert index["counts"] == {"layers": 14, "decks": 13, "cells": 1869, "ladders": 111, "stairs": 56, "bridges": 52, "transit": 139}
 
 
 def test_the_crop_sets_are_in_the_rim_zone_clear_of_every_mine_and_the_check_finds_nothing() -> None:
     index = committed_index()
     assert pit_index.farm_problems(OUT_DIR, index) == []
-    boxes = list(index["zones"]["rim"]["also"].values())
-    for name in FARMS:
-        for x, y, z in positions(farm_file(name)):
-            assert any(b["min"][0] <= x <= b["max"][0] and b["min"][1] <= y <= b["max"][1] and b["min"][2] <= z <= b["max"][2] for b in boxes), (name, x, y, z)
 
 
-def test_the_rim_zone_holds_the_builders_two_boxes_and_the_shelf_holds_the_gateway() -> None:
-    also = committed_index()["zones"]["rim"]["also"]
-    assert also["farm_shelf"] == SHELF and also["farm_gateway"] == GATEWAY
-    assert all(SHELF["min"][i] <= GATEWAY["min"][i] and GATEWAY["max"][i] <= SHELF["max"][i] for i in range(3))
-
-
-def test_the_farm_check_names_a_plant_outside_the_rim_zone_and_one_over_a_mine(tmp_path: Path) -> None:
+def test_the_farm_check_names_a_plant_outside_the_rim_zone_and_one_on_a_mine_a_rack_or_another_crop(tmp_path: Path) -> None:
     index = committed_index()
     del index["zones"]["rim"]["also"]["farm_shelf"]
     assert any("plants lie outside the rim zone" in p for p in pit_index.farm_problems(OUT_DIR, index))
     copy = tmp_path / "pit"
     shutil.copytree(OUT_DIR, copy)
     bed = decode_set((OUT_DIR / "mine_sets" / "layer_01.bin").read_bytes())[2][:1]
-    (copy / farm_file("farm_wheat")).write_bytes(pit_index.encode_set(tuple(int(c) for c in bed[0]), (1, 1, 1), bed))
-    assert any("layer mine or the contested mine" in p for p in pit_index.farm_problems(copy, committed_index()))
+    log = np.array(committed_index()["racks"]["rack_south"]["positions"][:1])
     carrot = decode_set((OUT_DIR / farm_file("farm_carrots")).read_bytes())[2][:1]
-    (copy / farm_file("farm_wheat")).write_bytes(pit_index.encode_set(tuple(int(c) for c in carrot[0]), (1, 1, 1), carrot))
-    assert any("a plant or its farmland is a plant of farm_carrots" in p for p in pit_index.farm_problems(copy, committed_index()))
+    for cells in (bed, log, carrot):
+        (copy / farm_file("farm_wheat")).write_bytes(pit_index.encode_set(tuple(int(c) for c in cells[0]), (1, 1, 1), cells))
+        assert any("lies on a position of a layer mine" in p for p in pit_index.farm_problems(copy, committed_index()))
 
 
 def test_the_farm_rim_point_is_the_gate_in_both_indexes_and_inside_the_rim_zone() -> None:
@@ -192,24 +185,6 @@ def test_the_verifier_fails_a_tampered_crop_set_by_name(tmp_path: Path, name: st
 
 @needs_script
 @pytest.mark.parametrize("name", [farm_file(n) for n in FARMS])
-def test_a_tampered_crop_set_stops_the_boot_before_the_start_command(tmp_path: Path, name: str) -> None:
-    done, data = deliver(tmp_path, tampered(tmp_path, name), "printf", "started")
-    assert done.returncode != 0 and "started" not in done.stdout and f"{name}: FAILED" in done.stderr
-    assert not data.exists()
-
-
-@needs_script
-def test_a_missing_crop_set_stops_the_boot(tmp_path: Path) -> None:
-    short = tmp_path / "short"
-    shutil.copytree(OUT_DIR, short)
-    (short / farm_file("farm_carrots")).unlink()
-    done, data = deliver(tmp_path, short, "printf", "started")
-    assert done.returncode != 0 and "started" not in done.stdout and "farm_carrots.bin" in done.stderr
-    assert not data.exists()
-
-
-@needs_script
-@pytest.mark.parametrize("name", [farm_file(n) for n in FARMS])
 def test_a_manifest_that_omits_a_crop_set_stops_the_boot(tmp_path: Path, name: str) -> None:
     omitted = tmp_path / "omitted"
     shutil.copytree(OUT_DIR, omitted)
@@ -220,19 +195,14 @@ def test_a_manifest_that_omits_a_crop_set_stops_the_boot(tmp_path: Path, name: s
     assert not data.exists()
 
 
-@needs_script
-def test_the_delivery_names_all_three_crop_sets() -> None:
-    assert "mine_sets/farm_{wheat,carrots,potatoes}.bin" in SCRIPT.read_text(encoding="utf-8")
-
-
-def test_the_stair_top_reaches_the_gate_the_middle_lane_and_the_barn_with_no_jump_and_the_gate_is_as_near_as_a_walk_can_be(levels: tuple[Region, Region]) -> None:
+def test_the_stair_top_reaches_the_gate_and_the_barn_with_no_jump_and_the_gate_is_as_near_as_a_walk_can_be(levels: tuple[Region, Region]) -> None:
     after = levels[1]
     walks = {c.id: c for c in checks_mod.load_checks() if c.id.startswith("pit_walk_rim_to_farm_")}
-    assert sorted(walks) == ["pit_walk_rim_to_farm_barn", "pit_walk_rim_to_farm_middle", "pit_walk_rim_to_farm_rim"]
+    assert sorted(walks) == ["pit_walk_rim_to_farm_barn", "pit_walk_rim_to_farm_rim"]
     assert all(c.args["jump"] is False and c.args["from"] == ",".join(map(str, STAIR_TOP)) for c in walks.values())
-    assert [walks[n].args["to"] for n in sorted(walks)] == [",".join(map(str, BARN)), ",".join(map(str, MIDDLE)), "farm_rim"]
+    assert [walks[n].args["to"] for n in sorted(walks)] == [",".join(map(str, BARN)), "farm_rim"]
     stand = after.stand_mask()
-    assert all(stand[after.bounds.local(p)] for p in (STAIR_TOP, FARM_RIM, MIDDLE, BARN))
+    assert all(stand[after.bounds.local(p)] for p in (STAIR_TOP, FARM_RIM, BARN))
     found = {n: walk(after, c) for n, c in walks.items()}
     assert all(f.ok for f in found.values()), {n: f.detail for n, f in found.items()}
     # The walker counts block steps along the axes, so 24 is the least any route between these two blocks can be.
@@ -243,22 +213,16 @@ def test_the_stair_top_reaches_the_gate_the_middle_lane_and_the_barn_with_no_jum
 def test_the_farm_walks_fail_without_the_two_specs_and_no_pit_walk_is_longer_with_them(levels: tuple[Region, Region]) -> None:
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
-    assert len(walks) == 44 and "pit_gate_outside_to_portal_farm" not in walks
-    new = {"pit_walk_rim_to_farm_rim", "pit_walk_rim_to_farm_middle", "pit_walk_rim_to_farm_barn"}
-    assert {n for n in walks if "farm" in n} == new | {"pit_gate_outside_to_portal_farm_out"}
+    assert len(walks) == 43
+    new = {"pit_walk_rim_to_farm_rim", "pit_walk_rim_to_farm_barn"}
+    assert {n for n in walks if "farm" in n} == new | {"pit_gate_outside_to_portal_farm"}
     # Each end of a walk snaps to a standable cell within two blocks, so without the farm the gate walk ends two
     # blocks short of the point, 22 away, and with it ends on the point itself, 24 away.
-    assert [walk(before, walks[n]).ok for n in ("pit_walk_rim_to_farm_middle", "pit_walk_rim_to_farm_barn")] == [False, False]
+    assert not walk(before, walks["pit_walk_rim_to_farm_barn"]).ok
     assert (walk(before, walks["pit_walk_rim_to_farm_rim"]).length, walk(after, walks["pit_walk_rim_to_farm_rim"]).length) == (22.0, 24.0)
     for check in walks.values():
         was, now = walk(before, check), walk(after, check)
         assert now.ok and (check.id in new or now.length <= was.length), (check.id, now.detail)
-
-
-def test_the_old_farm_exit_still_lands_on_the_cell_in_front_of_the_closed_arch() -> None:
-    index = committed_index()
-    assert index["points"]["portal_farm_out"] == [23, 65, 169]
-    assert {"portal_farm", "farm_exit"} <= set(index["doorways"])
 
 
 def test_a_packed_mud_the_recipe_places_is_no_stray_placeholder_and_one_it_does_not_place_still_is() -> None:

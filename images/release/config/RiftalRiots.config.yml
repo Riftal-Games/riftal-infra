@@ -28,18 +28,18 @@ pit:
 
 # The unstable ore, design plan §6.2: a reset swaps one ore named on the left
 # for its twin on the right, which must share the ore's block class so it
-# drops what the ore drops. The plugin refuses to enable otherwise.
+# drops what the ore drops. The plugin refuses to enable otherwise. Gold ore has
+# no twin: deepslate_gold_ore is spec 035's charged ore, in the pack's texture.
 unstable_ore:
   # docs/tuning-numbers.md "Unstable ore spawn rate", in percent of resets.
   spawn_percent: 100
   # riots/docs/tuning-numbers.md
-  search_attempts: 64
+  search_attempts: 256
   looks_like:
     "minecraft:coal_ore": "minecraft:deepslate_coal_ore"
     "minecraft:copper_ore": "minecraft:deepslate_copper_ore"
     "minecraft:iron_ore": "minecraft:deepslate_iron_ore"
     "minecraft:lapis_lazuli_ore": "minecraft:deepslate_lapis_lazuli_ore"
-    "minecraft:gold_ore": "minecraft:deepslate_gold_ore"
     "minecraft:redstone_ore": "minecraft:deepslate_redstone_ore"
     "minecraft:diamond_ore": "minecraft:deepslate_diamond_ore"
     "minecraft:emerald_ore": "minecraft:deepslate_emerald_ore"
@@ -55,3 +55,18 @@ riot:
   yield_multiplier: 2
   # riots/docs/tuning-numbers.md
   clock_ticks: 20
+
+# riftal-game#2112: a player hit that lands keeps both players in combat this
+# long. Quitting in combat is a death at the logout spot, and the auction
+# house and the gang vault refuse items meanwhile. 15 is the issue's
+# placeholder, not yet a docs/tuning-numbers.md row.
+combat_tag:
+  seconds: 15
+
+# Spec 039's riot.warning state, by pit layer or box mine, through the
+# alarm, and spec 030's riot.active, by pit layer, through the window:
+# renewed every renew_seconds, and lapsing lease_seconds after the last
+# renewal, so a stopped riots clears them. riots/docs/tuning-numbers.md
+effects:
+  renew_seconds: 5
+  lease_seconds: 15

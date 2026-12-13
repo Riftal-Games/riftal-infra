@@ -196,8 +196,7 @@ def _placed(
 ) -> tuple[dict[str, int], list[Problem], int, list[Problem]]:
     """Cells of ``bases`` in each ``(label, box, wanted)``, the boxes that miss their count, then every cell outside all of them.
 
-    ``own`` holds a box and a mask of the cells in it that the recipe fills with a block of ``bases`` itself, which are
-    not the source's and are left out of the cells outside the boxes.
+    Cells ``own`` marks, which the recipe fills with a block of ``bases`` itself, are not counted as outside.
     """
     mask = np.isin(view.region.blocks, view.indices(bases))
     got: dict[str, int] = {}
@@ -215,10 +214,8 @@ def _placed(
 
 
 def _filled(view: View, ref: Handoff, docs: Cells, base: str) -> list[tuple[Bounds, np.ndarray]]:
-    """Each recipe addition of ``base``: its box inside the read-back and which cells of it the addition fills.
-
-    An addition fills a cell the source holds as air, or a removal empties, and no earlier addition took.
-    """
+    """Each recipe addition of ``base``: its box in the read-back and the cells of it the addition fills, which are
+    those the source holds as air or a removal empties and no earlier addition took."""
     out = []
     for i, (box, block) in enumerate(ref.additions):
         if parse_name(block)[0] != base or (inside := view.region.bounds.intersect(box)) is None:

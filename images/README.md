@@ -166,8 +166,8 @@ started without the mount stops before PocketMine does, naming the path. A `wslc
 index delivery. It checks every file against `pit.sha256`, stops the boot naming
 any that differs or is missing, then copies `pit_index.json` into
 `/data/plugin_data/RiftalMines/`, `RiftalRanks/`, `RiftalCells/`, `RiftalGangs/`,
-`RiftalRiots/` and `RiftalEffects/`, with all 22 sets (`mine_sets/layer_01.bin` to `layer_14.bin`,
-`contested.bin`, `rack_south.bin`, `_west`, `_north`, `_east` and `farm_wheat.bin`, `_carrots`, `_potatoes`) beside it in each. RiftalCustody gets no file (spec 026,
+`RiftalRiots/` and `RiftalEffects/`, with all 18 sets (`mine_sets/layer_01.bin` to `layer_14.bin`,
+`contested.bin` and `farm_wheat.bin`, `_carrots`, `_potatoes`) beside it in each. RiftalCustody gets no file (spec 026,
 ADR 014 item 4). A `wslc run` of either instance needs the same `-v` and command.
 
 ## The built levels
@@ -201,9 +201,8 @@ is seeded with the built level on the next boot. `lumber`, `mine_a`, `mine_b`,
 name them. A `riftal-world` that booted when `mine_a` was the default already
 holds a generated `mine_a`, which the step leaves alone; the built one reaches it
 through `../deploy/LEVEL-REPLACE.md`, an operator procedure. A player reaches
-the lumber yard and quarry from the pit, and comes back, only through the
-doorways in `RiftalMines`' config. The pit's east arch to `farm` is bricked up, so no
-player walks there; the zone stays seeded here for scenarios that name it.
+the lumber yard, quarry and farm from the pit, and comes back, only through the
+doorways in `RiftalMines`' config.
 
 `riftal-pm`'s `devtools/instance-shape.js` mirrors `instance`'s command, mount
 destinations and environment names for the `wslc` bring-up, so a change to any

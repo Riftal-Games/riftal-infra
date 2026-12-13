@@ -189,7 +189,7 @@ its root password from the first start of an empty volume.
 The launch roster in `instances/alpha/instance.env` is `RiftalMines RiftalRanks
 RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil
 RiftalLogo RiftalRares RiftalWelcome RiftalEnchants`, over the levels
-`pit lumber quarry plots`. Every plugin in it but `RiftalAnvil`,
+`pit lumber quarry farm plots`. Every plugin in it but `RiftalAnvil`,
 `RiftalLogo` and `RiftalEnchants` has a login, and the start command refuses
 the boot while one of those logins' secrets is missing. The file above holds
 all of them, and the three logins of the always-on `RiftalAccounts`,
