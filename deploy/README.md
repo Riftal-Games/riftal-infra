@@ -1076,6 +1076,14 @@ studio's `check-icons.cjs`. It refuses an item icon that is missing, blank, not
 to another; there is no exemption for an icon meant to repeat. Generated packs
 in the self-test keep proving it can fail.
 
+**The sky.** The items pack ships `textures/environment/clouds.png`, 256 x 256,
+every pixel (255,255,255,1), which is the client's own clear-sky value: the
+client draws no cloud where the map holds it. Clouds sit at the height of layers
+1 and 2, inside the pit, and read from a terrace as a white floor. A new studio
+export must keep that file, and no listed pack may describe a block the server
+does not register, so the clay kiln stays out of `bbstudio_RP.mcpack`. The
+self-test pins both.
+
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
 edges only (every pixel opaque or clear), then raise the version and write the
