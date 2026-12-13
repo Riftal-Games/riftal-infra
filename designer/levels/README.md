@@ -97,6 +97,10 @@ read and written by `designer/level.py`.
   repacked to three fills a line, follow it: the south rim's market, pay desk, board, rank spire
   and smithy, then five furnaces in the gate hall and on layer 12's south balcony. The index's
   `station_*` points stand on them, and `world_index.json`'s `sell_rim_desk` is the desk.
+  `pit_guide_line_l01_clear.json` and `pit_guide_line_l01.json`, the builder's files (repacked to
+  twelve fills a line), run last of the fill steps: a pale strip of polished diorite with a
+  shroomlight every few blocks, flush in layer 1's walkway at y 207, turning in at each bridge to an
+  arrow. The clear empties exactly the 1,055 cells the line then fills.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged

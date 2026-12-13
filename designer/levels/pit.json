@@ -35,6 +35,8 @@
     {"build": "fill_box", "spec": "specs/pit_south_rim_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_south_rim.json"},
     {"build": "fill_box", "spec": "specs/pit_furnaces.json"},
+    {"build": "fill_box", "spec": "specs/pit_guide_line_l01_clear.json"},
+    {"build": "fill_box", "spec": "specs/pit_guide_line_l01.json"},
     {"build": "fill_sets", "spec": "specs/pit_stone.json"}
   ]
 }
