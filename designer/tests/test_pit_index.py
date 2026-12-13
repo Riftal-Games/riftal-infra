@@ -1,4 +1,4 @@
-"""The pit index, its 19 position sets and their delivery before the server starts (riftal-infra#1507)."""
+"""The pit index, the 15 mine position sets and their delivery before the server starts (riftal-infra#1507)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import pytest
 
 from designer import mcstructure, pit_index
 from designer.pit_census import SOURCE_DIR, read_json
-from designer.pit_index import CONTESTED, CONTESTED_PLACEHOLDER, MANIFEST, OUT_DIR, PLACEHOLDER, RACKS, PitIndexError, decode_set, encode_set, rack_file, set_name
+from designer.pit_index import CONTESTED, CONTESTED_PLACEHOLDER, MANIFEST, OUT_DIR, PLACEHOLDER, PitIndexError, decode_set, encode_set, set_name
 from designer.structure import StructureSpec
 from tests import test_structure
 from tests.test_structure import structure_bytes
@@ -25,7 +25,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "images" / "plugins" / "deliver-p
 BED_BLOCKS = [19140, 17916, 16668, 15492, 14388, 13356, 12324, 11292, 10404, 9348, 8508, 7740, 6900, 11718]
 CONTESTED_BLOCKS = 5824
 INDEX_PLUGINS = ("RiftalMines", "RiftalRanks", "RiftalCells", "RiftalGangs", "RiftalRiots", "RiftalEffects", "RiftalRares", "RiftalWelcome")
-SETS = (*(set_name(layer) for layer in range(1, 15)), CONTESTED, *map(rack_file, RACKS))
+SETS = (*(set_name(layer) for layer in range(1, 15)), CONTESTED)
 # Bits 0, 3, 10, 17 and 20 of a 4 x 2 x 3 box at (10, 60, -3), i = ((y - oy) * 3 + (z - oz)) * 4 + (x - ox), worked by hand.
 FIXTURE_POINTS = [(10, 60, -3), (13, 60, -3), (12, 60, -1), (11, 61, -2), (10, 61, -1)]
 
@@ -157,7 +157,7 @@ def tampered(tmp_path: Path, name: str) -> Path:
     return copy
 
 
-@pytest.mark.parametrize("name", [set_name(3), CONTESTED, rack_file("rack_north"), "pit_index.json"])
+@pytest.mark.parametrize("name", [set_name(3), CONTESTED, "pit_index.json"])
 def test_the_verifier_fails_a_tampered_file_by_name(tmp_path: Path, name: str) -> None:
     problems = pit_index.verify(tampered(tmp_path, name))
     assert len(problems) == 1
@@ -179,7 +179,7 @@ def deliver(tmp_path: Path, pit: Path, *command: str) -> tuple[subprocess.Comple
 
 
 @needs_script
-def test_a_boot_delivers_the_index_and_all_19_sets_to_every_reader_then_starts(tmp_path: Path) -> None:
+def test_a_boot_delivers_the_index_and_all_15_sets_to_every_reader_then_starts(tmp_path: Path) -> None:
     done, data = deliver(tmp_path, OUT_DIR, "printf", "%s|", "started")
     assert (done.returncode, done.stdout) == (0, "started|")
     assert sorted(p.name for p in data.iterdir()) == sorted(INDEX_PLUGINS)
@@ -188,12 +188,12 @@ def test_a_boot_delivers_the_index_and_all_19_sets_to_every_reader_then_starts(t
         for name in SETS:
             assert (data / plugin / name).read_bytes() == (OUT_DIR / name).read_bytes()
         assert sorted(p.name for p in (data / plugin).iterdir()) == ["mine_sets", "pit_index.json"]
-        assert len(list((data / plugin / "mine_sets").iterdir())) == 19
+        assert len(list((data / plugin / "mine_sets").iterdir())) == 15
     assert not (data / "RiftalCustody").exists()
 
 
 @needs_script
-@pytest.mark.parametrize("name", [set_name(3), set_name(14), CONTESTED, rack_file("rack_east"), "pit_index.json"])
+@pytest.mark.parametrize("name", [set_name(3), set_name(14), CONTESTED, "pit_index.json"])
 def test_a_tampered_file_stops_the_boot_before_the_start_command_and_delivers_nothing(tmp_path: Path, name: str) -> None:
     done, data = deliver(tmp_path, tampered(tmp_path, name), "printf", "started")
     assert done.returncode != 0
@@ -207,10 +207,9 @@ def test_a_missing_set_or_manifest_stops_the_boot(tmp_path: Path) -> None:
     short = tmp_path / "short"
     shutil.copytree(OUT_DIR, short)
     (short / set_name(9)).unlink()
-    (short / rack_file("rack_south")).unlink()
     done, data = deliver(tmp_path, short, "printf", "started")
     assert done.returncode != 0 and "started" not in done.stdout
-    assert "layer_09.bin" in done.stderr and "rack_south.bin" in done.stderr
+    assert "layer_09.bin" in done.stderr
     assert not data.exists()
     bare = tmp_path / "bare"
     bare.mkdir()
@@ -219,14 +218,13 @@ def test_a_missing_set_or_manifest_stops_the_boot(tmp_path: Path) -> None:
 
 
 @needs_script
-@pytest.mark.parametrize("name", [set_name(5), rack_file("rack_west")])
-def test_a_manifest_that_omits_a_set_stops_the_boot(tmp_path: Path, name: str) -> None:
+def test_a_manifest_that_omits_a_set_stops_the_boot(tmp_path: Path) -> None:
     omitted = tmp_path / "omitted"
     shutil.copytree(OUT_DIR, omitted)
     lines = (omitted / MANIFEST).read_text(encoding="utf-8").splitlines(keepends=True)
-    (omitted / MANIFEST).write_text("".join(line for line in lines if name not in line), encoding="utf-8", newline="\n")
+    (omitted / MANIFEST).write_text("".join(line for line in lines if "layer_05" not in line), encoding="utf-8", newline="\n")
     done, data = deliver(tmp_path, omitted, "printf", "started")
-    assert done.returncode != 0 and f"{name} is not named" in done.stderr
+    assert done.returncode != 0 and "mine_sets/layer_05.bin is not named" in done.stderr
     assert not data.exists()
 
 
@@ -347,7 +345,7 @@ NAMED_PLACES = [
     ("points", "board_gate_hall"), ("points", "board_rim_south"), ("doorways", "portal_lumber"),
     ("landings", "landing_1_east"), ("landings", "landing_1_north"), ("landings", "landing_1_south"), ("landings", "landing_1_west"),
     ("points", "sell_rim"), ("points", "rankup_rim"), ("points", "forge_rim_south"), ("points", "forge_gate_hall"),
-    ("points", "rack_south"), ("points", "rack_west"), ("points", "rack_north"), ("points", "rack_east"),
+    ("racks", "rack_south"), ("racks", "rack_west"), ("racks", "rack_north"), ("racks", "rack_east"),
 ]
 ZONE_OF = {name: zone for _, name, zone in pit_index.PLACES}
 

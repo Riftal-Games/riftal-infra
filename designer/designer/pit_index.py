@@ -1,13 +1,12 @@
-"""The pit index and its 19 position sets (pit plan 6.1 and 15.1 item 8, spec 026).
+"""The pit index and the 15 mine position sets (pit plan 6.1 and 15.1 item 8, spec 026).
 
 ``designer/pit/`` holds what an instance receives at boot: ``pit_index.json`` in world
-coordinates, ``mine_sets/layer_01.bin`` to ``layer_14.bin``, ``contested.bin``, ``rack_south.bin``,
-``rack_west.bin``, ``rack_north.bin`` and ``rack_east.bin``, and
+coordinates, ``mine_sets/layer_01.bin`` to ``layer_14.bin`` and ``contested.bin``, and
 ``pit.sha256``, the ``sha256sum`` manifest ``images/plugins/deliver-pit-index.sh`` checks before
 it copies anything. Layers 1 to 13 are the ``packed_mud`` of each deck's bed, layer 14 the floor
 ring, and ``contested.bin`` the ``terracotta`` of the contested cylinder, all of the pinned
-structure: the same bytes ``pit_matches_handoff`` checks 02 to 04 hold the built level to. A rack's
-set is the upright oak logs ``specs/pit_prop_racks.json`` places in its box, and no other block of it.
+structure: the same bytes ``pit_matches_handoff`` checks 02 to 04 hold the built level to. The index's
+``racks`` list each log rack's upright oak logs, from ``specs/pit_prop_racks.json``, in the order of the builder's piece.
 
     python -m designer.pit_index write    # regenerate designer/pit/ from designer/sources/
     python -m designer.pit_index check    # regenerate and compare with the committed files, then the named places and the ore count
@@ -60,7 +59,7 @@ PLACES = (
     ("points", "rankup_rim", "rim_south"),
     ("doorways", "portal_lumber", "rim"),
     *(("landings", f"landing_1_{bearing}", "deck_1") for bearing in ("east", "north", "south", "west")),
-    *(("points", rack, "deck_1") for rack in RACKS),
+    *(("racks", rack, "deck_1") for rack in RACKS),
 )
 
 Vec = tuple[int, int, int]
@@ -72,10 +71,6 @@ class PitIndexError(ValueError):
 
 def set_name(layer: int) -> str:
     return f"mine_sets/layer_{layer:02d}.bin"
-
-
-def rack_file(name: str) -> str:
-    return f"mine_sets/{name}.bin"
 
 
 def encode_set(origin: Vec, size: Vec, points: np.ndarray) -> bytes:
@@ -206,8 +201,11 @@ def _w(pos: list[int], origin: Vec) -> list[int]:
     return [pos[0] + origin[0], pos[1] + origin[1], pos[2] + origin[2]]
 
 
-def rack_files(layout: dict[str, Any], spec: dict[str, Any], origin: Vec) -> dict[str, bytes]:
-    """One set file per rack: each cell the spec's fills of the rack block place, in the one rack box that holds it."""
+def rack_entries(layout: dict[str, Any], spec: dict[str, Any], origin: Vec) -> dict[str, dict[str, Any]]:
+    """Each rack's ``point``, ``count`` and ``positions``: the cells the spec's fills of the rack block place in its box.
+
+    Positions run ascending x, then y, then z, which is the order of the builder's piece.
+    """
     racks = layout["racks"]
     grids = [
         np.mgrid[tuple(slice(lo, hi + 1) for lo, hi in zip(fill["bounds"]["min"], fill["bounds"]["max"], strict=True))].reshape(3, -1).T
@@ -215,16 +213,21 @@ def rack_files(layout: dict[str, Any], spec: dict[str, Any], origin: Vec) -> dic
         if fill["block"] == racks["block"]
     ]
     logs = np.concatenate(grids) if grids else np.zeros((0, 3), dtype=np.int64)
+    if len(np.unique(logs, axis=0)) != len(logs):
+        raise PitIndexError("the spec places a log twice")
     claimed = np.zeros(len(logs), dtype=np.int64)
-    files: dict[str, bytes] = {}
+    out: dict[str, dict[str, Any]] = {}
     for name in RACKS:
-        low, high = _w(racks["boxes"][name]["min"], origin), _w(racks["boxes"][name]["max"], origin)
+        box = racks["boxes"][name]
+        low, high = _w(box["min"], origin), _w(box["max"], origin)
         inside = ((logs >= low) & (logs <= high)).all(axis=1)
-        files[rack_file(name)] = encode_set(tuple(low), tuple(h - m + 1 for m, h in zip(low, high, strict=True)), logs[inside])
+        held = logs[inside]
+        held = held[np.lexsort((held[:, 2], held[:, 1], held[:, 0]))]
+        out[name] = {"point": _w(box["point"], origin), "count": len(held), "positions": held.tolist()}
         claimed += inside
     if (claimed != 1).any():
         raise PitIndexError(f"{int((claimed == 0).sum())} logs lie in no rack's box and {int((claimed > 1).sum())} in more than one")
-    return files
+    return out
 
 
 def _box(low: list[int], high: list[int], origin: Vec) -> dict[str, list[int]]:
@@ -316,11 +319,13 @@ def zones(routes: dict[str, Any], layout: dict[str, Any], origin: Vec) -> dict[s
 def _extent(index: dict[str, Any], section: str, name: str) -> tuple[list[int], list[int]] | None:
     if section == "landings":
         found = next((b["landing"] for b in index["bridges"] if b["landing"]["name"] == name), None)
+    elif section == "racks":
+        found = index.get(section, {}).get(name, {}).get("point")
     else:
         found = index.get(section, {}).get(name)
     if found is None:
         return None
-    return (found, found) if section == "points" else (found["min"], found["max"])
+    return (found, found) if section in ("points", "racks") else (found["min"], found["max"])
 
 
 def _radii(low: list[int], high: list[int], origin: list[int]) -> tuple[float, float]:
@@ -405,7 +410,8 @@ def ore_problems(source: Path = SOURCE_DIR, root: Path = ROOT, pit: Path = OUT_D
 
 
 def index_document(
-    source: Path, layout: dict[str, Any], world_index: dict[str, Any], origin: Vec, files: dict[str, bytes], gate: ArchSpec
+    source: Path, layout: dict[str, Any], world_index: dict[str, Any], origin: Vec, files: dict[str, bytes], gate: ArchSpec,
+    racks: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     routes, handoff = (read_json(source / n) for n in ("routes.json", "cells.json"))
     cells = [{**{k: c[k] for k in ("id", "layer", "row", "number", "faces")}, **{k: _w(c[k], origin) for k in POSITIONS}} for c in handoff["cells"]]
@@ -451,9 +457,7 @@ def index_document(
             "centre": [cylinder["centre"][0] + origin[0], cylinder["centre"][1] + origin[2]], "radius": cylinder["radius"],
             "y": [y + origin[1] for y in cylinder["y"]], "set": _set(files, CONTESTED),
         },
-        "racks": [
-            {"name": n, "block": layout["racks"]["block"], "stand_y": layout["points"][n][1] + origin[1], "set": _set(files, rack_file(n))} for n in RACKS
-        ],
+        "racks": racks,
         "warps": {n: {"pos": _w(w["local"], origin), "yaw": w["yaw"]} for n, w in routes["warps"].items()},
         "doorways": doorways,
         "points": {n: _w(p, origin) for n, p in layout["points"].items()},
@@ -466,9 +470,9 @@ def build_files(source: Path = SOURCE_DIR, root: Path = ROOT) -> dict[str, bytes
     routes = read_json(source / "routes.json")
     files = split_mines(placeholder_positions(source / STRUCTURE, spec), routes, spec.origin)
     layout = read_json(root / "specs" / "pit_index.json")
-    files.update(rack_files(layout, read_json(root / layout["racks"]["spec"]), spec.origin))
+    racks = rack_entries(layout, read_json(root / layout["racks"]["spec"]), spec.origin)
     gate = ArchSpec.from_dict(read_json(root / "specs" / "plots_gate.json"))
-    document = index_document(source, layout, read_json(root / "world_index.json"), spec.origin, files, gate)
+    document = index_document(source, layout, read_json(root / "world_index.json"), spec.origin, files, gate, racks)
     files[INDEX] = (json.dumps(document, separators=(",", ":")) + "\n").encode("utf-8")
     files[MANIFEST] = "".join(f"{hashlib.sha256(files[n]).hexdigest()}  {n}\n" for n in sorted(files)).encode("utf-8")
     return files
@@ -486,7 +490,7 @@ def verify(directory: Path, source: Path = SOURCE_DIR) -> list[str]:
         else:
             problems.append(f"{MANIFEST}: malformed line {line!r}")
     wanted = mines(read_json(source / "routes.json"))
-    for name in [INDEX, *(mine.file for mine in wanted), *map(rack_file, RACKS)]:
+    for name in [INDEX, *(mine.file for mine in wanted)]:
         path = directory / name
         got = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"
         if named.get(name) != got:
@@ -497,27 +501,45 @@ def verify(directory: Path, source: Path = SOURCE_DIR) -> list[str]:
     problems += place_problems(index)
     entries = [*(layer["mine"]["set"] for layer in index["layers"]), index["contested"]["set"]]
     for mine, entry in zip(wanted, entries, strict=True):
-        if (count := _read_set(directory, entry, problems)) is not None and not count == entry["count"] == mine.count:
+        try:
+            count = len(decode_set((directory / entry["file"]).read_bytes())[2])
+        except PitIndexError as exc:
+            problems.append(f"{entry['file']}: {exc}")
+            continue
+        if hashlib.sha256((directory / entry["file"]).read_bytes()).hexdigest() != entry["sha256"]:
+            problems.append(f"{entry['file']}: sha256 differs from the one {INDEX} names")
+        if not count == entry["count"] == mine.count:
             problems.append(f"{mine.label}: set {count}, index {entry['count']}, routes.json {mine.count}")
-    racks = index.get("racks", [])
-    if [rack["name"] for rack in racks] != list(RACKS):
-        problems.append(f"{INDEX}: racks are {[rack['name'] for rack in racks]}, expected {list(RACKS)}")
-    for rack in racks:
-        if (count := _read_set(directory, rack["set"], problems)) is not None and count != rack["set"]["count"]:
-            problems.append(f"{rack['name']}: set {count}, index {rack['set']['count']}")
+    return problems + rack_problems(index, directory, wanted)
+
+
+def rack_problems(index: dict[str, Any], directory: Path, wanted: list[Mine]) -> list[str]:
+    """Every way the index's ``racks`` are not the four lists: a count that differs from its list, a position twice, or one a mine set or another rack holds."""
+    racks = index.get("racks", {})
+    if list(racks) != list(RACKS):
+        return [f"{INDEX}: racks are {list(racks)}, expected {list(RACKS)}"]
+    taken: dict[Vec, str] = {}
+    for mine in wanted:
+        try:
+            cells = decode_set((directory / mine.file).read_bytes())[2]
+        except (PitIndexError, OSError):
+            continue
+        taken.update({(int(x), int(y), int(z)): mine.label for x, y, z in cells})
+    problems: list[str] = []
+    for name, rack in racks.items():
+        listed = rack.get("positions")
+        if not isinstance(listed, list) or any(not isinstance(p, list) or len(p) != 3 for p in listed):
+            problems.append(f"{name}: positions are not a list of triples")
+            continue
+        cells = [(p[0], p[1], p[2]) for p in listed]
+        if not cells or rack.get("count") != len(cells):
+            problems.append(f"{name}: count {rack.get('count')}, lists {len(cells)}")
+        if len(set(cells)) != len(cells):
+            problems.append(f"{name}: lists a position twice")
+        shared = {cell: taken[cell] for cell in set(cells) if cell in taken}
+        problems += [f"{name}: {cell} is also in {owner}" for cell, owner in sorted(shared.items())]
+        taken.update(dict.fromkeys(cells, name))
     return problems
-
-
-def _read_set(directory: Path, entry: dict[str, Any], problems: list[str]) -> int | None:
-    """The number of positions in the file ``entry`` names, or ``None`` after a problem with the file itself."""
-    try:
-        count = len(decode_set((directory / entry["file"]).read_bytes())[2])
-    except PitIndexError as exc:
-        problems.append(f"{entry['file']}: {exc}")
-        return None
-    if hashlib.sha256((directory / entry["file"]).read_bytes()).hexdigest() != entry["sha256"]:
-        problems.append(f"{entry['file']}: sha256 differs from the one {INDEX} names")
-    return count
 
 
 def main(argv: list[str] | None = None) -> int:
