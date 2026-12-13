@@ -79,6 +79,12 @@ done
 expect "NOTICE PRESENT passes" accept notice_check "NOTICE PRESENT"
 expect "NOTICE MISSING is refused" refuse notice_check "NOTICE MISSING"
 expect "an empty read is refused" refuse notice_check ""
+expect "a PHP warning ahead of NOTICE PRESENT is refused" refuse notice_check $'Warning: file_get_contents(): Failed to open stream\nNOTICE PRESENT'
+case "$NOTICE_READ" in
+  *phar:///opt/riftal/plugins/RiftalWelcome.phar/src/RiftalGames/Welcome/IntroForm.php*'"Closed alpha: progress may be wiped."'*)
+    pass "the notice is read from the intro form in RiftalWelcome.phar, by the words a new player reads" ;;
+  *) fail "NOTICE_READ names another file or other words: $NOTICE_READ" ;;
+esac
 
 fixture rb-pass "ROLLBACK CHECK PASS: a to b, proxy image SKIPPED, 600s window"
 fixture rb-coupled "ROLLBACK CHECK REFUSED: a and b differ in: grants.sql migrations. That rollback is not a tag swap"
@@ -109,7 +115,7 @@ case "$1" in
   run)
     case "$*" in
       *refused-login.js*) cat "$STUB_CLIENT" ;;
-      *WipePolicyNotice*) printf '%s\n' "${STUB_NOTICE:-NOTICE PRESENT}" ;;
+      *RiftalWelcome.phar/src/RiftalGames/Welcome/IntroForm.php*) printf '%s\n' "${STUB_NOTICE:-NOTICE PRESENT}" ;;
     esac ;;
   exec) printf '%s\n' "$STUB_YML" ;;
   logs) cat "$STUB_SERVER" ;;

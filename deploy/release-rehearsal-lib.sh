@@ -19,8 +19,11 @@ foreach (["verify-xuid" => $c["player"]["verify-xuid"] ?? null, "ice-udp-mux" =>
   echo $k, "=", json_encode($v), "\n";
 }'
 
-# GO-LIVE.md step 3's read of the notice out of the image's RiftalMines.phar.
-NOTICE_READ='echo str_contains(file_get_contents("phar:///opt/riftal/plugins/RiftalMines.phar/src/RiftalGames/Mines/WipePolicyNotice.php"), "The last allowed wipe is the one entering launch.") ? "NOTICE PRESENT\n" : "NOTICE MISSING\n";'
+# GO-LIVE.md step 3's read of the notice out of the image's RiftalWelcome.phar,
+# whose intro form is where a new player reads it. php-cli prints a warning on
+# stdout, so the read is silenced and the output is exactly one line.
+NOTICE_READ='$t = @file_get_contents("phar:///opt/riftal/plugins/RiftalWelcome.phar/src/RiftalGames/Welcome/IntroForm.php");
+echo is_string($t) && str_contains($t, "Closed alpha: progress may be wiped.") ? "NOTICE PRESENT\n" : "NOTICE MISSING\n";'
 
 # $1 a boot log. GO-LIVE.md step 2: custody says once that the gate is closed,
 # and neither says it is open nor refuses a creative default.
