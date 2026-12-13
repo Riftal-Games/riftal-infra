@@ -19,7 +19,9 @@ strip. Only the gate, doorway, point and rim site bounds, and the sell and rank-
 beams, the stump and lanterns are in no list. `check` fails a rack whose `count` differs from its list, that lists a cell
 twice, or that shares a cell with another rack or any of the 15 sets. Each rack's `point` is one of the `PLACES` too, in
 zone `deck_1`. The pay windows are `sell_l01_s`, `_w`, `_n` and `_e` in `world_index.json`, each at the middle of its
-three counter blocks.
+three counter blocks, and the same four on layers 3, 5, 7, 9, 11, 13 and 14 (`sell_l03_s` and so on, 32 in all). The
+flat ones on layers 3 to 14 are `specs/pit_pay_windows_l03_l14_flat_clear.json` and `specs/pit_pay_windows_l03_l14_flat.json`,
+repacked twelve fills to a line. Layer 14 is the floor ring, so its walks start on the causeway, not on a bridge.
 
 `farms` maps `farm_wheat`, `farm_carrots` and `farm_potatoes` to `{"set": {file, count, sha256}}`, the keys and shape
 RiftalMines reads (riftal-game#2354). A set holds the plants' own positions at y 228, never the farmland under them:

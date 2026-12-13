@@ -97,7 +97,7 @@ def test_the_recipe_clears_then_writes_the_windows_then_the_racks_and_the_read_b
     steps = [s.spec for s in load_recipe("pit").steps if s.build == "fill_box"]
     assert steps[steps.index(CLEAR) :][:3] == [CLEAR, WINDOWS, RACK_SPEC]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert CLEAR in args["removals"] and args["additions"][-3:-1] == [WINDOWS, RACK_SPEC]
+    assert CLEAR in args["removals"] and args["additions"][-4:-2] == [WINDOWS, RACK_SPEC]
     assert len(fills.clearances([spec(CLEAR)])) == 16 and len(fills.additions([spec(WINDOWS), spec(RACK_SPEC)])) == 164 + 115
 
 
@@ -181,7 +181,7 @@ def test_each_bridge_end_reaches_its_window_and_its_rack_with_no_jump_and_no_pit
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {b["bearing"]: b["terrace_end"] for b in committed_index()["bridges"] if b["deck"] == 1}
-    assert len(walks) == 43
+    assert len(walks) == 71
     for side in SIDES:
         for kind, goal in (("window", stand_of(WINDOWS_AT[f"sell_l01_{side[0]}"])), ("rack", POINTS[f"rack_{side}"])):
             args = walks[f"pit_walk_{kind}_{side}"].args

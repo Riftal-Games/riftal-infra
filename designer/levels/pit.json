@@ -28,6 +28,8 @@
     {"build": "fill_box", "spec": "specs/pit_prop_racks.json"},
     {"build": "fill_box", "spec": "specs/pit_farm_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_farm.json"},
+    {"build": "fill_box", "spec": "specs/pit_pay_windows_l03_l14_flat_clear.json"},
+    {"build": "fill_box", "spec": "specs/pit_pay_windows_l03_l14_flat.json"},
     {"build": "fill_sets", "spec": "specs/pit_stone.json"}
   ]
 }
