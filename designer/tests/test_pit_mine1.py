@@ -34,20 +34,21 @@ REPLACED_SHA = "9de01db53352bd73230ae8b9086b77145028cea618b5b17997a758f996b89a8e
 LAMP = "minecraft:shroomlight"
 HEAP_AND_TUB = {"minecraft:coal_block": 12, "minecraft:raw_iron_block": 4, "minecraft:raw_copper_block": 4}
 # The builder's twelve new walks from piece.json: (from, to, margin, length with the piece, whether it passes without it).
-# The four contested-mine walks start at -55 where the builder's start at -58, which would put the check's box below the recipe's.
+# The four contested-mine walks start at -55 over the rim where the builder's start at -58, which would put the check's box below the recipe's;
+# the check snaps each start onto the stair tread at -56 under the rim, so the rim's half step is on the walk.
 NEW_WALKS = {
     "pit_walk_mine1_bridge_east": ((60, 208, 0), (26, 208, 5), 24, 39.0, True),
     "pit_walk_mine1_past_east": ((34, 208, 10), (34, 208, -10), 24, 19.0, True),
-    "pit_walk_contested_out_east": ((13, -55, 0), (25, -52, 0), 16, 15.5, False),
+    "pit_walk_contested_out_east": ((15, -55, 0), (25, -52, 0), 16, 12.0, False),
     "pit_walk_mine1_bridge_west": ((-60, 208, 0), (-26, 208, -5), 24, 39.0, True),
     "pit_walk_mine1_past_west": ((-35, 208, -10), (-35, 208, 10), 24, 19.0, True),
-    "pit_walk_contested_out_west": ((-13, -55, 0), (-25, -52, 0), 16, 15.5, False),
+    "pit_walk_contested_out_west": ((-16, -55, 0), (-25, -52, 0), 16, 11.0, False),
     "pit_walk_mine1_bridge_south": ((0, 208, 60), (-5, 208, 26), 24, 39.0, True),
     "pit_walk_mine1_past_south": ((-10, 208, 34), (10, 208, 34), 24, 21.0, True),
-    "pit_walk_contested_out_south": ((0, -55, 13), (0, -52, 25), 16, 15.5, False),
+    "pit_walk_contested_out_south": ((0, -55, 15), (0, -52, 25), 16, 12.0, False),
     "pit_walk_mine1_bridge_north": ((0, 208, -60), (5, 208, -26), 24, 39.0, True),
     "pit_walk_mine1_past_north": ((10, 208, -35), (-10, 208, -35), 24, 19.0, True),
-    "pit_walk_contested_out_north": ((0, -55, -13), (0, -52, -25), 16, 15.5, False),
+    "pit_walk_contested_out_north": ((0, -55, -16), (0, -52, -25), 16, 11.0, False),
 }
 
 
@@ -185,3 +186,30 @@ def test_the_twelve_new_walks_are_the_builders_apart_from_the_start_height_and_t
         assert tuple(map(int, args["from"].split(","))) == start and tuple(map(int, args["to"].split(","))) == goal
         assert walk(after, walks[name]).length == length, name
         assert walk(before, walks[name]).ok is passes_without, name
+
+
+# The three cells of each contested-mine stair's rim that the piece turns into the half step.
+RIMS = {
+    "pit_walk_contested_out_east": [(16, -56, z) for z in range(-1, 2)],
+    "pit_walk_contested_out_west": [(-17, -56, z) for z in range(-1, 2)],
+    "pit_walk_contested_out_south": [(x, -56, 16) for x in range(-1, 2)],
+    "pit_walk_contested_out_north": [(x, -56, -17) for x in range(-1, 2)],
+}
+
+
+@pytest.mark.parametrize("name", sorted(RIMS))
+def test_each_contested_mine_walk_fails_when_its_rim_holds_the_block_it_held_before_the_piece(levels: tuple[Region, Region], name: str) -> None:
+    before, after = levels
+    check = next(c for c in checks_mod.load_checks() if c.id == name)
+    piece = {pos: after.get(*pos) for pos in RIMS[name]}
+    was = {pos: before.get(*pos) for pos in RIMS[name]}
+    assert piece != was
+    assert walk(after, check).ok
+    try:
+        for pos, block in was.items():
+            after.set(*pos, block)
+        assert not walk(after, check).ok, name
+    finally:
+        for pos, block in piece.items():
+            after.set(*pos, block)
+    assert walk(after, check).length == NEW_WALKS[name][3]
