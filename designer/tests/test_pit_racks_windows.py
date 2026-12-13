@@ -97,7 +97,7 @@ def test_the_recipe_clears_then_writes_the_windows_then_the_racks_and_the_read_b
     steps = [s.spec for s in load_recipe("pit").steps if s.build == "fill_box"]
     assert steps[steps.index(CLEAR) :][:3] == [CLEAR, WINDOWS, RACK_SPEC]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert CLEAR in args["removals"] and args["additions"][-2:] == [WINDOWS, RACK_SPEC]
+    assert CLEAR in args["removals"] and args["additions"][-3:-1] == [WINDOWS, RACK_SPEC]
     assert len(fills.clearances([spec(CLEAR)])) == 16 and len(fills.additions([spec(WINDOWS), spec(RACK_SPEC)])) == 164 + 115
 
 
@@ -135,7 +135,8 @@ def test_the_index_lists_the_four_racks_in_order_with_their_points_and_the_sets_
     assert set().union(*(set(rack_cells(index, n)) for n in RACKS)) == {p for p, b in written(RACK_SPEC).items() if b == LOG}
     assert sum(len(rack_cells(index, n)) for n in RACKS) == 218
     lines = (OUT_DIR / MANIFEST).read_text(encoding="utf-8").splitlines()
-    assert len(lines) == 16 and hashlib.sha256("\n".join(lines[:15]).encode()).hexdigest() == OLD_SETS_SHA
+    layers = [line for line in lines if "layer_" in line or "contested" in line]
+    assert len(lines) == 19 and len(layers) == 15 and hashlib.sha256("\n".join(layers).encode()).hexdigest() == OLD_SETS_SHA
     assert index["counts"] == {"layers": 14, "decks": 13, "cells": 1869, "ladders": 111, "stairs": 56, "bridges": 52, "transit": 139}
 
 
@@ -180,7 +181,7 @@ def test_each_bridge_end_reaches_its_window_and_its_rack_with_no_jump_and_no_pit
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {b["bearing"]: b["terrace_end"] for b in committed_index()["bridges"] if b["deck"] == 1}
-    assert len(walks) == 41
+    assert len(walks) == 46
     for side in SIDES:
         for kind, goal in (("window", stand_of(WINDOWS_AT[f"sell_l01_{side[0]}"])), ("rack", POINTS[f"rack_{side}"])):
             args = walks[f"pit_walk_{kind}_{side}"].args

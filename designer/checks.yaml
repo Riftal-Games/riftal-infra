@@ -161,6 +161,7 @@ checks:
       - specs/pit_ways_clear.json
       - specs/pit_wayfinding_clear.json
       - specs/pit_pay_windows_l01_clear.json
+      - specs/pit_farm_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -179,6 +180,7 @@ checks:
       - specs/pit_rim_edge_fix.json
       - specs/pit_pay_windows_l01.json
       - specs/pit_prop_racks.json
+      - specs/pit_farm.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
@@ -244,6 +246,23 @@ checks:
     world: pit
     from: "-11,228,122"
     to: "53,228,117"
+    margin: 8
+    jump: false
+  # From the top of the south stairs to the farm shelf's gate and to its barn.
+  - check: path_exists
+    id: pit_walk_rim_to_farm_rim
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: farm_rim
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_farm_barn
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "34,228,147"
     margin: 8
     jump: false
   - check: path_exists

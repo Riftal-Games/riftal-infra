@@ -81,6 +81,7 @@ def test_the_pit_sell_and_rankup_points_are_the_pit_index_points(index: WorldInd
         "portal_lumber_out": ("pit", points["portal_lumber_out"], []),
         "portal_quarry_out": ("pit", points["portal_quarry_out"], []),
         "portal_farm_out": ("pit", points["portal_farm_out"], []),
+        "farm_rim": ("pit", points["farm_rim"], []),
         "station_enchanting": ("pit", points["station_enchanting"], ["station"]),
         "station_furnace": ("pit", points["station_furnace"], ["station"]),
         "station_anvil": ("pit", points["station_anvil"], ["station"]),
@@ -156,7 +157,7 @@ def test_save_is_byte_stable_and_name_ordered(index: WorldIndex, tmp_path: Path)
     assert first == other.save(tmp_path / "b.json", updated=STAMP).read_bytes()
     assert first == WorldIndex.load(tmp_path / "a.json").save(tmp_path / "c.json", updated=STAMP).read_bytes()
     assert b"\r" not in first and first.endswith(b"}\n")
-    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_l01_e", "sell_l01_n", "sell_l01_s", "sell_l01_w", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
+    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_rim", "farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_l01_e", "sell_l01_n", "sell_l01_s", "sell_l01_w", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
 
     index.save(tmp_path / "now.json")
     assert datetime.fromisoformat(index.updated).tzinfo is not None
@@ -314,7 +315,7 @@ def test_load_reports_a_bare_key_error_as_a_value_error(index: WorldIndex, tmp_p
         raise KeyError()
 
     monkeypatch.setattr(WorldIndex, "_admissible", refuse)
-    with pytest.raises(ValueError, match=r"^Location 'farm_spawn': not admissible$"):
+    with pytest.raises(ValueError, match=r"^Location 'farm_rim': not admissible$"):
         WorldIndex.load(path)
 
 

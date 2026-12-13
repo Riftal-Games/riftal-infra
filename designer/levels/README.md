@@ -90,6 +90,9 @@ read and written by `designer/level.py`.
   `pit_rim_edge_fix.json` only adds solid blocks over air, so no player steps off the prison or into a
   pocket they cannot leave: bars in the corner towers' lower windows, stone and copper beside mine 1
   and two stones by mine 8's south stair. It has no clear spec and is an `additions` entry alone.
+  `pit_farm_clear.json` and `pit_farm.json`, the builder's files (the second repacked to three
+  fills a line), hang the farm shelf on the south wall's outside and cut its gate through the
+  parapet; the pit index's `farms` sets are the plants that spec places.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
@@ -116,7 +119,8 @@ read and written by `designer/level.py`.
   thirteen checks of the pit plan's section 4.4 against the hand-off's `cells.json`,
   `routes.json` and `census.json` and the source cut again by `convert`: the read-back
   against the source cell by cell (01), `packed_mud` in each deck's bed box and the floor
-  ring's (02) and nowhere else (03), the contested cylinder's terracotta (04), every
+  ring's (02) and nowhere else (03, which leaves out the `packed_mud` an `additions` fill places itself, as the farm shelf does),
+  the contested cylinder's terracotta (04), every
   cell's blocks and gray bed (05), the census totals of iron door halves, chests and
   beds (06), each ladder (07), a solid block under and two air blocks at every stair
   landing, warp and bridge end (08), `path_exists` along the south stairway, from the
