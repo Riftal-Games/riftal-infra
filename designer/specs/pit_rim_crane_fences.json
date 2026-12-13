@@ -1,0 +1,12 @@
+{
+  "world": "pit",
+  "replace": "minecraft:air",
+  "fills": [
+    {"bounds": {"min": [-127, 230, -39], "max": [-127, 231, -38]}, "block": "minecraft:dark_oak_fence[minecraft:connection_east=false,minecraft:connection_north=true,minecraft:connection_south=true,minecraft:connection_west=false]"},
+    {"bounds": {"min": [127, 230, 34], "max": [127, 231, 35]}, "block": "minecraft:dark_oak_fence[minecraft:connection_east=false,minecraft:connection_north=true,minecraft:connection_south=true,minecraft:connection_west=false]"},
+    {"bounds": {"min": [32, 230, 124], "max": [32, 231, 125]}, "block": "minecraft:dark_oak_fence[minecraft:connection_east=false,minecraft:connection_north=true,minecraft:connection_south=true,minecraft:connection_west=false]"},
+    {"bounds": {"min": [-26, 230, -127], "max": [-25, 231, -127]}, "block": "minecraft:dark_oak_fence[minecraft:connection_east=true,minecraft:connection_north=false,minecraft:connection_south=false,minecraft:connection_west=true]"},
+    {"bounds": {"min": [-125, 230, -40], "max": [-124, 231, -40]}, "block": "minecraft:dark_oak_fence[minecraft:connection_east=true,minecraft:connection_north=false,minecraft:connection_south=false,minecraft:connection_west=true]"},
+    {"bounds": {"min": [29, 230, 127], "max": [30, 231, 127]}, "block": "minecraft:dark_oak_fence[minecraft:connection_east=true,minecraft:connection_north=false,minecraft:connection_south=false,minecraft:connection_west=true]"}
+  ]
+}

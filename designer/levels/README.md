@@ -102,6 +102,10 @@ read and written by `designer/level.py`.
   `pit_south_rim.json` differs from the builder's file in three fills, the food stall's plain
   pumpkins, which face south here because the core keeps no direction for a plain pumpkin and
   always saves it as south.
+  `pit_south_wall_closure.json` and `pit_rim_crane_fences.json` come last and, like the rim edge fix,
+  are `additions` entries alone: nine stone bricks at x -42 that continue the farm's end wall above
+  its top, so a jump from the south stalls cannot clear it, and 24 dark oak fences on the feet of the
+  crane huts, six boxes of four that close the gaps a player could jump out through.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged
