@@ -39,10 +39,11 @@
 # stops the boot. RiftalDownstreamLimit gates itself on the instance's flags,
 # RiftalCapture holds only on a request in /capture, warning without one,
 # RiftalNetherNetTimeout lengthens the NetherNet negotiation, which does nothing
-# on a RakNet-only instance, and RiftalHeartbeat writes the main thread
-# heartbeat the image's healthcheck requires beside the RakNet pong. RiftalPitTime
-# holds the level named pit at late afternoon and does nothing on an instance
-# without one.
+# on a RakNet-only instance, RiftalDifficulty runs every level on normal
+# difficulty whatever its own level.dat stores, and RiftalHeartbeat writes the
+# main thread heartbeat the image's healthcheck requires beside the RakNet pong.
+# RiftalPitTime holds the level named pit at late afternoon and does nothing on an
+# instance without one.
 #
 # boot-gate.sh in /opt/riftal/boot runs before everything else, so a refused
 # boot counts as a start too. Under a restart policy, three starts each under
@@ -77,7 +78,7 @@ ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects RiftalItems)
 OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants)
 NO_LOGIN=(RiftalAnvil RiftalLogo RiftalEnchants)
-SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalNetherNetTimeout.php RiftalPitTime.php RiftalHeartbeat.php)
+SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalNetherNetTimeout.php RiftalDifficulty.php RiftalPitTime.php RiftalHeartbeat.php)
 BOOT=$ROOT/boot
 DIGESTS=$BOOT/etc-riftal.sha256
 LEVELS=/etc/riftal/levels

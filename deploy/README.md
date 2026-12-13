@@ -644,7 +644,7 @@ seventeen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar`, `RiftalLogo.phar`, `RiftalRares.phar`, `RiftalWelcome.phar` and
 `RiftalEnchants.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`,
-`RiftalPitTime.php` and
+`RiftalDifficulty.php`, `RiftalPitTime.php` and
 `RiftalCapture.php` from `../images/plugins`. A
 build where `RiftalCapture.php` is missing or empty is refused. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
@@ -697,7 +697,7 @@ not core's `start-pocketmine`, which passes `--plugins=/plugins`. It builds the
 roster from `/opt/riftal/plugins` into a `mktemp -d` copy and passes PocketMine that
 copy alone, so a mount or a reused volume on `/plugins` is never read. RiftalCustody,
 RiftalAccounts, contracts, RiftalEffects, RiftalItems, `RiftalDownstreamLimit.php`, `RiftalCapture.php`,
-`RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php` and
+`RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`, `RiftalDifficulty.php` and
 `RiftalPitTime.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil`, `RiftalLogo`, `RiftalRares`,
@@ -820,6 +820,14 @@ channels in place of the 5 s default, so a first join is not lost while the
 client asks whether to trust the server (PocketMine-MP#289). It changes no other
 setting and does nothing on an instance without NetherNet.
 `images/plugins/nethernet-timeout/selftest.sh` holds it.
+
+`RiftalDifficulty.php` runs every level on normal difficulty from boot, whatever
+the level's own data stores, and logs `level <name>: stored difficulty <n>, running
+difficulty <n>` for each level as it loads. Core reads a level's difficulty from
+that stored value for hunger, natural healing and the join packet, so a
+`server.properties` line cannot make a loaded level normal. The plugin sets it in
+memory and writes no file; core saves the level's data as it always does.
+`images/plugins/difficulty/selftest.sh` holds it.
 
 `RiftalPitTime.php` holds the level whose folder is named `pit` at 12000 of 24000, late
 afternoon, whatever time that level stored, and logs `level pit: stored time <n>, held at

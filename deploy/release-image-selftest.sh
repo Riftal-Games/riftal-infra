@@ -93,7 +93,7 @@ copy_release_files() {
   cp "$DIR/../images/backup/Dockerfile" "$1/images/backup/"
   cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" \
     "$DIR/../images/plugins/RiftalHeartbeat.php" "$DIR/../images/plugins/RiftalNetherNetTimeout.php" \
-    "$DIR/../images/plugins/RiftalPitTime.php" "$1/images/plugins/"
+    "$DIR/../images/plugins/RiftalDifficulty.php" "$DIR/../images/plugins/RiftalPitTime.php" "$1/images/plugins/"
   cp -R "$DIR/../images/plugins/resource_packs" "$1/images/plugins/"
   cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalItems.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$DIR/../images/plugins/instance-only/RiftalRares.config.yml"     "$DIR/../images/plugins/instance-only/RiftalWelcome.config.yml"     "$1/images/plugins/instance-only/"
   cp -R "$DIR/../images/release/config" "$1/images/release/"
