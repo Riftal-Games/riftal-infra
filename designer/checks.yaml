@@ -720,11 +720,11 @@ checks:
     margin: 4
     jump: false
   - check: path_exists
-    id: pit_gate_outside_to_portal_farm
+    id: pit_gate_outside_to_portal_farm_out
     zone: pit
     world: pit
     from: "0,65,162"
-    to: "23,65,173"
+    to: portal_farm_out
     margin: 4
     jump: false
   # Round the rim between the corner towers, over the stone rows and the barred windows of specs/pit_rim_edge_fix.json.

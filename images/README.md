@@ -203,8 +203,9 @@ is seeded with the built level on the next boot. `lumber`, `mine_a`, `mine_b`,
 name them. A `riftal-world` that booted when `mine_a` was the default already
 holds a generated `mine_a`, which the step leaves alone; the built one reaches it
 through `../deploy/LEVEL-REPLACE.md`, an operator procedure. A player reaches
-the lumber yard, quarry and farm from the pit, and comes back, only through the
-doorways in `RiftalMines`' config.
+the lumber yard and quarry from the pit, and comes back, only through the
+doorways in `RiftalMines`' config. The pit's east arch to `farm` is bricked up, so no
+player walks there; the zone stays seeded here for the scenarios that name it.
 
 `riftal-pm`'s `devtools/instance-shape.js` mirrors `instance`'s command, mount
 destinations and environment names for the `wslc` bring-up, so a change to any
