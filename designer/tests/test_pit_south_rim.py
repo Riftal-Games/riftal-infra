@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 import pytest
@@ -26,14 +27,19 @@ from tests.test_pit_steps import Pos, built, cells_of
 
 CLEAR, RIM, FURNACES = "specs/pit_south_rim_clear.json", "specs/pit_south_rim.json", "specs/pit_furnaces.json"
 SPECS = (CLEAR, RIM, FURNACES)
-# The sha256 of each builder's file parsed and written in canonical form (sorted keys, compact separators). The committed
-# files pack three fills to a line, so their bytes differ from the builder's and their content does not.
+# The sha256 of each file parsed and written in canonical form (sorted keys, compact separators). The committed files pack
+# three fills to a line, so their bytes differ from the builder's and their content does not, except that the rim's three
+# plain pumpkin fills face south here, which is the direction the core saves, and north in the builder's file.
 CANONICAL_SHA = {
     CLEAR: "ceb3d9d76afde55445c5ba1af9f1237d4fdd185c416b29b80d47a0c42c4a2b36",
-    RIM: "c97c7fb3aca67672bd2e8ebd146ebfbe925fcf5e6b22e7ca536f608d2ecae627",
+    RIM: "a0fd4ab4f87bd8859a6ffb31d444da9d550d346b3063eb277ee8b5a4d097640b",
     FURNACES: "991edfedd0267ff307a390979c0ca50c3979a85f76e0c0579f06fce935548c74",
 }
+BUILDER_RIM_SHA = "c97c7fb3aca67672bd2e8ebd146ebfbe925fcf5e6b22e7ca536f608d2ecae627"
 FILLS = {CLEAR: 16, RIM: 721, FURNACES: 4}
+PUMPKIN, PUMPKIN_AS_SAVED = "minecraft:pumpkin", "minecraft:pumpkin[minecraft:cardinal_direction=south]"
+# A plain pumpkin, bare or with any state, and nothing longer: carved_pumpkin and pumpkin_stem do not match.
+PLAIN_PUMPKIN = re.compile(r"(?<![A-Za-z0-9_])(?:minecraft:)?pumpkin(?![A-Za-z0-9_])(?:\[[^\]\"]*\])?")
 # The sha256 of the 252 cells the clear empties with the block each held, from the builder's piece.json.
 REPLACED_SHA = "2ce9d2cf4a06c30220db679139d103edaa258bde354e260d66a123ea9c62b0e0"
 # The 15 pit.sha256 lines naming the layer and contested sets, joined by newlines, as they were before the farm.
@@ -111,6 +117,28 @@ def test_the_three_specs_hold_the_builders_content_with_three_fills_to_a_line() 
     for name in SPECS:
         body = (PROJECT_ROOT / name).read_text(encoding="utf-8").splitlines()
         assert max(line.count('{"bounds"') for line in body) == 3, name
+
+
+def test_turning_the_three_plain_pumpkin_fills_back_to_north_gives_the_builders_file() -> None:
+    builders = spec(RIM)
+    turned = [one for one in builders["fills"] if one["block"] == PUMPKIN_AS_SAVED]
+    assert len(turned) == 3
+    for one in turned:
+        one["block"] = PUMPKIN + "[minecraft:cardinal_direction=north]"
+    assert hashlib.sha256(json.dumps(builders, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest() == BUILDER_RIM_SHA
+
+
+def test_every_plain_pumpkin_in_every_spec_is_written_the_way_the_core_saves_it() -> None:
+    files = sorted((PROJECT_ROOT / "specs").glob("*.json"))
+    assert files
+    found = {path.name: PLAIN_PUMPKIN.findall(path.read_text(encoding="utf-8")) for path in files}
+    assert {name: [m for m in matches if m != PUMPKIN_AS_SAVED] for name, matches in found.items()} == {name: [] for name in found}
+    assert len(found["pit_south_rim.json"]) == 3
+    assert [m for m in PLAIN_PUMPKIN.findall('"minecraft:pumpkin" "pumpkin" "minecraft:pumpkin[a=b]" "minecraft:carved_pumpkin[a=b]" "minecraft:pumpkin_stem"')] == [
+        PUMPKIN,
+        "pumpkin",
+        "minecraft:pumpkin[a=b]",
+    ]
 
 
 def test_the_recipe_clears_then_writes_the_piece_then_the_furnaces_after_the_farm_and_before_the_stone() -> None:
