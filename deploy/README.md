@@ -1016,7 +1016,7 @@ refused, the warning for a file under `/data` that another user owns, and that t
 server's user cannot add a file to `/opt/riftal/plugins`. The tags carry two
 zones copied from one level the core image generates into `riftal_smoke_`
 volumes of the self-test's own. The first boot, on an empty `/data`, must seed
-both with the tag's hashes and deliver the index to the six plugin folders, the
+both with the tag's hashes and deliver the index to the seven plugin folders, the
 second must seed nothing and log no `LEVEL DIFFERS`, and a third on a volume whose
 seeded zone has another `content_sha256` must boot and log it. Each boot
 refusal of the list above must stop the start command with its reason and leave

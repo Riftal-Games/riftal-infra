@@ -142,7 +142,8 @@ read-only at `/etc/riftal/world_index.json` and start through
 `plugins/deliver-world-index.sh`, which copies it to
 `/data/plugin_data/RiftalRanks/`, `/data/plugin_data/RiftalRiots/`,
 `/data/plugin_data/RiftalEconomy/`, `/data/plugin_data/RiftalMines/`,
-`/data/plugin_data/RiftalGangs/` and `/data/plugin_data/RiftalPlots/` on every
+`/data/plugin_data/RiftalGangs/`, `/data/plugin_data/RiftalPlots/` and
+`/data/plugin_data/RiftalWelcome/` on every
 boot, as uid 1000, before handing over to the instance's own start script.
 The designer file is the deploy's index. RiftalRanks and RiftalRiots bundle none;
 Ranks gates mine entry and finds its rank-up markers in the delivered copy, Riots
@@ -155,7 +156,8 @@ the contested mine in the pit index. A build older than riftal-game#2100 reads
 the copy and refuses to enable without it. RiftalPlots reads its
 `plots_grid` and `plots_edge` regions from the delivered copy (riftal-game#1657, #1656),
 and refuses to enable on an instance that loads the `plots` level unless the copy
-holds exactly one region of each tag. The index names worlds, never instances, so
+holds exactly one region of each tag. RiftalWelcome reads the sell locations
+from its copy (riftal-game#2327). The index names worlds, never instances, so
 every instance gets the same one and a split changes no map data. An instance
 started without the mount stops before PocketMine does, naming the path. A `wslc run` of either instance needs the same `-v` and command.
 
