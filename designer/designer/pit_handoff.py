@@ -191,8 +191,13 @@ def _read_back(view: View, ref: Handoff, docs: Cells) -> Found:
     return {"01_read_back": ({"cells": view.region.bounds.volume, "mismatches": int(wrong.sum())}, problems)}
 
 
-def _placed(view: View, bases: Sequence[str], boxes: list[tuple[str, Bounds, int]], what: str) -> tuple[dict[str, int], list[Problem], int, list[Problem]]:
-    """Cells of ``bases`` in each ``(label, box, wanted)``, the boxes that miss their count, then every cell outside all of them."""
+def _placed(
+    view: View, bases: Sequence[str], boxes: list[tuple[str, Bounds, int]], what: str, own: Sequence[tuple[Bounds, np.ndarray]] = (),
+) -> tuple[dict[str, int], list[Problem], int, list[Problem]]:
+    """Cells of ``bases`` in each ``(label, box, wanted)``, the boxes that miss their count, then every cell outside all of them.
+
+    Cells ``own`` marks, which the recipe fills with a block of ``bases`` itself, are not counted as outside.
+    """
     mask = np.isin(view.region.blocks, view.indices(bases))
     got: dict[str, int] = {}
     short: list[Problem] = []
@@ -203,7 +208,27 @@ def _placed(view: View, bases: Sequence[str], boxes: list[tuple[str, Bounds, int
             gap = view.first(~mask[inside], 1, box.min) if wanted == box.volume else []
             short.append((f"{what} in {label}: {got[label]}, expected {wanted}" + (f", first missing at {gap[0]}" if gap else ""), gap[0] if gap else None))
         mask[inside] = False
+    for box, filled in own:
+        mask[view.region.bounds.slices(box)] &= ~filled
     return got, short, int(mask.sum()), [(f"{what} at {pos}, outside every box", pos) for pos in view.first(mask)]
+
+
+def _filled(view: View, ref: Handoff, docs: Cells, base: str) -> list[tuple[Bounds, np.ndarray]]:
+    """Each recipe addition of ``base``: its box in the read-back and the cells of it the addition fills, which are
+    those the source holds as air or a removal empties and no earlier addition took."""
+    out = []
+    for i, (box, block) in enumerate(ref.additions):
+        if parse_name(block)[0] != base or (inside := view.region.bounds.intersect(box)) is None:
+            continue
+        free = expected_blocks(docs, inside, {AIR: 0}) == 0
+        for gone in ref.removals:
+            if (hit := inside.intersect(gone)) is not None:
+                free[inside.slices(hit)] = True
+        for earlier, _ in ref.additions[:i]:
+            if (hit := inside.intersect(earlier)) is not None:
+                free[inside.slices(hit)] = False
+        out.append((inside, free))
+    return out
 
 
 def _box(ref: Handoff, radius: int, y: Sequence[int]) -> Bounds:
@@ -222,7 +247,7 @@ def _mines(ref: Handoff) -> list[tuple[str, Bounds, int]]:
 
 
 def _mud(view: View, ref: Handoff, docs: Cells) -> Found:
-    got, short, elsewhere, stray = _placed(view, (PLACEHOLDER,), _mines(ref), "packed_mud")
+    got, short, elsewhere, stray = _placed(view, (PLACEHOLDER,), _mines(ref), "packed_mud", _filled(view, ref, docs, PLACEHOLDER))
     return {"02_bed_placeholders": ({"per_layer": got, "total": sum(got.values())}, short), "03_placeholders_elsewhere": ({"count": elsewhere}, stray)}
 
 

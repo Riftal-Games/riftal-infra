@@ -2,7 +2,7 @@
 # Runs ahead of each instance's start script: checks designer/pit/, mounted
 # read-only at /etc/riftal/pit or held there by the release image, against the
 # sha256 manifest it carries, then copies pit_index.json and the 15 mine
-# position sets into the data folders of RiftalMines, RiftalRanks, RiftalCells,
+# position sets and the three farm crop sets into the data folders of RiftalMines, RiftalRanks, RiftalCells,
 # RiftalGangs, RiftalRiots, RiftalEffects, RiftalRares and RiftalWelcome, and
 # execs the command it was given. Any file that is missing or
 # differs stops the boot here, naming it, so no instance starts on a set that is
@@ -27,6 +27,7 @@ for layer in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do
 	files+=("mine_sets/layer_$layer.bin")
 done
 files+=(mine_sets/contested.bin)
+files+=(mine_sets/farm_{wheat,carrots,potatoes}.bin)
 
 for file in "${files[@]}"; do
 	if ! grep -q "^[0-9a-f]\{64\}  $file\$" "$manifest"; then

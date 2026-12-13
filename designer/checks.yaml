@@ -161,6 +161,9 @@ checks:
       - specs/pit_ways_clear.json
       - specs/pit_wayfinding_clear.json
       - specs/pit_pay_windows_l01_clear.json
+      - specs/pit_farm_clear.json
+      - specs/pit_pay_windows_l03_l14_flat_clear.json
+      - specs/pit_south_rim_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -175,9 +178,16 @@ checks:
       - specs/pit_station_anvil.json
       - specs/pit_steps.json
       - specs/pit_ways.json
+      # The south rim rebuilds cells of the wayfinding post that its clear empties, and the first addition listed keeps a cell.
+      - specs/pit_south_rim.json
       - specs/pit_wayfinding.json
+      - specs/pit_rim_edge_fix.json
       - specs/pit_pay_windows_l01.json
       - specs/pit_prop_racks.json
+      - specs/pit_farm.json
+      - specs/pit_pay_windows_l13_steps.json
+      - specs/pit_pay_windows_l03_l14_flat.json
+      - specs/pit_furnaces.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
@@ -245,6 +255,129 @@ checks:
     to: "53,228,117"
     margin: 8
     jump: false
+  # From the top of the south stairs to the farm shelf's gate and to its barn.
+  - check: path_exists
+    id: pit_walk_rim_to_farm_rim
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: farm_rim
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_farm_barn
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "34,228,147"
+    margin: 8
+    jump: false
+  # The south rim from the top of the south stairs: desk, board, stalls, post, spire, smithy and anvil,
+  # then the whole rim. A smithy furnace column ends in front of it, which serves its upper furnace too.
+  - check: path_exists
+    id: pit_walk_rim_to_pay_desk
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "-17,228,127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_board
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "-12,228,127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_stall_ore
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "-22,228,126"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_stall_food
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "-28,228,125"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_stall_timber
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "-34,228,124"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_rank_post
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "4,228,127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_spire
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "12,228,127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_smithy
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "20,228,128"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_furnace_19
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "19,228,129"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_furnace_20
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "20,228,129"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_furnace_21
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "21,228,129"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_to_anvil
+    zone: pit
+    world: pit
+    from: "-11,228,122"
+    to: "24,228,127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_past_everything
+    zone: pit
+    world: pit
+    from: "-36,228,124"
+    to: "26,228,124"
+    margin: 4
+    jump: false
   - check: path_exists
     id: pit_walk_gate_to_hall
     zone: pit
@@ -276,6 +409,55 @@ checks:
     from: "0,68,96"
     to: "0,68,74"
     margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_hall_to_furnace_z94
+    zone: pit
+    world: pit
+    from: "0,68,96"
+    to: "19,68,94"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_hall_to_furnace_z96
+    zone: pit
+    world: pit
+    from: "0,68,96"
+    to: "19,68,96"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_hall_to_furnace_z97
+    zone: pit
+    world: pit
+    from: "0,68,96"
+    to: "19,68,97"
+    margin: 8
+    jump: false
+  # Layer 12's south balcony: from the stairway's side to the block in front of each furnace, and straight past both.
+  - check: path_exists
+    id: pit_walk_balcony_12_to_furnace_x-1
+    zone: pit
+    world: pit
+    from: "-11,-12,47"
+    to: "-1,-12,52"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_balcony_12_to_furnace_x1
+    zone: pit
+    world: pit
+    from: "-11,-12,47"
+    to: "1,-12,52"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_balcony_12_past_furnaces
+    zone: pit
+    world: pit
+    from: "-4,-12,52"
+    to: "4,-12,52"
+    margin: 4
     jump: false
   # Each first-layer landing's side towards its stairwell: from the walkway outside its wall into
   # the landing. The margin leaves no room for the way round the stairwell.
@@ -376,6 +558,36 @@ checks:
     to: "117,208,9"
     margin: 8
     jump: false
+  # From each bridge's terrace end to the cell in front of its pay window. Layer 14 is the floor ring and has no bridge:
+  # its walks start on the causeway 14 cells from the window, as far as a bridge's terrace end is from the others.
+  - {check: path_exists, id: pit_walk_sell_l03_s, zone: pit, world: pit, from: "0,168,93", to: "0,168,107", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l03_w, zone: pit, world: pit, from: "-93,168,0", to: "-107,168,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l03_n, zone: pit, world: pit, from: "0,168,-93", to: "0,168,-107", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l03_e, zone: pit, world: pit, from: "93,168,0", to: "107,168,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l05_s, zone: pit, world: pit, from: "0,128,81", to: "0,128,95", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l05_w, zone: pit, world: pit, from: "-81,128,0", to: "-95,128,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l05_n, zone: pit, world: pit, from: "0,128,-81", to: "0,128,-95", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l05_e, zone: pit, world: pit, from: "81,128,0", to: "95,128,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l07_s, zone: pit, world: pit, from: "0,88,69", to: "0,88,83", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l07_w, zone: pit, world: pit, from: "-69,88,0", to: "-83,88,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l07_n, zone: pit, world: pit, from: "0,88,-69", to: "0,88,-83", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l07_e, zone: pit, world: pit, from: "69,88,0", to: "83,88,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l09_s, zone: pit, world: pit, from: "0,48,57", to: "0,48,71", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l09_w, zone: pit, world: pit, from: "-57,48,0", to: "-71,48,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l09_n, zone: pit, world: pit, from: "0,48,-57", to: "0,48,-71", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l09_e, zone: pit, world: pit, from: "57,48,0", to: "71,48,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l11_s, zone: pit, world: pit, from: "0,8,45", to: "0,8,59", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l11_w, zone: pit, world: pit, from: "-45,8,0", to: "-59,8,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l11_n, zone: pit, world: pit, from: "0,8,-45", to: "0,8,-59", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l11_e, zone: pit, world: pit, from: "45,8,0", to: "59,8,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l13_s, zone: pit, world: pit, from: "0,-32,33", to: "0,-32,47", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l13_w, zone: pit, world: pit, from: "-33,-32,0", to: "-47,-32,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l13_n, zone: pit, world: pit, from: "0,-32,-33", to: "0,-32,-47", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l13_e, zone: pit, world: pit, from: "33,-32,0", to: "47,-32,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l14_s, zone: pit, world: pit, from: "0,-52,27", to: "0,-52,41", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l14_w, zone: pit, world: pit, from: "-27,-52,0", to: "-41,-52,0", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l14_n, zone: pit, world: pit, from: "0,-52,-27", to: "0,-52,-41", margin: 8, jump: false}
+  - {check: path_exists, id: pit_walk_sell_l14_e, zone: pit, world: pit, from: "27,-52,0", to: "41,-52,0", margin: 8, jump: false}
   # Out of each mine: from the bottom step of one of its flights, over a bridge to the terrace for a
   # deck, and round the wall walkway to a grand stairway for the floor ring. The ring's starts two
   # steps up, which keeps the box the check reads inside the recipe's.
@@ -514,6 +726,31 @@ checks:
     from: "0,65,162"
     to: "23,65,173"
     margin: 4
+    jump: false
+  # Round the rim between the corner towers, over the stone rows and the barred windows of specs/pit_rim_edge_fix.json.
+  - check: path_exists
+    id: pit_walk_rim_south_to_east
+    zone: pit
+    world: pit
+    from: "0,228,127"
+    to: "127,228,0"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_east_to_north
+    zone: pit
+    world: pit
+    from: "127,228,0"
+    to: "0,228,-127"
+    margin: 8
+    jump: false
+  - check: path_exists
+    id: pit_walk_rim_south_to_west
+    zone: pit
+    world: pit
+    from: "0,228,127"
+    to: "-127,228,0"
+    margin: 8
     jump: false
   - check: offdisk_clear
     zone: plots

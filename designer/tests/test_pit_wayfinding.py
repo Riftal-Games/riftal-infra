@@ -46,6 +46,12 @@ def written() -> dict[Pos, str]:
     return placed
 
 
+def taken() -> set[Pos]:
+    """Every cell the south rim spec writes, a later step that rebuilds the rank-up post these lights stood on."""
+    boxes = [Bounds.from_json(one["bounds"]) for one in fills.boxes(_read("specs/pit_south_rim.json"))]
+    return {p for box in boxes for p in product(*(range(lo, hi + 1) for lo, hi in zip(box.min, box.max, strict=True)))}
+
+
 def lanterns() -> dict[Pos, str]:
     return {pos: block for pos, block in written().items() if base_name(block) == "lantern"}
 
@@ -86,15 +92,17 @@ def levels() -> tuple[Region, Region]:
 
 def test_every_written_cell_is_air_before_the_step_and_holds_its_block_after(levels: tuple[Region, Region]) -> None:
     before, after = levels
-    cleared = set(points().values())
-    assert {p: before.get(*p) for p in written() if p not in cleared and before.get(*p) != AIR} == {}
-    assert {p: after.get(*p) for p, block in written().items() if after.get(*p) != block} == {}
+    cleared, later = set(points().values()), taken()
+    assert {p: before.get(*p) for p in written() if p not in cleared | later and before.get(*p) != AIR} == {}
+    assert {p: after.get(*p) for p, block in written().items() if p not in later and after.get(*p) != block} == {}
 
 
 def test_every_lantern_has_the_block_that_holds_it(levels: tuple[Region, Region]) -> None:
     after = levels[1]
     loose = []
     for pos, block in lanterns().items():
+        if pos in taken():
+            continue
         hanging = block.endswith("[hanging=true]")
         support = after.get(*_under(pos, -1 if hanging else 1))
         kind = base_name(support)
@@ -135,6 +143,8 @@ def test_the_sell_and_rank_up_blocks_stand_at_the_places_the_game_reads(levels: 
         assert after.get(*pos) == TRADE[name], name
         assert after.get(*_under(pos, -1)) == AIR, name
         behind = (pos[0], pos[1], pos[2] + (1 if name.endswith("_rim") else -1))
+        if _under(behind, -1) in taken():
+            continue
         assert [after.get(*_under(behind, -n)) for n in (1, 2)] == ["minecraft:chiseled_stone_bricks"] * 2, name
         assert base_name(after.get(*_under(behind, -3))) == "lantern", name
 
@@ -165,7 +175,8 @@ def _legs() -> list[tuple[Pos, Pos]]:
     flights = [(tuple(s["bottom"]), tuple(s["top"])) for s in reversed(south)]
     onward = [(warps["rim_south"], at["sell_rim"]), (warps["rim_south"], at["rankup_rim"]), (warps["gate_hall"], warps["layer_8"])]
     feet = [(a, (b[0], b[1] + 1, b[2]) if b in at.values() else b) for a, b in onward]
-    lumber = (tuple(index["points"]["portal_lumber_out"]), ((door["min"][0] + door["max"][0]) // 2, door["min"][1], door["max"][2]))
+    # A closed door is solid to the path search, so the leg ends in front of it, where a player opens it.
+    lumber = (tuple(index["points"]["portal_lumber_out"]), ((door["min"][0] + door["max"][0]) // 2, door["min"][1], door["min"][2] - 1))
     cell = next(c for c in index["cells"] if c["layer"] == 1 and c["door_lower"][1] == 208)
     front = tuple(2 * d - p for d, p in zip(cell["door_lower"], cell["plate_inside"], strict=True))
     return [(front, flights[-1][0]), *flights, *feet, lumber]

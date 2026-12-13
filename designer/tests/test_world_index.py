@@ -34,7 +34,8 @@ def test_committed_file_names_the_spec_worlds(index: WorldIndex) -> None:
         NamedRegion("plots_grid", "plots", (-496, -64, -496), (511, 319, 511), ["plot_grid"]),
     ]
     yards = [NamedRegion(y, y, (-10, 38, -10), (10, 52, 10), ["mine", "safe_zone"], {"reset_percent": 60}) for y in ("farm", "lumber", "quarry")]
-    assert index.regions == [yards[0], yards[1], *mines, *plots, yards[2]]
+    desk = NamedRegion("sell_rim_desk", "pit", (-18, 228, 128), (-5, 228, 128), ["sell"])
+    assert index.regions == [yards[0], yards[1], *mines, *plots, yards[2], desk]
     assert {w.name: w.extra["rank"] for w in index.worlds if w.role == "ore_mine"} == {"mine_a": "A", "mine_b": "B", "mine_c": "C"}
     assert {(w.generator, w.seed) for w in index.worlds if w.name not in (*LEVEL_ZONES, "pit")} == {("normal", 20260907)}
     assert {(index.world(n).generator, index.world(n).seed) for n in LEVEL_ZONES} == {("normal", 23)}
@@ -81,10 +82,15 @@ def test_the_pit_sell_and_rankup_points_are_the_pit_index_points(index: WorldInd
         "portal_lumber_out": ("pit", points["portal_lumber_out"], []),
         "portal_quarry_out": ("pit", points["portal_quarry_out"], []),
         "portal_farm_out": ("pit", points["portal_farm_out"], []),
+        "farm_rim": ("pit", points["farm_rim"], []),
         "station_enchanting": ("pit", points["station_enchanting"], ["station"]),
         "station_furnace": ("pit", points["station_furnace"], ["station"]),
         "station_anvil": ("pit", points["station_anvil"], ["station"]),
-        **{f"sell_l01_{k}": ("pit", p, ["pay_window", "sell"]) for k, p in {"s": [0, 208, 120], "w": [-120, 208, 0], "n": [0, 208, -120], "e": [120, 208, 0]}.items()},
+        **{
+            f"sell_l{n:02d}_{k}": ("pit", p, ["pay_window", "sell"])
+            for n, (y, d) in {1: (208, 120), 3: (168, 108), 5: (128, 96), 7: (88, 84), 9: (48, 72), 11: (8, 60), 13: (-32, 48), 14: (-52, 42)}.items()
+            for k, p in {"s": [0, y, d], "w": [-d, y, 0], "n": [0, y, -d], "e": [d, y, 0]}.items()
+        },
     }
     assert [index.resolve(n).yaw for n in ("portal_lumber_out", "portal_quarry_out", "portal_farm_out")] == [180, 180, 180]
 
@@ -156,7 +162,7 @@ def test_save_is_byte_stable_and_name_ordered(index: WorldIndex, tmp_path: Path)
     assert first == other.save(tmp_path / "b.json", updated=STAMP).read_bytes()
     assert first == WorldIndex.load(tmp_path / "a.json").save(tmp_path / "c.json", updated=STAMP).read_bytes()
     assert b"\r" not in first and first.endswith(b"}\n")
-    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_l01_e", "sell_l01_n", "sell_l01_s", "sell_l01_w", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
+    assert [l.name for l in WorldIndex.load(tmp_path / "a.json").locations] == ["farm_rim", "farm_spawn", "gate", "lumber_spawn", "mine_a_spawn", "mine_b_spawn", "mine_c_spawn", "portal_farm_out", "portal_lumber_out", "portal_quarry_out", "prison_gate", "quarry_spawn", "rankup_gate", "rankup_npc_a", "rankup_rim", "sell_gate", "sell_l01_e", "sell_l01_n", "sell_l01_s", "sell_l01_w", "sell_l03_e", "sell_l03_n", "sell_l03_s", "sell_l03_w", "sell_l05_e", "sell_l05_n", "sell_l05_s", "sell_l05_w", "sell_l07_e", "sell_l07_n", "sell_l07_s", "sell_l07_w", "sell_l09_e", "sell_l09_n", "sell_l09_s", "sell_l09_w", "sell_l11_e", "sell_l11_n", "sell_l11_s", "sell_l11_w", "sell_l13_e", "sell_l13_n", "sell_l13_s", "sell_l13_w", "sell_l14_e", "sell_l14_n", "sell_l14_s", "sell_l14_w", "sell_npc_a", "sell_rim", "spawn", "station_anvil", "station_enchanting", "station_furnace"]
 
     index.save(tmp_path / "now.json")
     assert datetime.fromisoformat(index.updated).tzinfo is not None
@@ -314,7 +320,7 @@ def test_load_reports_a_bare_key_error_as_a_value_error(index: WorldIndex, tmp_p
         raise KeyError()
 
     monkeypatch.setattr(WorldIndex, "_admissible", refuse)
-    with pytest.raises(ValueError, match=r"^Location 'farm_spawn': not admissible$"):
+    with pytest.raises(ValueError, match=r"^Location 'farm_rim': not admissible$"):
         WorldIndex.load(path)
 
 

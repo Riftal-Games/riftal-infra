@@ -1,4 +1,4 @@
-"""The pit index, the 15 mine position sets and their delivery before the server starts (riftal-infra#1507)."""
+"""The pit index, its 18 position sets and their delivery before the server starts (riftal-infra#1507)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import pytest
 from designer import mcstructure, pit_index
 from designer.pit_census import SOURCE_DIR, read_json
 from designer.pit_index import CONTESTED, CONTESTED_PLACEHOLDER, MANIFEST, OUT_DIR, PLACEHOLDER, PitIndexError, decode_set, encode_set, set_name
+from designer.pit_index import FARMS, farm_file
 from designer.structure import StructureSpec
 from tests import test_structure
 from tests.test_structure import structure_bytes
@@ -25,7 +26,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "images" / "plugins" / "deliver-p
 BED_BLOCKS = [19140, 17916, 16668, 15492, 14388, 13356, 12324, 11292, 10404, 9348, 8508, 7740, 6900, 11718]
 CONTESTED_BLOCKS = 5824
 INDEX_PLUGINS = ("RiftalMines", "RiftalRanks", "RiftalCells", "RiftalGangs", "RiftalRiots", "RiftalEffects", "RiftalRares", "RiftalWelcome")
-SETS = (*(set_name(layer) for layer in range(1, 15)), CONTESTED)
+SETS = (*(set_name(layer) for layer in range(1, 15)), CONTESTED, *map(farm_file, FARMS))
 # Bits 0, 3, 10, 17 and 20 of a 4 x 2 x 3 box at (10, 60, -3), i = ((y - oy) * 3 + (z - oz)) * 4 + (x - ox), worked by hand.
 FIXTURE_POINTS = [(10, 60, -3), (13, 60, -3), (12, 60, -1), (11, 61, -2), (10, 61, -1)]
 
@@ -179,7 +180,7 @@ def deliver(tmp_path: Path, pit: Path, *command: str) -> tuple[subprocess.Comple
 
 
 @needs_script
-def test_a_boot_delivers_the_index_and_all_15_sets_to_every_reader_then_starts(tmp_path: Path) -> None:
+def test_a_boot_delivers_the_index_and_all_18_sets_to_every_reader_then_starts(tmp_path: Path) -> None:
     done, data = deliver(tmp_path, OUT_DIR, "printf", "%s|", "started")
     assert (done.returncode, done.stdout) == (0, "started|")
     assert sorted(p.name for p in data.iterdir()) == sorted(INDEX_PLUGINS)
@@ -188,7 +189,7 @@ def test_a_boot_delivers_the_index_and_all_15_sets_to_every_reader_then_starts(t
         for name in SETS:
             assert (data / plugin / name).read_bytes() == (OUT_DIR / name).read_bytes()
         assert sorted(p.name for p in (data / plugin).iterdir()) == ["mine_sets", "pit_index.json"]
-        assert len(list((data / plugin / "mine_sets").iterdir())) == 15
+        assert len(list((data / plugin / "mine_sets").iterdir())) == 18
     assert not (data / "RiftalCustody").exists()
 
 
@@ -346,6 +347,10 @@ NAMED_PLACES = [
     ("landings", "landing_1_east"), ("landings", "landing_1_north"), ("landings", "landing_1_south"), ("landings", "landing_1_west"),
     ("points", "sell_rim"), ("points", "rankup_rim"), ("points", "forge_rim_south"), ("points", "forge_gate_hall"),
     ("racks", "rack_south"), ("racks", "rack_west"), ("racks", "rack_north"), ("racks", "rack_east"),
+    ("points", "farm_rim"),
+    *(("points", f"station_crafting_{n}") for n in (1, 2, 3)), *(("points", f"station_furnace_smithy_{n}") for n in range(1, 7)),
+    ("points", "station_anvil_smithy"), *(("points", f"station_furnace_hall_{n}") for n in (1, 2, 3)),
+    *(("points", f"station_furnace_l12_{n}") for n in (1, 2)),
 ]
 ZONE_OF = {name: zone for _, name, zone in pit_index.PLACES}
 
@@ -356,17 +361,18 @@ def test_the_index_names_every_place_the_walkthrough_the_boards_and_the_forges_r
     assert pit_index.place_problems(index) == []
     for section, name in NAMED_PLACES:
         assert pit_index._extent(index, section, name) is not None, name
-    assert sorted(index["zones"]) == ["deck_1", "gate_hall", "rim", "rim_south"]
+    assert sorted(index["zones"]) == ["balcony_south_12", "deck_1", "gate_hall", "rim", "rim_south"]
 
 
 RIM_RING = {"min": [-134, 227, -134], "max": [134, 231, 134], "r": [120, 134]}
-FARM_SHELF = {"min": [-42, 227, 130], "max": [42, 234, 152]}
+FARM_SHELF = {"min": [-42, 227, 129], "max": [42, 246, 152]}
+FARM_GATEWAY = {"min": [-2, 227, 132], "max": [2, 233, 136]}
 TIMBER_YARD = {"min": [43, 227, 128], "max": [76, 242, 167]}
 
 
-def test_the_rim_zone_holds_the_farm_shelf_and_the_timber_yard_from_the_rim_floor_up() -> None:
+def test_the_rim_zone_holds_the_farm_shelf_its_gateway_and_the_timber_yard_from_the_rim_floor_up() -> None:
     zones = committed_index()["zones"]
-    assert zones["rim"] == {**RIM_RING, "also": {"farm_shelf": FARM_SHELF, "timber_yard": TIMBER_YARD}}
+    assert zones["rim"] == {**RIM_RING, "also": {"farm_gateway": FARM_GATEWAY, "farm_shelf": FARM_SHELF, "timber_yard": TIMBER_YARD}}
 
 
 def test_the_other_zones_are_what_they_were() -> None:
@@ -378,7 +384,7 @@ def test_the_other_zones_are_what_they_were() -> None:
 
 
 def test_a_site_reaching_below_the_rim_floor_is_cut_to_it() -> None:
-    routes = {"rim": {"walkway_r": [120, 134], "walkway_y": 161}, "terraces": [{"wall_radius": 120, "surface_y": 141}]}
+    routes = {"rim": {"walkway_r": [120, 134], "walkway_y": 161}, "terraces": [{"layer": 1, "wall_radius": 120, "surface_y": 141}, {"layer": 12, "wall_radius": 54, "surface_y": -13}]}
     sites = {"low": {"min": [1, 100, 2], "max": [3, 170, 4]}, "high": {"min": [5, 170, 6], "max": [7, 180, 8]}}
     layout = {"transit": {"gate_hall": {"min": [0, 0, 0], "max": [1, 1, 1]}}, "rim_sites": sites}
     assert pit_index.zones(routes, layout, (10, 66, 20))["rim"]["also"] == {
@@ -417,7 +423,7 @@ def reached_before_rim(index: dict[str, Any], box: dict[str, list[int]], feet_fr
     return found
 
 
-@pytest.mark.parametrize("site", ["farm_shelf", "timber_yard"])
+@pytest.mark.parametrize("site", ["farm_gateway", "farm_shelf", "timber_yard"])
 def test_no_foot_position_in_a_site_meets_what_zone_at_tests_before_rim(site: str) -> None:
     index = committed_index()
     assert reached_before_rim(index, index["zones"]["rim"]["also"][site]) == []
@@ -451,14 +457,14 @@ def site_problems(low: list[int], monkeypatch: pytest.MonkeyPatch, high: list[in
     return pit_index.place_problems(index)
 
 
-@pytest.mark.parametrize("point", [[0, 228, 140], [-42, 227, 130], [42, 234, 152], [60, 228, 150], [43, 242, 167], [76, 227, 128], [125, 228, 0], [0, 229, -130]])
+@pytest.mark.parametrize("point", [[0, 228, 140], [-42, 227, 129], [42, 246, 152], [0, 235, 135], [60, 228, 150], [43, 242, 167], [76, 227, 128], [125, 228, 0], [0, 229, -130]])
 def test_a_place_on_the_shelf_in_the_yard_or_on_the_ring_is_inside_the_rim_zone(point: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
     assert site_problems(point, monkeypatch) == []
 
 
 @pytest.mark.parametrize(
     "point",
-    [[0, 228, 153], [-43, 228, 140], [43, 228, 127], [0, 235, 140], [0, 226, 140], [77, 228, 150], [60, 243, 150], [60, 228, 168]],
+    [[0, 228, 153], [-43, 228, 140], [43, 228, 127], [0, 247, 140], [0, 226, 140], [77, 228, 150], [60, 243, 150], [60, 228, 168]],
 )
 def test_a_place_just_outside_a_site_is_outside_the_rim_zone(point: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
     assert site_problems(point, monkeypatch) == [f"points.site {point}..{point} lies outside zone rim"]
@@ -484,6 +490,7 @@ def test_a_missing_zone_is_named() -> None:
     del index["zones"]["gate_hall"]
     assert pit_index.place_problems(index) == [
         "points.board_gate_hall: the index has no zone gate_hall", "points.forge_gate_hall: the index has no zone gate_hall",
+        *(f"points.station_furnace_hall_{n}: the index has no zone gate_hall" for n in (1, 2, 3)),
     ]
 
 
@@ -493,7 +500,7 @@ def test_a_missing_zone_is_named() -> None:
         ("board_gate_hall", [0, 5, 60]),
         ("forge_gate_hall", [18, 20, 95]),
         ("board_rim_south", [0, 164, -127]),
-        ("forge_rim_south", [40, 162, 127]),
+        ("forge_rim_south", [60, 162, 127]),
         ("forge_rim_south", [12, 140, 127]),
         ("sell_rim", [-4, 161, 100]),
         ("rankup_rim", [4, 161, 140]),
