@@ -59,7 +59,7 @@ vault_unlock_level: 4
 vault_capacity: 27
 
 # gangs/docs/tuning-numbers.md: seconds between each instance's asks for the
-# join notices of its online players. A whole number from 1.
+# join notices and join requests of its online players. A whole number from 1.
 join_notice_poll_seconds: 5
 
 # docs/tuning-numbers.md "Gang shield window length", in minutes, from 1 to
@@ -80,6 +80,10 @@ capture_round_seconds: 1
 # docs/specs/030-effects-layer.md's default. A whole number above
 # capture_round_seconds.
 capture_progress_lease_seconds: 15
+
+# gangs/docs/tuning-numbers.md: seconds a refused break's answer serves the
+# same player's next refused breaks. A whole number from 1.
+refusal_reuse_seconds: 3
 
 # gangs/docs/tuning-numbers.md: seconds between each instance's asks for a
 # capture attempt to tell the controlling gang's members of. A whole number
