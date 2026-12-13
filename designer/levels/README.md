@@ -99,6 +99,9 @@ read and written by `designer/level.py`.
   repacked to three fills a line, follow it: the south rim's market, pay desk, board, rank spire
   and smithy, then five furnaces in the gate hall and on layer 12's south balcony. The index's
   `station_*` points stand on them, and `world_index.json`'s `sell_rim_desk` is the desk.
+  `pit_south_rim.json` differs from the builder's file in three fills, the food stall's plain
+  pumpkins, which face south here because the core keeps no direction for a plain pumpkin and
+  always saves it as south.
   `pit_south_wall_closure.json` and `pit_rim_crane_fences.json` come last and, like the rim edge fix,
   are `additions` entries alone: nine stone bricks at x -42 that continue the farm's end wall above
   its top, so a jump from the south stalls cannot clear it, and 24 dark oak fences on the feet of the

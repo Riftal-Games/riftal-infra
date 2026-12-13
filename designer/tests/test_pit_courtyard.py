@@ -19,6 +19,7 @@ from designer.pit_handoff import expected_blocks, pit_matches_handoff, source_ce
 from designer.region import Bounds, Region
 from designer.structure import StructureSpec
 from designer.verify import path_exists
+from designer.world_index import WorldIndex
 from tests.pit_fixture import build, world
 
 CONTEXT = Bounds((-80, 58, 80), (50, 100, 184))
@@ -33,7 +34,6 @@ LEVEL_BLOCKS = {
 LETTERS = {
     "PLOTS": ["###.#...###.###.###", "#.#.#...#.#..#..#..", "###.#...#.#..#..###", "#...#...#.#..#....#", "#...###.###..#..###"],
     "QUARRY": ["###.#.#..#..##..##..#.#", "#.#.#.#.#.#.#.#.#.#.#.#", "#.#.#.#.###.##..##...#.", "###.#.#.#.#.#.#.#.#..#.", "..#.###.#.#.#.#.#.#..#."],
-    "FARM": ["###..#..##..#.#", "#...#.#.#.#.###", "##..###.##..###", "#...#.#.#.#.#.#", "#...#.#.#.#.#.#"],
 }
 
 
@@ -134,7 +134,17 @@ def test_nothing_floats_south_of_the_gatehouse(built: Region) -> None:
     assert int(solid[built.bounds.slices(Bounds((-72, 65, 172), (-17, 72, 184)))].sum()) < 1500
 
 
-@pytest.mark.parametrize("door", ["portal_plots", "portal_quarry", "portal_farm"])
+def test_the_old_farms_doorway_region_is_solid_in_every_cell_and_its_exit_cell_is_still_standable(built: Region) -> None:
+    door = read_json(PROJECT_ROOT / "pit" / "pit_index.json")["doorways"]["portal_farm"]
+    low, high = door["min"], door["max"]
+    cells = [(x, y, z) for x in range(low[0], high[0] + 1) for y in range(low[1], high[1] + 1) for z in range(low[2], high[2] + 1)]
+    solid = _solid(built)
+    assert len(cells) == 27 and [c for c in cells if not solid[built.bounds.local(c)]] == []
+    out = WorldIndex.load().resolve("portal_farm_out").pos
+    assert built.stand_mask()[built.bounds.local(tuple(out))]
+
+
+@pytest.mark.parametrize("door", ["portal_plots", "portal_quarry"])
 def test_each_doorway_region_is_walkable_over_its_whole_floor_and_reachable_from_the_gate_hall(built: Region, door: str) -> None:
     (x0, _, z0), (x1, _, z1) = _read("specs/pit_index.json")["doorways"][door]["min"], _read("specs/pit_index.json")["doorways"][door]["max"]
     stand = built.stand_mask()
@@ -159,7 +169,20 @@ def _spell(built: Region, along: str, fixed: int, run: range) -> list[str]:
 def test_each_name_reads_left_to_right_for_someone_facing_its_wall(built: Region) -> None:
     assert _spell(built, "x", 183, range(9, -10, -1)) == LETTERS["PLOTS"]
     assert _spell(built, "z", -29, range(182, 159, -1)) == LETTERS["QUARRY"]
-    assert _spell(built, "z", 29, range(166, 181)) == LETTERS["FARM"]
+
+
+def test_the_east_wall_is_the_plain_wall_with_no_board_no_letters_and_the_old_farms_arch_is_a_closed_block_of_stone_brick(built: Region) -> None:
+    wall = {(y, z): (built.get(29, y, z), built.get(30, y, z)) for y in range(64, 79) for z in range(155, 185)}
+    assert [pos for pos, (inner, outer) in wall.items() if inner != outer] == []
+    assert {inner for (y, z), (inner, _) in wall.items() if 71 <= y <= 77 and 165 <= z <= 181} == {
+        "minecraft:mossy_stone_bricks", "minecraft:stone_bricks", "minecraft:cracked_stone_bricks"
+    }
+    assert {built.get(29, y, z) for y in range(71, 78) for z in range(165, 182)} & {"minecraft:polished_deepslate", "minecraft:polished_andesite"} == set()
+    assert {built.get(29, y, z) for y in range(72, 77) for z in range(155, 185)} == {"minecraft:stone_bricks"}
+    opening = {built.get(x, y, z) for x in range(22, 25) for y in range(65, 69) for z in range(172, 175)}
+    assert opening == {"minecraft:stone_bricks"}
+    frame = {built.get(x, 69, z) for x in range(20, 27) for z in range(172, 175)}
+    assert frame == {"minecraft:polished_andesite"}
 
 
 def test_the_recipe_builds_the_courtyard_after_the_forecourt_and_the_read_back_expects_each_step_in_that_order() -> None:
