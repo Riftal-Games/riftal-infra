@@ -48,8 +48,10 @@ mutant() {
   while IFS= read -r line; do
     printf '%s\n' "${line//"$2"/"$3"}"
   done <"$PLUGIN" >"$stack/$1.php"
-  cmp -s "$stack/$1.php" "$PLUGIN" \
-    && { printf '::error::the %s control did not change RiftalDifficulty.php\n' "$1"; exit 1; }
+  if cmp -s "$stack/$1.php" "$PLUGIN"; then
+    printf '::error::the %s control did not change RiftalDifficulty.php\n' "$1"
+    exit 1
+  fi
 }
 mutant no-listener '$this->pin($event->getWorld());' ''
 mutant no-sweep '$this->pin($world);' ''
@@ -92,7 +94,7 @@ chmod -R a+rX "$stack"
 
 container="riftal_selftest_difficulty_$$_$RANDOM"
 status=0
-timeout 600 docker run --rm --name "$container" -m 2g --cpus 2 -v "$stack:/boot-plugins:ro" \
+timeout 600 docker run --rm --pull never --name "$container" -m 2g --cpus 2 -v "$stack:/boot-plugins:ro" \
   --entrypoint bash "$IMAGE" /boot-plugins/boot-all.sh >"$work/log" 2>&1 || status=$?
 if [ "$status" -eq 124 ]; then
   docker stop -t 60 "$container" >/dev/null 2>&1 || true
