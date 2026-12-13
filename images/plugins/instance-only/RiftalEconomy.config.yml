@@ -19,6 +19,10 @@ database:
 
 hud-lease-seconds: 86400
 
+sell-spot:
+  across: 1
+  up: 3
+
 sell-shop:
   form-reopen-seconds: 5
   prices:
