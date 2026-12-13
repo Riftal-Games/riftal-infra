@@ -166,6 +166,7 @@ checks:
       - specs/pit_south_rim_clear.json
       - specs/pit_pay_windows_l02_l12_corner_clear.json
       - specs/pit_mine1_clear.json
+      - specs/pit_guide_line_l01_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -192,6 +193,7 @@ checks:
       - specs/pit_furnaces.json
       - specs/pit_pay_windows_l02_l12_corner.json
       - specs/pit_mine1.json
+      - specs/pit_guide_line_l01.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
