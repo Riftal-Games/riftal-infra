@@ -14,8 +14,8 @@ border-chunks: 2
 # docs/tuning-numbers.md "Plot expansion cost and rank floors". Additional
 # chunk n, the plot's n-th past its starter, costs base plus step times (n - 1)
 # minor units, and needs the floor keyed on the highest first n at or below n.
-expansion-cost-base-minor-units: 100
-expansion-cost-step-minor-units: 50
+expansion-cost-base-minor-units: 2000
+expansion-cost-step-minor-units: 1000
 expansion-rank-floors: {1: "A", 9: "B", 17: "C"}
 # ranks' rank_order, lowest first, quoted since YAML reads an unquoted N as a boolean.
 rank-order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]

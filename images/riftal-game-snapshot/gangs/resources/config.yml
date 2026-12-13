@@ -22,7 +22,7 @@ database:
 # docs/tuning-numbers.md "Gang creation money cost": debited from the
 # founder's personal balance through the shared currency contract once the
 # rank floor below is also met. Never a source of new currency itself.
-creation_cost_minor_units: 500
+creation_cost_minor_units: 10000
 
 # docs/tuning-numbers.md "Gang creation personal rank floor": the founder's
 # rank, per rank_order below, must be at or past this entry.
@@ -38,10 +38,10 @@ rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N
 # Entry N is level N; threshold is the cumulative contribution in minor units.
 levels:
   - {threshold: 0, member_cap: 4}
-  - {threshold: 1000, member_cap: 6}
-  - {threshold: 3000, member_cap: 8}
-  - {threshold: 6000, member_cap: 10}
-  - {threshold: 10000, member_cap: 12}
+  - {threshold: 20000, member_cap: 6}
+  - {threshold: 60000, member_cap: 8}
+  - {threshold: 120000, member_cap: 10}
+  - {threshold: 200000, member_cap: 12}
 
 # docs/tuning-numbers.md "Contested-mine eligibility level": the level, counted
 # in `levels` above, whose crossing sets a gang's contested-mine flag for good.
@@ -75,9 +75,10 @@ capture_seconds: 600
 # under the tower. A whole number from 1.
 capture_round_seconds: 1
 
-# gangs/docs/tuning-numbers.md: the lease each round's capture.progress
-# effect state carries, docs/specs/030-effects-layer.md's default. A whole
-# number above capture_round_seconds.
+# gangs/docs/tuning-numbers.md: the lease each round's capture.progress,
+# capture.defend and capture.shielded effect states carry,
+# docs/specs/030-effects-layer.md's default. A whole number above
+# capture_round_seconds.
 capture_progress_lease_seconds: 15
 
 # gangs/docs/tuning-numbers.md: seconds between each instance's asks for a

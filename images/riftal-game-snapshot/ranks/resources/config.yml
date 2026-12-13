@@ -69,23 +69,32 @@ hud_lease_seconds: 86400
 # less than this many milliseconds does not count toward the milestone.
 anti_afk_min_break_interval_ms: 100
 
+# Seconds between a failed rank load and the next try, one per failure in a
+# row. The last repeats while the player is online
+# (ranks/docs/tuning-numbers.md).
+rank_load_retry_seconds: [1, 2, 5, 10, 15]
+
 # docs/tuning-numbers.md's rank-up money cost and blocks-mined milestone, per
-# rank, design plan §4.2, keyed by the rank reached. Every rank but the first,
-# each at the same placeholder until the ladder's price curve is tuned.
+# rank, design plan §4.2, keyed by the rank reached: every rank but the first.
+# After rank B, blocks_mined is about 70 percent of what a target time in the
+# layer of the rank before yields, and cost_minor_units about 60 percent of
+# what that time earns at economy's sell prices. Rank B's cost is under what
+# the least first load, 47 cobblestone, sells for less a 10 percent fee, so
+# that load always pays for the first rank.
 rankup:
-  "B": {cost_minor_units: 100, blocks_mined: 50}
-  "C": {cost_minor_units: 100, blocks_mined: 50}
-  "D": {cost_minor_units: 100, blocks_mined: 50}
-  "E": {cost_minor_units: 100, blocks_mined: 50}
-  "F": {cost_minor_units: 100, blocks_mined: 50}
-  "G": {cost_minor_units: 100, blocks_mined: 50}
-  "H": {cost_minor_units: 100, blocks_mined: 50}
-  "I": {cost_minor_units: 100, blocks_mined: 50}
-  "J": {cost_minor_units: 100, blocks_mined: 50}
-  "K": {cost_minor_units: 100, blocks_mined: 50}
-  "L": {cost_minor_units: 100, blocks_mined: 50}
-  "M": {cost_minor_units: 100, blocks_mined: 50}
-  "N": {cost_minor_units: 100, blocks_mined: 50}
+  "B": {cost_minor_units: 150, blocks_mined: 50}
+  "C": {cost_minor_units: 2800, blocks_mined: 320}
+  "D": {cost_minor_units: 5800, blocks_mined: 530}
+  "E": {cost_minor_units: 11000, blocks_mined: 1100}
+  "F": {cost_minor_units: 19000, blocks_mined: 1900}
+  "G": {cost_minor_units: 33000, blocks_mined: 2600}
+  "H": {cost_minor_units: 55000, blocks_mined: 3500}
+  "I": {cost_minor_units: 91000, blocks_mined: 4200}
+  "J": {cost_minor_units: 150000, blocks_mined: 4300}
+  "K": {cost_minor_units: 230000, blocks_mined: 5900}
+  "L": {cost_minor_units: 370000, blocks_mined: 9800}
+  "M": {cost_minor_units: 560000, blocks_mined: 11000}
+  "N": {cost_minor_units: 840000, blocks_mined: 12000}
 
 # ADR 021 (riftal-pm#1029). lease_seconds is how long the instance that
 # claimed a rank-up alone may revert it before any instance may take the
