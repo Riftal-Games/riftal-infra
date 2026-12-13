@@ -16,12 +16,13 @@ strip. Only the gate, doorway, point and rim site bounds, and the sell and rank-
 `positions`: every cell the fills of `specs/pit_prop_racks.json` give the upright oak log inside the box
 `specs/pit_index.json` declares for that rack, in world coordinates, ascending x, then y, then z, each once. Posts,
 beams, the stump and lanterns are in no list. `check` fails a rack whose `count` differs from its list, that lists a cell
-twice, or that shares a cell with another rack or any of the 15 sets. The pay windows are `sell_l01_s`, `_w`, `_n` and
-`_e` in `world_index.json`, each at the middle of its three counter blocks.
+twice, or that shares a cell with another rack or any of the 15 sets. Each rack's `point` is one of the `PLACES` too, in
+zone `deck_1`. The pay windows are `sell_l01_s`, `_w`, `_n` and `_e` in `world_index.json`, each at the middle of its
+three counter blocks.
 
 `points` names the places a board, a forge or a trail reads: `board_gate_hall`, `board_rim_south`, `forge_gate_hall`,
-`forge_rim_south`, `sell_rim`, `rankup_rim`. With `doorways.portal_lumber`, deck 1's four landings (`landing_1_east`,
-`_north`, `_south`, `_west`, under `bridges`) and the four rack points, in zone `deck_1` too, they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
+`forge_rim_south`, `sell_rim`, `rankup_rim`. With `doorways.portal_lumber` and deck 1's four landings (`landing_1_east`,
+`_north`, `_south`, `_west`, under `bridges`) they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
 index's `zones` (`gate_hall`, `rim`, `rim_south`, `deck_1`; `r` is the same inclusive pit radius). `check` fails a place
 the index lacks or puts outside its zone, and fails when the pit build, the structure and the level's own fill steps
 together, holds any `minecraft:nether_gold_ore` or `minecraft:deepslate_gold_ore`, the blocks spec 035 gives to minted

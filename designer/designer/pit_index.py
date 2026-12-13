@@ -202,10 +202,7 @@ def _w(pos: list[int], origin: Vec) -> list[int]:
 
 
 def rack_entries(layout: dict[str, Any], spec: dict[str, Any], origin: Vec) -> dict[str, dict[str, Any]]:
-    """Each rack's ``point``, ``count`` and ``positions``: the cells the spec's fills of the rack block place in its box.
-
-    Positions run ascending x, then y, then z, which is the order of the builder's piece.
-    """
+    """Each rack's point, count and positions, in ascending x, then y, then z, the order of the builder's piece."""
     racks = layout["racks"]
     grids = [
         np.mgrid[tuple(slice(lo, hi + 1) for lo, hi in zip(fill["bounds"]["min"], fill["bounds"]["max"], strict=True))].reshape(3, -1).T
