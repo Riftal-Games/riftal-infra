@@ -1084,6 +1084,12 @@ studio's `check-icons.cjs`. It refuses an item icon that is missing, blank, not
 to another; there is no exemption for an icon meant to repeat. Generated packs
 in the self-test keep proving it can fail.
 
+**The guide trail.** The dot of the guide trail,
+`textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
+`#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`
+(before on the left, after on the right). A new studio export must keep it:
+violet is kept for rare things.
+
 **The sky.** The items pack ships `textures/environment/clouds.png`, 256 x 256,
 every pixel (255,255,255,1), which is the client's own clear-sky value: the
 client draws no cloud where the map holds it. Clouds sit at the height of layers
