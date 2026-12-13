@@ -1,0 +1,8 @@
+{
+  "world": "pit",
+  "replace": "minecraft:air",
+  "fills": [
+    {"bounds": {"min": [-1, -12, 53], "max": [-1, -12, 53]}, "block": "minecraft:furnace[minecraft:cardinal_direction=north]"}, {"bounds": {"min": [1, -12, 53], "max": [1, -12, 53]}, "block": "minecraft:furnace[minecraft:cardinal_direction=north]"}, {"bounds": {"min": [20, 68, 94], "max": [20, 68, 94]}, "block": "minecraft:furnace[minecraft:cardinal_direction=west]"},
+    {"bounds": {"min": [20, 68, 96], "max": [20, 68, 97]}, "block": "minecraft:furnace[minecraft:cardinal_direction=west]"}
+  ]
+}

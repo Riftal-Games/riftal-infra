@@ -522,6 +522,24 @@
         "safe_zone"
       ],
       "world": "quarry"
+    },
+    {
+      "max": [
+        -5,
+        228,
+        128
+      ],
+      "meta": {},
+      "min": [
+        -18,
+        228,
+        128
+      ],
+      "name": "sell_rim_desk",
+      "tags": [
+        "sell"
+      ],
+      "world": "pit"
     }
   ],
   "updated": "2026-12-01T00:00:00+00:00",

@@ -31,11 +31,20 @@ in `world_index.json` too.
 `points` names the places a board, a forge or a trail reads: `board_gate_hall`, `board_rim_south`, `forge_gate_hall`,
 `forge_rim_south`, `sell_rim`, `rankup_rim` and `farm_rim`. With `doorways.portal_lumber` and deck 1's four landings (`landing_1_east`,
 `_north`, `_south`, `_west`, under `bridges`) they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
-index's `zones` (`gate_hall`, `rim`, `rim_south`, `deck_1`; `r` is the same inclusive pit radius). `check` fails a place
+index's `zones` (`gate_hall`, `rim`, `rim_south`, `deck_1`, `balcony_south_12`; `r` is the same inclusive pit radius). `check` fails a place
 the index lacks or puts outside its zone, and fails when the pit build, the structure and the level's own fill steps
 together, holds any `minecraft:nether_gold_ore` or `minecraft:deepslate_gold_ore`, the blocks spec 035 gives to minted
-ore. An index point is a position, not a block: `forge_gate_hall` is the anvil `specs/pit_station_anvil.json` places,
-and `forge_rim_south` is a cell on the south rim with no anvil in it until the build gains one.
+ore. An index point is a position, not a block, except the `station_*` points below. `forge_gate_hall` is the anvil
+`specs/pit_station_anvil.json` places, and `forge_rim_south` (20 228 126) is the cell in front of the smithy's crafting tables.
+
+The south rim's smithy, pay desk and board (`specs/pit_south_rim.json`) and five more furnaces (`specs/pit_furnaces.json`) give
+these points their own block, in world coordinates: `station_crafting_1` to `_3` (19 to 21, 228, 127, the tables riftal-game
+protects by that prefix), `station_furnace_smithy_1` to `_6` (19 to 21 at 228 and 229, 130), `station_anvil_smithy`
+(24 228 128), `station_furnace_hall_1` to `_3` (20 68 94, 96, 97) and `station_furnace_l12_1` and `_2` (-1 and 1, -12, 53).
+RiftalWelcome leads a player to the nearest `station_furnace*` point, so every furnace has one. `board_rim_south` is the middle
+of the board's wall, -12 231 130. The smithy points are tied to `rim`, since x 19 to 24 is past the `rim_south` box (x -16 to 16)
+but inside the ring; `balcony_south_12` is layer 12's south balcony. The pay desk, -18 to -5 at 228 128, is the region
+`sell_rim_desk` in `world_index.json`, tagged `sell` and not `pay_window`, so a use anywhere along it sells at full price.
 
 The `rim` zone is the rim ring plus `also`, the boxes of the sites that stand beside it: `farm_gateway`, `farm_shelf` and
 `timber_yard`. The farm shelf is built in the first two (world -42 227 129 to 42 246 152, and the gate's

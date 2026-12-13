@@ -49,6 +49,8 @@ RACKS = ("rack_south", "rack_west", "rack_north", "rack_east")
 FARMS = ("farm_wheat", "farm_carrots", "farm_potatoes")
 BANDS = {"south": ("z", 1), "north": ("z", -1), "east": ("x", 1), "west": ("x", -1)}
 HALF_BAND = 16
+# The deck whose south balcony holds two furnaces.
+BALCONY_LAYER = 12
 RIM_HEIGHT = 4
 DECK_HEIGHT = 3
 # The two blocks spec 035 reserves for rare ore. The pit build holds none, so a count above zero is a stray.
@@ -58,11 +60,16 @@ PLACES = (
     ("points", "board_gate_hall", "gate_hall"),
     ("points", "forge_gate_hall", "gate_hall"),
     ("points", "board_rim_south", "rim_south"),
-    ("points", "forge_rim_south", "rim_south"),
+    ("points", "forge_rim_south", "rim"),
     ("points", "sell_rim", "rim_south"),
     ("points", "rankup_rim", "rim_south"),
     ("doorways", "portal_lumber", "rim"),
     ("points", "farm_rim", "rim"),
+    *(("points", f"station_crafting_{n}", "rim") for n in (1, 2, 3)),
+    *(("points", f"station_furnace_smithy_{n}", "rim") for n in range(1, 7)),
+    ("points", "station_anvil_smithy", "rim"),
+    *(("points", f"station_furnace_hall_{n}", "gate_hall") for n in (1, 2, 3)),
+    *(("points", f"station_furnace_l12_{n}", "balcony_south_12") for n in (1, 2)),
     *(("landings", f"landing_1_{bearing}", "deck_1") for bearing in ("east", "north", "south", "west")),
     *(("racks", rack, "deck_1") for rack in RACKS),
 )
@@ -357,11 +364,14 @@ def zones(routes: dict[str, Any], layout: dict[str, Any], origin: Vec) -> dict[s
     reach, wall, ring = rim["walkway_r"][1], deck["wall_radius"], rim["walkway_r"]
     top, floor = rim["walkway_y"], deck["surface_y"]
     hall = layout["transit"]["gate_hall"]
+    terrace = next(t for t in routes["terraces"] if t["layer"] == BALCONY_LAYER)
+    low, high = _band("south", reach, (terrace["surface_y"], terrace["surface_y"] + 3))
     sites = {n: _box([b["min"][0], top, b["min"][2]], b["max"], origin) for n, b in layout["rim_sites"].items()}
     return {
         "gate_hall": _box(hall["min"], hall["max"], origin),
         "rim": {**_box([-reach, top, -reach], [reach, top + RIM_HEIGHT, reach], origin), "r": list(ring), "also": sites},
         "rim_south": {**_box([-HALF_BAND, top, 0], [HALF_BAND, top + RIM_HEIGHT, reach], origin), "r": list(ring)},
+        "balcony_south_12": {**_box(low, high, origin), "r": [terrace["wall_radius"] - 7, terrace["wall_radius"]]},
         "deck_1": {**_box([-wall, floor, -wall], [wall, floor + DECK_HEIGHT, wall], origin), "r": [0, wall]},
     }
 

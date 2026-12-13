@@ -34,7 +34,8 @@ def test_committed_file_names_the_spec_worlds(index: WorldIndex) -> None:
         NamedRegion("plots_grid", "plots", (-496, -64, -496), (511, 319, 511), ["plot_grid"]),
     ]
     yards = [NamedRegion(y, y, (-10, 38, -10), (10, 52, 10), ["mine", "safe_zone"], {"reset_percent": 60}) for y in ("farm", "lumber", "quarry")]
-    assert index.regions == [yards[0], yards[1], *mines, *plots, yards[2]]
+    desk = NamedRegion("sell_rim_desk", "pit", (-18, 228, 128), (-5, 228, 128), ["sell"])
+    assert index.regions == [yards[0], yards[1], *mines, *plots, yards[2], desk]
     assert {w.name: w.extra["rank"] for w in index.worlds if w.role == "ore_mine"} == {"mine_a": "A", "mine_b": "B", "mine_c": "C"}
     assert {(w.generator, w.seed) for w in index.worlds if w.name not in (*LEVEL_ZONES, "pit")} == {("normal", 20260907)}
     assert {(index.world(n).generator, index.world(n).seed) for n in LEVEL_ZONES} == {("normal", 23)}
