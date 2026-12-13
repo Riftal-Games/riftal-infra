@@ -12,8 +12,8 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "b6dbf9d5ef4522a8f03cc5d13069ff064d4fae5fdecba1da9e08e9cc649e1163",
-  "core_image": "sha256:82e5a78f1122fcf9ac0c33dc5aea625d432a1c3addfc7b3236b871c454c3ef0c",
+  "content_sha256": "ee53935e5c2900038aaa5cfe4f414267adbdb413aadab31ed187e6ab0ddc4030",
+  "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
   "counts": {
     "pit_matches_handoff": {
       "01_read_back": {
@@ -105,19 +105,39 @@
       }
     }
   },
-  "designbridge_commit": "daff41e0594f8dc188f425d6f44ca13d3eee42a9",
+  "designbridge_commit": "4735452d0f6abdced6dc5c6e6d44d10bc8394afa",
   "generator": "void",
   "inputs": {
-    "levels/pit.json": "e3aa2787c1eb20ca50af169c5f91906b13ffc3123d2c5bfa423ebbb412965335",
-    "pit/pit.sha256": "49a728ec283ed33e0b3c86273b143671a0d09193686c0bafb45207c0300042b3",
+    "levels/pit.json": "fb9735a8ec37f6ea6e5b73e98d1aed52b857b1250453b5741316272069c5ab17",
+    "pit/pit.sha256": "f0f8a34224e91323788a27327969e6fe947971dd734958a20ce76caaee673f71",
     "sources/rift_prison/pins.json": "2466be07b232a605aae6de03331a0a377e1963310bc453b6656665eb519ac538",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
     "specs/pit_clear.json": "2a18390914868207f9bd7a26be28b65b31e9364848e7017ac7840605f3f62acf",
-    "specs/pit_courtyard_arches.json": "d78cd7962b090e0294001504be940d8511893547d9f2c542bb787e584115b308",
+    "specs/pit_courtyard_arches.json": "66a0950b631617655111a00ca2c330517899b6906a6fcba99c678870d0157764",
     "specs/pit_courtyard_gate.json": "79593d83d4fb35f3c879a9f4498dc489cb17d535b36d5582caa3415a883f8667",
-    "specs/pit_courtyard_names.json": "46798e6e4628ea9e6d5274d8eafab77fe249d65fcfa63e53a3dd563f8afc9348",
+    "specs/pit_courtyard_names.json": "8a562d12d4fad733b90d84d5f618adf97d819cc8ee7967b3a95e544267679701",
     "specs/pit_courtyard_walls.json": "b0946fe588e8c427fcc8e41337da131f04851ddb6773bae747dbb2a097d4a714",
+    "specs/pit_farm.json": "af754a29ee88f7b612e30d9b9d5079f50731615732f228fa61e4669d4ff4b409",
+    "specs/pit_farm_clear.json": "e1b77b52a1f204796a7d41b41d3e439cc02d9a565714be334b82ea1f741e8450",
     "specs/pit_forecourt.json": "4170b8494db19d449e34d083f590d7fbd4377a918a5422d0a3af40dc32b8f18f",
+    "specs/pit_furnaces.json": "32bebd9716456195c15d486afc4673d98237444cc8c716c9ef46f30ece53dbbd",
+    "specs/pit_guide_line_l01.json": "880541bc50c942990139bf3c46fed6384e44300351764f70640c86df445ec636",
+    "specs/pit_guide_line_l01_clear.json": "7652d872b76bc4850556ab779abe30ca990547dd38acb249bcccc7362ea6af6e",
+    "specs/pit_mine1.json": "49bfaa6ae32a8afb3cbd5087bbaae8a9aceccee01b71f2a273274ec2bd69c518",
+    "specs/pit_mine1_clear.json": "5068ec83e6fc34caae4649cd0f1bfff59ca9262ac50d45c6f556f566647fb74c",
+    "specs/pit_pay_windows_l01.json": "ff9e4612a821728f41a0b16fd116de8b6e2b4ff7c37b8093346f2f64399791e7",
+    "specs/pit_pay_windows_l01_clear.json": "76e0a4455f0b898a7768ef1e1f12d1d4c543dd485693b819ac536d6e3df0330d",
+    "specs/pit_pay_windows_l02_l12_corner.json": "2a3e9cb819968194bd3bce8aa5f4c592807e1d567237eccb9bd84ccdde250223",
+    "specs/pit_pay_windows_l02_l12_corner_clear.json": "63c88527d9fd3671c944459ab8f747a4265828a2702dc4b1925d95cda7ad72eb",
+    "specs/pit_pay_windows_l03_l14_flat.json": "65d4ca7ab6039e315e324869d2104c5f084d1a3af20668b0a3173cbeefb9adba",
+    "specs/pit_pay_windows_l03_l14_flat_clear.json": "32ff4aaf1d2a5cff77581d84515e15e033bc750cc7fa8b675245fc950f9db5e5",
+    "specs/pit_pay_windows_l13_steps.json": "72381fa45f5f7a22c72e80585b8bf344b515b9655b698a6be8c529b89d791715",
+    "specs/pit_prop_racks.json": "302ef28dc770a6166062de4a8d20167baed5a08cf39fbbe46f7a3d6b7638f1d4",
+    "specs/pit_rim_crane_fences.json": "0be4c6049d3bb9945753823796a5a0ea1f7ed7b6f4840230a439e190bf8c6362",
+    "specs/pit_rim_edge_fix.json": "68ed13ec06d6c6b9b9ed95cb4ecd6d59f2f5425acec34cda645aa1576ff8c56a",
+    "specs/pit_south_rim.json": "77a4ecc341a72ff0eac33995307bfc7c54f68369a897891915e4fb7387d19f46",
+    "specs/pit_south_rim_clear.json": "4d55255ffd55b69701412cfc9379feaeaf9387b57fe114557d76fa40d64b18bf",
+    "specs/pit_south_wall_closure.json": "b3dd5295608641ed78e7ff7daaf83c670b850ee584d18cbbbb5f2d71bff6a1c8",
     "specs/pit_station_anvil.json": "d8b4fa0e6a8d07df853f223055a0656ea32ed3eb6ef91d1337586ded0face9e8",
     "specs/pit_station_furnace.json": "15b4fca1c3b4dc9d823d323e52dfdae7b577b661b449cc5647bc562909988441",
     "specs/pit_station_shelves_back.json": "64fe19119e802e2c39ff878b39f698f9b8d73c96ee4ec6e63a91928e518657d5",
@@ -134,7 +154,7 @@
     "specs/pit_ways_clear.json": "c2c554abb04129eb052767b4582c21cd531e4f1239639af263c149c4e9985300"
   },
   "seed": 0,
-  "size_bytes": 11907381,
+  "size_bytes": 12185607,
   "structure": {
     "cells": 4388,
     "cells_sha256": "c28a059d40e74f2bedb67bfa9eeab12ae1dc7febe7437916cdc5dcfe242c0721",
@@ -157,6 +177,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "4ab6a28cf0f271649adcc7fcc8e6c8d8df82097d",
+  "toolkit_commit": "b7cbb0dd865ebf784d73cc3d264471d161d85ca5",
   "zone": "pit"
 }
