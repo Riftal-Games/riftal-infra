@@ -57,9 +57,9 @@ riot:
   clock_ticks: 20
 
 # riftal-game#2112: a player hit that lands keeps both players in combat this
-# long. Quitting in combat is a death at the logout spot, and the auction
-# house and the gang vault refuse items meanwhile. 15 is the issue's
-# placeholder, not yet a docs/tuning-numbers.md row.
+# long. Quitting in combat is a death at the logout spot, and the sell shop,
+# the auction house and the gang vault refuse items meanwhile. 15 is the
+# issue's placeholder, not yet a docs/tuning-numbers.md row.
 combat_tag:
   seconds: 15
 
