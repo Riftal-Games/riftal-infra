@@ -165,6 +165,7 @@ checks:
       - specs/pit_pay_windows_l03_l14_flat_clear.json
       - specs/pit_south_rim_clear.json
       - specs/pit_pay_windows_l02_l12_corner_clear.json
+      - specs/pit_mine1_clear.json
     additions:
       - specs/pit_forecourt.json
       - specs/pit_courtyard_names.json
@@ -190,6 +191,7 @@ checks:
       - specs/pit_pay_windows_l03_l14_flat.json
       - specs/pit_furnaces.json
       - specs/pit_pay_windows_l02_l12_corner.json
+      - specs/pit_mine1.json
   # The free-passage routes, walked with no jump: each grand stairway from the pit floor to the
   # rim, a first-layer terrace to the sell block, the rim to the sell block, the rank-up block and
   # the lumber door, and the gate, its hall and the three doorways outside it.
@@ -778,6 +780,105 @@ checks:
     from: "0,228,127"
     to: "-127,228,0"
     margin: 8
+    jump: false
+  # Mine 1's mouths and half steps (specs/pit_mine1.json): over each bridge and through the mouth onto the bed,
+  # round the walkway past each mouth, and up each contested-mine stair. Those start at -55, the lowest y that keeps the box
+  # the check reads inside the recipe's.
+  - check: path_exists
+    id: pit_walk_mine1_bridge_east
+    zone: pit
+    world: pit
+    from: "60,208,0"
+    to: "26,208,5"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_past_east
+    zone: pit
+    world: pit
+    from: "34,208,10"
+    to: "34,208,-10"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_contested_out_east
+    zone: pit
+    world: pit
+    from: "13,-55,0"
+    to: "25,-52,0"
+    margin: 16
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_bridge_west
+    zone: pit
+    world: pit
+    from: "-60,208,0"
+    to: "-26,208,-5"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_past_west
+    zone: pit
+    world: pit
+    from: "-35,208,-10"
+    to: "-35,208,10"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_contested_out_west
+    zone: pit
+    world: pit
+    from: "-13,-55,0"
+    to: "-25,-52,0"
+    margin: 16
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_bridge_south
+    zone: pit
+    world: pit
+    from: "0,208,60"
+    to: "-5,208,26"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_past_south
+    zone: pit
+    world: pit
+    from: "-10,208,34"
+    to: "10,208,34"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_contested_out_south
+    zone: pit
+    world: pit
+    from: "0,-55,13"
+    to: "0,-52,25"
+    margin: 16
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_bridge_north
+    zone: pit
+    world: pit
+    from: "0,208,-60"
+    to: "5,208,-26"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_mine1_past_north
+    zone: pit
+    world: pit
+    from: "10,208,-35"
+    to: "-10,208,-35"
+    margin: 24
+    jump: false
+  - check: path_exists
+    id: pit_walk_contested_out_north
+    zone: pit
+    world: pit
+    from: "0,-55,-13"
+    to: "0,-52,-25"
+    margin: 16
     jump: false
   - check: offdisk_clear
     zone: plots

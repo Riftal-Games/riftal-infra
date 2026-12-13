@@ -160,7 +160,7 @@ def test_the_28_walks_run_from_the_bridge_end_or_the_causeway_to_the_stand_cell_
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {(b["deck"], b["bearing"]): b["terrace_end"] for b in committed_index()["bridges"]}
-    assert len(walks) == 117
+    assert len(walks) == 129
     for name in NAMES:
         args = walks[f"pit_walk_{name}"].args
         assert args["jump"] is False and args["from"] == ",".join(map(str, walk_start(name, ends))) and args["to"] == ",".join(map(str, stand_of(window_at(name)))), name

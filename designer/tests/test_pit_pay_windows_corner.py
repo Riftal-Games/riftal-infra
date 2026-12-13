@@ -147,7 +147,7 @@ def test_the_24_walks_run_from_the_corner_bridge_end_to_the_stand_cell_and_every
     before, after = levels
     walks = {c.id: c for c in checks_mod.load_checks() if c.kind == "path_exists" and c.zone == "pit"}
     ends = {(b["deck"], b["bearing"]): b["terrace_end"] for b in committed_index()["bridges"]}
-    assert len(walks) == 117
+    assert len(walks) == 129
     for name, at in MIDDLE.items():
         args = walks[f"pit_walk_{name}"].args
         start = ends[(int(name[6:8]), BEARING[name[-2:]])]
