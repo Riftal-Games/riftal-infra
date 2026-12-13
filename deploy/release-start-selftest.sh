@@ -22,7 +22,7 @@
 # A last boot names Gangs, Riots, Plots, Anvil, Logo, Rares, Welcome and
 # Enchants. It must enable all eight, render the Gangs, Riots, Plots, Rares and
 # Welcome configs with the given host and schema and no password, hold in each of
-# the first three a world_index.json equal to the image's own, with nothing
+# the first four a world_index.json equal to the image's own, with nothing
 # mounted at or below /etc/riftal, remove the config.yml the volume holds for
 # Anvil and Enchants, keeping the other file beside each, and write nothing into
 # Logo's data folder. All twelve rendered configs then carry the given host and schema and no comment
@@ -30,7 +30,7 @@
 #
 # The tags carry two zones, built from one level the core image generates into
 # riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
-# on an empty /data must seed both zones and deliver the index to the six plugin
+# on an empty /data must seed both zones and deliver the index to the seven plugin
 # folders, the second must seed nothing and log no LEVEL DIFFERS, and a third on
 # a volume whose seeded zone has another content_sha256 must boot and log it.
 # A baked config without exactly one host line or one schema line, mounted over
@@ -519,9 +519,9 @@ else
   fail "the first boot did not seed:$missing, label $levels_label: $(grep seed-levels "$log_n")"
 fi
 delivered="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sha256sum "$image:$tag_n" \
-  /data/plugin_data/{RiftalRanks,RiftalRiots,RiftalEconomy,RiftalMines,RiftalGangs,RiftalPlots}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
-if [ "$delivered" = " 6 $index_label" ]; then
-  pass "the index reached the six plugin folders, each equal to the image's"
+  /data/plugin_data/{RiftalRanks,RiftalRiots,RiftalEconomy,RiftalMines,RiftalGangs,RiftalPlots,RiftalWelcome}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
+if [ "$delivered" = " 7 $index_label" ]; then
+  pass "the index reached the seven plugin folders, each equal to the image's"
 else
   fail "the delivered indexes were: $delivered, the image's is $index_label"
 fi
@@ -653,9 +653,9 @@ else
   fail "a rendered config holds a password: $cfg"
 fi
 delivered="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sha256sum "$image:$tag_n" \
-  /data/plugin_data/{RiftalGangs,RiftalRiots,RiftalPlots}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
-if [ "$delivered" = " 3 $index_label" ]; then
-  pass "Gangs, Riots and Plots each hold the image's own world index, with nothing mounted under /etc/riftal"
+  /data/plugin_data/{RiftalGangs,RiftalRiots,RiftalPlots,RiftalWelcome}/world_index.json | cut -d' ' -f1 | sort | uniq -c | tr -s ' ')"
+if [ "$delivered" = " 4 $index_label" ]; then
+  pass "Gangs, Riots, Plots and Welcome each hold the image's own world index, with nothing mounted under /etc/riftal"
 else
   fail "the delivered indexes were: $delivered, the image's is $index_label"
 fi
