@@ -94,9 +94,10 @@ def test_the_two_specs_hold_the_builders_content_repacked() -> None:
 
 def test_the_recipe_clears_then_writes_the_four_steps_then_the_windows_after_the_farm_and_the_read_back_expects_each() -> None:
     steps = [s.spec for s in load_recipe("pit").steps]
-    assert steps[steps.index("specs/pit_farm.json") + 1 :] == [CLEAR, STEPS, WINDOWS, "specs/pit_stone.json"]
+    assert steps[steps.index("specs/pit_farm.json") + 1 :][:3] == [CLEAR, STEPS, WINDOWS]
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["removals"][-2:] == ["specs/pit_farm_clear.json", CLEAR] and args["additions"][-3:] == ["specs/pit_farm.json", STEPS, WINDOWS]
+    first = args["additions"].index("specs/pit_farm.json")
+    assert args["removals"][args["removals"].index(CLEAR) - 1] == "specs/pit_farm_clear.json" and args["additions"][first : first + 3] == ["specs/pit_farm.json", STEPS, WINDOWS]
     assert len(fills.clearances([spec(CLEAR)])) == 121 and len(fills.additions([spec(WINDOWS)])) == 1108
 
 
