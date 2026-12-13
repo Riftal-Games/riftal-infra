@@ -1033,11 +1033,14 @@ variable and that the image's own Mines config, unused then, stops no boot.
 
 The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo (spec
 028), `riftal_effects_RP.mcpack` holds the effects and `riftal_items_RP.mcpack`
-holds the icons of the items the server registers (spec 036), the textures of
-the two ore blocks it retextures (spec 035), the icon glyphs the server's text
-uses (`font/glyph_E3.png`, pictured with their code points in
-`docs/glyphs/glyph_E3_contact.png`) and `ui/scoreboards.json`, which hides the
-sidebar's score column. The image carries
+holds the 19 item icons the server registers (spec 036, pictured in
+`docs/glyphs/items_contact.png`), the textures of the two ore blocks it
+retextures (spec 035), the icon glyphs the server's text uses
+(`font/glyph_E3.png`, U+E300 to E30B and E320 to E327, each inside rows 3 to 11
+and columns 0 to 8 of its cell, pictured with their code points in
+`docs/glyphs/glyph_E3_contact.png`), the sidebar override `ui/scoreboards.json`
+(a Pit panel, the logo slot, one rule line, the score column hidden) and the
+boss-bar override `ui/hud_screen.json` (a plate behind the goal line). The image carries
 all three, a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
 whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
 to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every
@@ -1052,8 +1055,47 @@ without them and removes any pack and `resource_packs.yml` an earlier boot with
 `on` left on the volume; `devtools/test-server/rebuild.sh` in riftal-pm sets it
 on `riftal-test-instance`. A new studio export of a listed pack replaces the
 file, copied byte for byte, and its `.sha256`. The items pack is the exception
-where the export lacks the glyph page or the sidebar override: both stay in the
+where the export lacks the glyph page or the two UI overrides: they stay in the
 pack, and the self-test refuses one without them.
+
+The self-test also runs `images/check-icons.py`, a dependency-free port of the
+studio's `check-icons.cjs`. It refuses an item icon that is missing, blank, not
+16x16 or identical to another, and a glyph drawn outside its band or identical
+to another; there is no exemption for an icon meant to repeat. Generated packs
+in the self-test keep proving it can fail.
+
+**The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
+slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
+edges only (every pixel opaque or clear), then raise the version and write the
+new `.sha256`. The self-test pins the size. The same logo is centred on Pit
+`#14121A` in `pack_icon.png`, 256 x 256.
+
+**The version rule.** A pack whose contents change must carry a higher version.
+`images/check-pack-version.py`, run by the self-test, compares each committed pack
+member by member with the copy at the git base, ignoring only the version fields
+of `manifest.json`, and when anything differs requires the header version to be
+strictly higher and every module version to equal the header's. The base is the
+merge base of `HEAD` and `origin/main`, or `HEAD`'s first parent on a push to
+`main`. Without a readable base the self-test fails rather than passes, so a
+checkout needs `origin/main` and its history (`git fetch origin main`).
+
+**If the sidebar override does not draw on the client**, ship the pack without
+it and with a higher version: put back the one-key `ui/scoreboards.json` of 1.5.0,
+
+```json
+{
+	"namespace": "scoreboard",
+	"scoreboard_sidebar_score": {
+		"visible": false
+	}
+}
+```
+
+delete `ui/hud_screen.json`, raise the version and write the new `.sha256`. In
+`images/resource-pack-selftest.sh` only the `UI_OVERRIDES` list changes with it:
+the `ui/scoreboards.json` line keeps `scoreboard_sidebar_score` alone and the
+`ui/hud_screen.json` line goes. The glyph page, the icons and the logo file stay
+as they are.
 
 ## Ops image
 
