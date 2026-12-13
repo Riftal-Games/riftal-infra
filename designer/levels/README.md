@@ -102,10 +102,18 @@ read and written by `designer/level.py`.
   `pit_south_rim.json` differs from the builder's file in three fills, the food stall's plain
   pumpkins, which face south here because the core keeps no direction for a plain pumpkin and
   always saves it as south.
-  `pit_south_wall_closure.json` and `pit_rim_crane_fences.json` come last and, like the rim edge fix,
+  `pit_south_wall_closure.json` and `pit_rim_crane_fences.json` follow the furnaces and, like the rim edge fix,
   are `additions` entries alone: nine stone bricks at x -42 that continue the farm's end wall above
   its top, so a jump from the south stalls cannot clear it, and 24 dark oak fences on the feet of the
   crane huts, six boxes of four that close the gaps a player could jump out through.
+  `pit_mine1_clear.json` and `pit_mine1.json` follow the pay booths: lamps in the fixed floor and pillars of
+  mines 1 to 3, a shored mouth over each stair into mine 1, a coal heap and an ore tub beside each
+  bridge, and half steps out of the contested mine. The clear empties the 489 solid cells the piece
+  replaces. No cell of either is in a mine set, so the lamps and the ore blocks cannot be broken.
+  `pit_guide_line_l01_clear.json` and `pit_guide_line_l01.json`, the builder's files (repacked to
+  twelve fills a line), run last of the fill steps: a pale strip of polished diorite with a
+  shroomlight every few blocks, flush in layer 1's walkway at y 207, turning in at each bridge to an
+  arrow. The clear empties exactly the 1,055 cells the line then fills.
 - A step `{"build": "arch", "spec": "specs/<name>.json", "palette": "<name>"}` paves a
   rectangle, clears air above it and stands an arch in it: two piers and a lintel round an
   opening walked along z, a location `stand` in front of it facing away, and a region tagged

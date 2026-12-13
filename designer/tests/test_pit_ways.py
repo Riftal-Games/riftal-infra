@@ -16,6 +16,7 @@ from designer.pit_index import OUT_DIR, decode_set, set_name
 from designer.region import Bounds, Region
 from designer.verify import path_exists, walk_edges
 from designer.world_index import WorldIndex
+from tests.test_pit_mine1 import written as mine1_written
 from tests.test_pit_steps import CONTEXT, Pos, built, cells_of
 
 CLEAR, WAYS = "specs/pit_ways_clear.json", "specs/pit_ways.json"
@@ -57,10 +58,12 @@ def lane_tops(level: Region) -> list[Pos]:
         tops += [cell for cell in across if level.get(*cell) == name]
     assert len(tops) == 13 * 8 * 3
     ring, ground = mined(), read_json(OUT_DIR / "pit_index.json")["layers"][13]["mine"]["y"][1]
+    # The half steps of specs/pit_mine1.json are stairs in the hall, not a flight that ends on fixed ground.
+    half_steps = mine1_written()
     for x, z in product(range(-42, 43), repeat=2):
         cell = (x, ground - 1, z)
         name = level.get(*cell)
-        if "_stairs[" in name and step(cell, rise(name), 1, 1) not in ring:
+        if "_stairs[" in name and cell not in half_steps and step(cell, rise(name), 1, 1) not in ring:
             tops.append(cell)
     assert len(tops) == 13 * 8 * 3 + 4 * 3
     return tops

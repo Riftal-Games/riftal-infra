@@ -72,14 +72,16 @@ def test_the_fence_spec_is_24_dark_oak_fences_into_air_in_six_fills_and_clears_n
     assert len(FENCE_CELLS) == 24
 
 
-def test_the_recipe_runs_both_last_before_the_stone_and_the_read_back_expects_them_in_that_order() -> None:
+def test_the_recipe_runs_both_right_after_the_furnaces_and_the_read_back_expects_them_in_that_order() -> None:
     steps = load_recipe("pit").steps
     specs = [s.spec for s in steps]
-    assert specs[-4:] == ["specs/pit_furnaces.json", WALL, FENCES, "specs/pit_stone.json"]
+    after = specs.index("specs/pit_furnaces.json")
+    assert specs[after : after + 3] == ["specs/pit_furnaces.json", WALL, FENCES]
     assert all(steps[specs.index(name)].build == "fill_box" and specs.count(name) == 1 for name in (WALL, FENCES))
     assert steps[-1].build == "fill_sets"
     args = next(c.args for c in checks_mod.load_checks() if c.kind == "pit_matches_handoff")
-    assert args["additions"][-3:] == ["specs/pit_furnaces.json", WALL, FENCES]
+    added = args["additions"].index("specs/pit_furnaces.json")
+    assert args["additions"][added : added + 3] == ["specs/pit_furnaces.json", WALL, FENCES]
     assert WALL not in args["removals"] and FENCES not in args["removals"]
 
 
