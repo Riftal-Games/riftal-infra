@@ -359,33 +359,52 @@ go-live result, as in step 1.
         [20:34:48.700] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off. Removed commands: give, enchant, xp, defaultgamemode.
 ```
 
-## 3. Alpha players are told the launch deploy is the last wipe
+## 3. Alpha players are told progress may be wiped
 
 Nasir's wipe policy, riftal-pm's decision log, 2026-08-29. Alpha state does not
-carry across to launch: the launch deploy is the last allowed wipe, the one in
-`WIPE.md`, and alpha players are told so ahead of it. riftal-game#62 ships the
-notice (`mines/src/RiftalGames/Mines/WipePolicyNotice.php`), sent to every
-joining player:
+carry across to launch: wipes between MVPs are allowed and announced in
+advance, and the launch deploy is the last allowed wipe, the one in `WIPE.md`.
+The policy stands. What the game itself tells a player is one line, which
+riftal-game#2294 moved from a chat message into the first-join intro form.
+
+A new player reads it at the foot of the intro form, RiftalWelcome's
+`IntroForm` (`welcome/src/RiftalGames/Welcome/IntroForm.php`). The form is
+titled "Riftal", opens once as the arrival shot ends, and is sent only to an
+account the walkthrough has not met that holds the first rank. It is not a chat
+message and not sent on every join, so a returning player is never shown it.
+The last line is grey italic, and the buttons are "Show me the way" and "I know
+the way":
 
 ```text
-Closed alpha: Wipes between MVPs are allowed and announced in advance. The last allowed wipe is the one entering launch. A wipe clears inventories, builds and balances.
+You are a prisoner in the pit.
+Mine. Sell. Rank up. Go deeper.
+
+Closed alpha: progress may be wiped.
 ```
+
+The line does not say that wipes are announced in advance, that the launch
+deploy is the last one, or what a wipe clears. Those are policy, not game text.
 
 This repository has no carry-over procedure and needs none: the pit replan left
 one shared pit world, so no zone's state survives into launch either.
 
-Before the launch deploy, confirm the release image's `RiftalMines.phar` still
-carries the notice. It is a join message, not a boot log line, so read the
+RiftalWelcome is in the launch roster of `instances/alpha/instance.env`
+(`RIFTAL_PLUGINS`), so the instance loads it. Before the launch deploy, confirm
+the release image's `RiftalWelcome.phar`, in `/opt/riftal/plugins`, still
+carries the line. The form is shown to a player, not logged at boot, so read the
 image, never the source tree. A throwaway container with `--network none` prints
-`NOTICE PRESENT` when the phrase is in the phar. Anything else means the image
-does not carry it, and the deploy does not start:
+exactly one line, `NOTICE PRESENT` when the words are in the phar's intro form
+and `NOTICE MISSING` for a missing phar, a missing file or other words. Anything
+but `NOTICE PRESENT` means the image does not carry it, and the deploy does not
+start:
 
 ```sh
 docker run --rm --network none --entrypoint php "riftal/pocketmine-mp:$TAG" -r \
-  'echo str_contains(file_get_contents("phar:///opt/riftal/plugins/RiftalMines.phar/src/RiftalGames/Mines/WipePolicyNotice.php"), "The last allowed wipe is the one entering launch.") ? "NOTICE PRESENT\n" : "NOTICE MISSING\n";'
+  '$t = @file_get_contents("phar:///opt/riftal/plugins/RiftalWelcome.phar/src/RiftalGames/Welcome/IntroForm.php");
+echo is_string($t) && str_contains($t, "Closed alpha: progress may be wiped.") ? "NOTICE PRESENT\n" : "NOTICE MISSING\n";'
 ```
 
-The notice promises wipes are announced in advance. Nasir's announcement of the
+The policy promises wipes are announced in advance. Nasir's announcement of the
 wipe date keeps that promise, and sending it is part of section 7.
 
 Running a wipe on a host is Nasir's, as `WIPE.md` says. A host with the new
