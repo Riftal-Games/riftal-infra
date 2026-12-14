@@ -516,15 +516,12 @@ wrote.
 `feedback-report.sh [days]` prints the feedback records of the last `days` days
 (7 by default), as the root login of the `migrate` service:
 `dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7`.
-Safety records come first, one line for each account with its count and the
-name it writes under, then its texts with whether each was alerted, how it was
-flagged and the names it mentions. A safety record that no alert covers is
-listed whatever its age. A record with no text shows its summary, marked as the
-AI's, one the worker could not read is marked `[NEEDS HUMAN]`, and a text of
-other records longer than 1,600 characters ends with `[cut]`. Every text and name is cleaned again before it is
-printed, so a line holds one record and no control, format or separator
-character. `images/feedback-worker/report-selftest.sh` runs it against the
-migrations' own schema inside `images/feedback-worker/selftest.sh`.
+Safety records come first, grouped by account, each with whether it was alerted,
+how it was flagged and the names it mentions, and an unalerted one is listed
+whatever its age. A record with no text shows its summary, marked as the AI's;
+`[NEEDS HUMAN]` and `[cut]` (past 1,600 characters) are marks on a line. Every
+text and name is cleaned again, so a line holds one record and no control character.
+`images/feedback-worker/report-selftest.sh` runs it inside `selftest.sh`.
 
 ## Grants REVOKE check
 

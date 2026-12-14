@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Runs deploy/feedback-report.sh against the MySQL container of selftest.sh,
-# whose schema is riftal-game's own migrations, and checks what it prints: the
-# safety records first and grouped by account, an unalerted one whatever its
-# age, the mentioned names, and no control character, line break or mark that
-# moves a terminal. Every text in the fixtures is a made-up canary.
+# Runs deploy/feedback-report.sh against the MySQL container of selftest.sh and
+# checks what it prints. Every text in the fixtures is a made-up canary.
 #   report-selftest.sh <container> <schema> <feedback-report.sh>
 # DOCKER names the container CLI.
 set -euo pipefail
