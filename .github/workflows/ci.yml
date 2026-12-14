@@ -626,6 +626,11 @@ jobs:
         timeout-minutes: 20
         run: bash images/feedback-worker/selftest.sh .game-texts
 
+      # These files are private, and the runner keeps its workspace.
+      - name: Remove the riftal-game checkout
+        if: always()
+        run: rm -rf .game-texts
+
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
       - name: Remove this job's containers
