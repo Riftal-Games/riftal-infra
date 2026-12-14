@@ -73,15 +73,13 @@ final class Worker{
 	/** Counted from the last statement's start, since a stop that comes during one is seen only at its end. */
 	public function stop() : void{
 		$this->stopAt ??= $this->database->began + $this->stopSeconds;
+		$this->database->hurry($this->stopAt);
 	}
 
 	public function run() : void{
 		$this->log->write("started");
 		while($this->stopAt === null || $this->calls !== [] && microtime(true) < $this->stopAt){
 			pcntl_signal_dispatch();
-			if($this->stopAt !== null){
-				$this->database->hurry($this->stopAt);
-			}
 			$this->every("key", 60, $this->readKey(...));
 			$this->every("sweep", 5, fn() => $this->database->call("feedback_sweep", [$this->model->number("seconds", "turn_sweep"), $this->model->number("seconds", "question_sweep")]));
 			$this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]));

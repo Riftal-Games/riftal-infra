@@ -54,15 +54,18 @@ final class Database{
 
 	/**
 	 * @param list<string|int|null> $values
+	 * @param bool $results whether it reads what the statement before it left on the connection, which a stop would close
 	 * @return list<list<string|int|null>>
 	 * @throws DatabaseBusy when the same statement may succeed later, mysqli_sql_exception when it will not
 	 */
-	public function query(string $sql, array $values = []) : array{
-		// Asked for here and in the loop: PHP drops an async signal that comes during a call that throws.
-		pcntl_signal_dispatch();
-		$this->began = microtime(true);
-		if($this->deadline !== null && $this->began >= $this->deadline){
-			throw new DatabaseBusy();
+	public function query(string $sql, array $values = [], bool $results = false) : array{
+		if(!$results){
+			// Asked for here and in the loop: PHP drops an async signal that comes during a call that throws.
+			pcntl_signal_dispatch();
+			$this->began = microtime(true);
+			if($this->deadline !== null && $this->began >= $this->deadline){
+				throw new DatabaseBusy();
+			}
 		}
 		$connected = false;
 		try{
@@ -89,7 +92,7 @@ final class Database{
 	public function call(string $procedure, array $in, int $out = 0) : array{
 		$names = $out === 0 ? [] : array_map(static fn(int $n) : string => "@o$n", range(1, $out));
 		$this->query("CALL $procedure(" . implode(", ", [...array_fill(0, count($in), "?"), ...$names]) . ")", $in);
-		return $names === [] ? [] : $this->query("SELECT " . implode(", ", $names))[0];
+		return $names === [] ? [] : $this->query("SELECT " . implode(", ", $names), results: true)[0];
 	}
 
 	private function connect() : mysqli{
