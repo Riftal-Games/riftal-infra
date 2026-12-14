@@ -496,10 +496,6 @@ final class WorkerRulesTest extends WorkerCase{
 		yield "another than the test value" => ["sk-ant-fake-canary", "the key is not sent to another address"];
 	}
 
-	private static function log() : string{
-		return (string) file_get_contents(self::$folder . "/log");
-	}
-
 	/** Any answer of the API. $cut is the share of 100 of it that is never sent. */
 	private static function api(int $status, mixed $body, int $cut = 0) : void{
 		file_put_contents(self::$folder . "/reply", json_encode(["status" => $status, "cut" => $cut, "body" => $body,
@@ -525,14 +521,5 @@ final class WorkerRulesTest extends WorkerCase{
 	private static function assertFullyCharged() : void{
 		self::assertSame("1 1 1", self::one("SELECT CONCAT_WS(' ', charged = a.reserved, (SELECT COUNT(*) FROM feedback_budget WHERE spent = a.reserved AND reserved = 0) = 2, calls)
 			FROM feedback_attempt a JOIN feedback_budget b ON b.kind = 'day'"));
-	}
-
-	/** No row of a feedback table and no log line holds $canary. */
-	private static function assertNowhere(string $canary) : void{
-		$rows = "";
-		foreach(["conversation", "turn", "attempt", "record", "account", "limit", "budget", "control"] as $table){
-			$rows .= json_encode(self::$root->query("SELECT * FROM feedback_$table")->fetch_all());
-		}
-		self::assertStringNotContainsString($canary, $rows . self::log());
 	}
 }

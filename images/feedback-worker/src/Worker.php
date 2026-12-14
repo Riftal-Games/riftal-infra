@@ -62,6 +62,7 @@ final class Worker{
 		private readonly Database $database,
 		private readonly KeyFile $key,
 		private readonly Log $log,
+		private readonly Alerts $alerts,
 		private readonly string $baseUrl,
 		private readonly int $stopSeconds
 	){
@@ -85,6 +86,7 @@ final class Worker{
 				&& $this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]))
 				&& $this->every("heartbeat", 5, $this->heartbeat(...))
 				&& $this->every("claim", 0.25, $this->claim(...));
+			$this->alerts->step($this->stopAt === null);
 			$this->calls = array_values(array_filter($this->calls, static fn(Fiber $call) : bool => !$call->isTerminated()));
 			$this->transport->tick();
 			foreach($this->calls as $call){
@@ -137,8 +139,10 @@ final class Worker{
 
 	private function heartbeat() : void{
 		$ready = $this->stopAt === null && $this->client !== null && $this->breaker->ready();
-		// The last argument says the alert webhook answered, which this worker does not ask.
-		$this->database->call("feedback_heartbeat", [(int) $ready, $this->breaker->reason, $this->breaker->until(), 0]);
+		$probed = $this->alerts->probed;
+		$this->database->call("feedback_heartbeat", [(int) $ready, $this->breaker->reason, $this->breaker->until(), (int) $probed]);
+		// Only a pass this heartbeat carried is cleared, since the call can fail and a probe is not made again for minutes.
+		$this->alerts->probed = $this->alerts->probed && !$probed;
 	}
 
 	private function claim() : void{

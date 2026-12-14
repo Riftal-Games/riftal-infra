@@ -1,11 +1,11 @@
 <?php
 
 /*
- * A stand-in for the Messages API: php api.php <address> <folder>. The core
- * image's PHP has no `php -S`. <folder>/reply holds the next answer as JSON:
- * status, headers, body and the share of 100 of it that is never sent.
- * <folder>/requests gains a line for each request. No answer is sent while
- * <folder>/hold is there.
+ * A stand-in for the Messages API and for Discord's webhook: php api.php
+ * <address> <folder>. The core image's PHP has no `php -S`. <folder>/reply
+ * holds the next answer as JSON: status, headers, body and the share of 100 of
+ * it that is never sent. <folder>/requests gains a line for each request. No
+ * answer is sent while <folder>/hold is there.
  */
 
 declare(strict_types=1);
@@ -28,12 +28,12 @@ while(true){
 		}
 		$head .= $line;
 	}
-	preg_match('/^POST (\S+)/', $head, $path);
+	preg_match('/^(POST|GET) (\S+)/', $head, $line);
 	preg_match('/^authorization: (.*)\r$/mi', $head, $key);
 	preg_match('/^content-length: (\d+)/mi', $head, $length);
 	$reply = json_decode((string) file_get_contents("$folder/reply"), true);
-	$body = (string) stream_get_contents($socket, (int) $length[1]);
-	file_put_contents("$folder/requests", json_encode(["path" => $path[1], "key" => $key[1], "body" => $body]) . "\n", FILE_APPEND | LOCK_EX);
+	$body = (string) stream_get_contents($socket, (int) ($length[1] ?? 0));
+	file_put_contents("$folder/requests", json_encode(["method" => $line[1], "path" => $line[2], "key" => $key[1] ?? "", "body" => $body, "at" => microtime(true)]) . "\n", FILE_APPEND | LOCK_EX);
 	for(; is_file("$folder/hold"); clearstatcache()){
 		usleep(10_000);
 	}
