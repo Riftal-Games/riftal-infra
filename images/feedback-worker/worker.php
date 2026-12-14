@@ -1,0 +1,58 @@
+<?php
+
+/*
+ * The feedback worker, spec 040 and ADR 067 in riftal-pm. Runs until SIGTERM.
+ *   php worker.php [RiftalFeedback.phar] [secrets folder]
+ * MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER and
+ * RIFTAL_DB_PASSWORD_FEEDBACK_WORKER say where the database is.
+ */
+
+declare(strict_types=1);
+
+namespace riftal\infra\feedback;
+
+use Throwable;
+use function error_get_last;
+use function getenv;
+use function in_array;
+use function ini_set;
+use function pcntl_async_signals;
+use function pcntl_signal;
+use function register_shutdown_function;
+use const E_COMPILE_ERROR;
+use const E_CORE_ERROR;
+use const E_ERROR;
+use const E_PARSE;
+use const SIGINT;
+use const SIGTERM;
+
+// An error's text and a trace's arguments can hold the key or a typed word.
+ini_set("display_errors", "0");
+ini_set("log_errors", "0");
+ini_set("zend.exception_ignore_args", "1");
+
+require __DIR__ . "/vendor/autoload.php";
+
+$log = new Log();
+register_shutdown_function(static function() use ($log) : void{
+	$type = error_get_last()["type"] ?? null;
+	if(in_array($type, [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)){
+		$log->write("died", ["error" => "php $type"]);
+	}
+});
+
+try{
+	$env = static fn(string $name, string $default) : string => getenv($name) ?: $default;
+	$database = new Database($env("MYSQL_HOST", "mysql"), (int) $env("MYSQL_PORT", "3306"), $env("MYSQL_DATABASE", ""),
+		$env("MYSQL_USER", "feedback_worker"), $env("RIFTAL_DB_PASSWORD_FEEDBACK_WORKER", ""));
+	$worker = new Worker(new Model("phar://" . ($argv[1] ?? "/opt/riftal/plugins/RiftalFeedback.phar") . "/resources"), $database,
+		new KeyFile($argv[2] ?? "/run/secrets/feedback", $log), $log, $env("ANTHROPIC_BASE_URL", Worker::API));
+	pcntl_async_signals(true);
+	foreach([SIGTERM, SIGINT] as $signal){
+		pcntl_signal($signal, $worker->stop(...));
+	}
+	$worker->run();
+}catch(Throwable $e){
+	$log->write("died", ["error" => Log::where($e)]);
+	exit(1);
+}

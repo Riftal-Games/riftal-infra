@@ -588,8 +588,8 @@ jobs:
         if: always()
         run: bash .github/scripts/ci-container-sweep.sh
 
-  # The feedback worker against riftal-game's own texts. The tests have no
-  # network.
+  # The feedback worker against riftal-game's own migrations, grants and texts.
+  # Nothing in the tests has a way out of the container's loopback.
   feedback-worker:
     name: feedback worker tests
     runs-on: [self-hosted, linux, riftal]
@@ -604,8 +604,18 @@ jobs:
           persist-credentials: false
 
       # riftal-game is private and this job's token cannot read it, so the
-      # clone uses a read-only deploy key, as level-venue.yml does. The ref is
-      # a full commit of riftal-game#2389.
+      # clones use a read-only deploy key, as level-venue.yml does. Each ref is
+      # a full commit. This one is riftal-game#2383, migrations 0058 and 0059.
+      - name: riftal-game migrations and grants
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: 485513492fa5e6f8724ede45bcd152381d9ee11b
+          path: .game-sql
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      # riftal-game#2389. One checkout serves both once they are on its main.
       - name: riftal-game feedback texts and numbers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -620,9 +630,14 @@ jobs:
       - name: Label this job's containers
         run: bash .github/scripts/ci-docker-label.sh
 
+      # The next step starts mysql:8, a floating tag, so the runner's cached
+      # copy cannot go stale unseen.
+      - name: Pull mysql:8
+        run: bash .github/scripts/pull-mysql.sh
+
       - name: Feedback worker tests
         timeout-minutes: 20
-        run: bash images/feedback-worker/selftest.sh .game-texts
+        run: bash images/feedback-worker/selftest.sh .game-sql .game-texts
 
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
