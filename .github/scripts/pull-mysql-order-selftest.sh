@@ -11,7 +11,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
 ran=0
-expected=91
+expected=93
 
 root="$work/root"
 mkdir -p "$root/.github/scripts" "$root/sub"
@@ -252,7 +252,7 @@ for key in 'if: false' 'continue-on-error: true'; do
 done
 
 real="$repo/.github/workflows/ci.yml"
-expect "the real workflow" pass 'precedes all 10 step(s)' "$real" "$repo"
+expect "the real workflow" pass 'precedes all 11 step(s)' "$real" "$repo"
 
 # The jobs of the real workflow that hold a pull step. Each is mutated alone, so
 # every job's own pull is proved to matter, not only one job's.
