@@ -5,6 +5,7 @@
  *   php worker.php [RiftalFeedback.phar] [secrets folder]
  * MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER and
  * RIFTAL_DB_PASSWORD_FEEDBACK_WORKER say where the database is.
+ * FEEDBACK_STOP_GRACE_SECONDS is the container's stop grace, 10 when unset.
  */
 
 declare(strict_types=1);
@@ -16,6 +17,7 @@ use function error_get_last;
 use function getenv;
 use function in_array;
 use function ini_set;
+use function max;
 use function pcntl_async_signals;
 use function pcntl_signal;
 use function register_shutdown_function;
@@ -46,7 +48,9 @@ try{
 	$database = new Database($env("MYSQL_HOST", "mysql"), (int) $env("MYSQL_PORT", "3306"), $env("MYSQL_DATABASE", ""),
 		$env("MYSQL_USER", "feedback_worker"), $env("RIFTAL_DB_PASSWORD_FEEDBACK_WORKER", ""));
 	$worker = new Worker(new Model("phar://" . ($argv[1] ?? "/opt/riftal/plugins/RiftalFeedback.phar") . "/resources"), $database,
-		new KeyFile($argv[2] ?? "/run/secrets/feedback", $log), $log, $env("ANTHROPIC_BASE_URL", Worker::API));
+		new KeyFile($argv[2] ?? "/run/secrets/feedback", $log), $log, $env("ANTHROPIC_BASE_URL", Worker::API),
+		// A last statement may still take 3 seconds, and the last lines have to be written before the grace ends.
+		max(1, (int) $env("FEEDBACK_STOP_GRACE_SECONDS", "10") - 4));
 	pcntl_async_signals(true);
 	foreach([SIGTERM, SIGINT] as $signal){
 		pcntl_signal($signal, $worker->stop(...));
