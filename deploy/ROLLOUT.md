@@ -301,8 +301,9 @@ rule above, at riftal-game `main` `278bb74`. There is no 0034 on `main`.
 Coupled: 0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below.
 0030 is covered by 0029's entry. 0039 is not coupled on its own, but the
 `grants.sql` change of the same PR is: see PR #1888's entry below. A migration
-numbered above 0046 is unaudited until it is listed here, and until then it is
-handled as An unaudited migration or `grants.sql` change, below, says.
+numbered above 0046 is unaudited until it is listed here, except 0058 and 0059
+below, and until then it is handled as An unaudited migration or `grants.sql`
+change, below, says.
 
 Each check is the rule above: whether a build from before the migration's PR,
 running against the migrated schema, fails or writes rows the schema treats
@@ -411,6 +412,12 @@ Not coupled:
   `0028`). The refusal it adds is for a NULL request id, gang, account, slot or
   instance, and every one of them is a non-nullable parameter of the withdraw
   query an older `gangs` build sends (`gangs.sql:185-193` at `59ba01a^`).
+- 0058 and 0059 (the feedback agent, riftal-game `2f53850`): 0058 creates eight
+  tables, one seed row and the `feedback_*` procedures, and 0059 adds two columns
+  to `feedback_turn`, more procedures, and a replacement for `feedback_flag`, which
+  0058 created in the same run. No build from before them reads or writes any of it. The one `ALTER` and
+  the one `DROP` touch only what 0058 made, so a run that applies both has no
+  caller to stop first.
 
 ## An unaudited migration or `grants.sql` change
 
@@ -463,6 +470,11 @@ Not coupled:
   (`71db1ab`) replaces `GRANT SELECT ON contested_mine_control` with a GRANT
   of `SELECT, UPDATE (gang_id)`, which still holds SELECT. PRs #1339, #1760
   and #2056 change only comments.
+- The feedback agent's change (riftal-game `2f53850`) creates two roles,
+  `riftal_role_feedback` and `riftal_role_feedback_worker`, and GRANTs them
+  privileges on the tables and procedures 0058 and 0059 create, and adds
+  `riftal_role_feedback` to the `ranks_read` grant. It has no REVOKE, so an older
+  build keeps every privilege it had.
 - PR #647 (`cfe968b`) revokes `riftal_role_accounts`, the `accounts` write
   role, from the five plugin roles (`grants.sql:38`). No plugin build writes
   `accounts` through one of them: no plugin's `src/` constructs
@@ -1022,3 +1034,280 @@ An image tag built before `RiftalFeedback` joined the roster stops the boot on a
 `RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
 of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its login
 and tables stay in the database.
+
+
+## This update on the live host: the feedback agent
+
+The live host runs `2026-12-14-corecc65a7f-gameb3d9501-infra0346da6` from the tree
+of riftal-infra `991c0622`, the old tree. This update moves it to
+`2026-12-14-corecc65a7f-game2f53850-infrad9407d2`, from the new tree: a tarball of
+this repository at the commit that pinned that tag, extracted in its own directory
+beside the old one, with its `release` directory of images inside it. The steps run
+after Nasir's typed yes, in the steward's order (riftal-infra#1803, comment
+7712464254), over ssh as the service user of rootless Docker.
+
+Rules for every step. Both compose files run together, as `dcf`. Nothing here uses
+`--remove-orphans`, and nothing restarts Docker or the host. The instance is stopped
+only by `stop` on its stdin. Both trees name the compose project `production`, since
+each compose file sits in a folder of that name, so the new tree replaces the old
+tree's containers. No address, key or password is typed in a command line here: the
+secrets are in `$SECRETS`, and Nasir places the key and webhook himself.
+
+In every new shell, with the two directories filled in:
+
+```sh
+OLD=<the old tree's directory>
+NEW=<the new tree's directory>
+SECRETS=/etc/riftal/production/secrets.env
+OLDTAG=2026-12-14-corecc65a7f-gameb3d9501-infra0346da6
+TAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
+F=/etc/riftal/production/feedback
+dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
+dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
+```
+
+Before step 1, from the old tree, the stack is up on the old tag:
+
+```sh
+cd "$OLD"
+dc ps --format '{{.Service}} {{.Image}} {{.State}}'
+```
+
+It prints `mysql ... running`, `backup riftal/backup:2026-12-14-corecc65a7f-gameb3d9501-infra0346da6 running`
+and `instance riftal/pocketmine-mp:2026-12-14-corecc65a7f-gameb3d9501-infra0346da6 running`. Anything
+else, and nothing below runs: the host is not in the state this section starts from.
+The project name is read from a running container, and must be the one the new tree
+computes too:
+
+```sh
+docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$(dc ps -q instance)"
+```
+
+It prints `production`.
+
+1. **Load the new images, while the old stack runs.** From the new tree:
+
+   ```sh
+   cd "$NEW"
+   cat release/record
+   sha256sum "release/images-$TAG.tar"
+   MYSQL="$(sed -n 's/^    image: \(mysql@sha256:[0-9a-f]\{64\}\)$/\1/p' deploy/production/compose.yaml)"
+   grep -c "$MYSQL" "$OLD/deploy/production/compose.yaml"
+   MYSQL_IMAGE="$MYSQL" bash deploy/transfer-images.sh load release
+   docker image inspect --format '{{.Id}}' "riftal/pocketmine-mp:$OLDTAG" "riftal/backup:$OLDTAG"
+   ```
+
+   The record holds `R_ID=de6b10b6...6697`, `B_ID=9103047a...b706` and
+   `ARCHIVE_SHA256=e4cbc9fc...f93e`, and `sha256sum` prints that same archive sha256.
+   The `grep -c` prints `1`: the old tree names the same MySQL digest, so MySQL needs
+   no pull and is not recreated. `load` exits 0 and prints `pair check ok` and a
+   `mysql sha256:` line. The last command prints two ids, so the old images are still
+   there for a rollback. If the record or the sha256 differs, or `load` refuses
+   (a damaged copy, or an image store other than `containerd-overlayfs`), stop:
+   nothing has changed on the host. Copy the directory again from the PC.
+
+2. **Add the two passwords.** From the new tree, with the step of `GO-LIVE.md`, "Place
+   the secrets", the one that begins `test -s "$SECRETS" &&`. It adds
+   `RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER` to the file
+   if they are not there, prints no value and touches no other line. It ends
+   `dc config --quiet && echo secrets placed`, and the pass is `secrets placed`. The
+   old tree does not read the two names, so the old stack is not affected. If it
+   prints a `${NAME:?...}` error naming a variable, that name is missing from
+   `$SECRETS`: add it by the same step and run it again.
+
+3. **From the old tree: the custody check, a clean stop and one set.**
+
+   ```sh
+   cd "$OLD"
+   docker run --rm -i -m 1g --cpus 1 --network none -v riftal-world:/data:ro \
+     "riftal/backup:$OLDTAG" bash -s <<'EOF'
+   set -e
+   cd /tmp
+   shopt -s nullglob
+   cat /data/log_archive/*.log /data/server.log \
+     | awk '/\/INFO\]: Loading server configuration/ { n++ } { print > sprintf("life-%03d.log", n) }'
+   /opt/riftal/ops/deploy/custody-alert-check.sh life-*.log
+   EOF
+   ```
+
+   The pass is exit 0 and one `CUSTODY OK:` line. `CUSTODY ALERT` or exit 2 holds
+   the update: stop and tell Nasir, with the line. Then stop the instance:
+
+   ```sh
+   A="$(dc ps -q instance)"
+   T1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   printf 'stop\n' | docker attach --sig-proxy=false "$A"
+   docker wait "$A"
+   docker logs --since "$T1" "$A" 2>&1 | grep -F 'Stopping other threads'
+   ```
+
+   The pass is `0` from `docker wait` and the `Stopping other threads` line. On
+   anything else nothing has been written yet: `dc up -d`, wait for `healthy`, and
+   stop it again. A second unclean stop is a stop for Nasir. Never kill it. Then stop
+   `backup` between two runs:
+
+   ```sh
+   dc logs --no-color --tail 3 backup
+   dc stop -t 10 backup
+   ```
+
+   Stop it only when the log's last run ended at `applying retention` and its
+   `pruning` lines, or at a `backup-loop: run at <time> failed` line, and no
+   `dumping database` line follows. Wait a few seconds and read the log again first.
+   It exits `137` after its grace period, which is harmless between runs. Then take one
+   set, and write its name down:
+
+   ```sh
+   dc run --rm backup /opt/riftal/ops/deploy/backup.sh
+   SET=<the <ts> of the line "backup <ts>: complete at /backups/<ts>">
+   docker run --rm -m 1g --cpus 1 --network none -v riftal-sets:/backups:ro \
+     "riftal/backup:$OLDTAG" grep -E '^capture_(mode|fence)' "/backups/$SET/manifest.txt"
+   ```
+
+   The pass is the `complete at` line, then `capture_mode.riftal-world: stopped` and a
+   `capture_fence: <id>` line. A run that ends any other way left no set behind: stop
+   and tell Nasir. This set is the one "When a restore is a rollback" restores.
+
+4. **From the new tree: the grants check, then `migrate`.** The grants of the new tag
+   only add roles and GRANTs, so the check is expected to pass:
+
+   ```sh
+   cd "$NEW"
+   docker run --rm --network none "riftal/backup:$OLDTAG" cat /opt/riftal/sql/grants.sql >"/tmp/grants-$OLDTAG.sql"
+   docker run --rm --network none "riftal/backup:$TAG" cat /opt/riftal/sql/grants.sql >"/tmp/grants-$TAG.sql"
+   INSTANCE_IMAGE=riftal/pocketmine-mp INSTANCES_DIR=instances \
+     bash deploy/grants-revoke-check.sh "/tmp/grants-$TAG.sql" "$TAG" "$OLDTAG=/tmp/grants-$OLDTAG.sql"
+   ```
+
+   The pass is exit 0 and one `GRANTS REVOKE OK:` line. Exit 1 names a new REVOKE and
+   exit 2 is never a pass: either one stops here, before `migrate`. No worker exists on
+   this host yet, so there is none to stop first. A later update stops it with
+   `dcf stop feedback` before this step. Then:
+
+   ```sh
+   dcf run --rm migrate
+   ```
+
+   It prints `binlog-check: PASS`, `applied 2 pending migration(s)` (0058 and 0059)
+   and `provisioned login feedback with role riftal_role_feedback` and
+   `provisioned login feedback_worker with role riftal_role_feedback_worker`, with the
+   other logins provisioned as before. A failed migration stops here, and no
+   instance has started on the new tag: the recorded set, "When a restore is a
+   rollback" and "A migration that fails partway" apply, and Nasir is told. A
+   `${NAME:?...}` error is step 2 again.
+
+5. **Start with the door closed and without the worker.** Name the three services; a
+   bare `dcf up -d` would start the worker too:
+
+   ```sh
+   T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   INSTANCE_BIND=127.0.0.1 INSTANCE_ADVERTISE=127.0.0.1 dcf up -d mysql backup instance
+   dcf ps --format '{{.Service}} {{.Image}} {{.State}}'
+   ```
+
+   It prints `mysql`, `backup` and `instance`, the last two on the new tag, and no
+   `feedback` line. `docker ps -a --format '{{.Names}}'` shows one `instance` container
+   and not two, which would mean the new tree named another project. Repeat this until it prints `healthy`:
+
+   ```sh
+   docker inspect --format '{{.State.Health.Status}}' "$(dcf ps -q instance)"
+   ```
+
+6. **Read the log, still on 127.0.0.1.**
+
+   ```sh
+   dcf logs --no-color --no-log-prefix --since "$T" instance \
+     | docker run --rm -i -m 1g --cpus 1 --network none "riftal/backup:$TAG" \
+       bash -c 'cat >/tmp/boot.log && exec /opt/riftal/ops/images/loads-check.sh /tmp/boot.log'
+   dcf logs --no-color --since "$T" instance | grep -F -e 'Dev gate closed' -e 'Enabling RiftalFeedback'
+   ```
+
+   The pass is exit 0 and one `LOADS PASS:` line, the `Dev gate closed: operator item
+   creation is off` line, and one `Enabling RiftalFeedback v...` line. If the
+   instance stops or the log holds a `start-release.sh:` line, or `[RiftalFeedback]
+   disabling, config or environment error`, go to "If the plugin stops the boot".
+
+7. **Stop the instance, and start it on the normal bind.** The bind and the
+   advertised address are the lines `INSTANCE_BIND` and `INSTANCE_ADVERTISE` that
+   `$SECRETS` holds once section 7 of `GO-LIVE.md` was done, so no variable is given
+   here. `grep -c '^INSTANCE_' "$SECRETS"` prints their number without a value: `2`
+   when they are there, and on `0` this step only repeats step 5. Stop as in step 3, with
+   `A="$(dcf ps -q instance)"`, then:
+
+   ```sh
+   T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   dcf up -d mysql backup instance
+   docker inspect --format '{{.State.Health.Status}}' "$(dcf ps -q instance)"
+   ```
+
+   Repeat the `inspect` until it prints `healthy` and read LOADS as in step 6. Then
+   join and send one plain `/feedback`. With no worker it is saved as written, and
+   this prints a line under `OTHER RECORDS` that holds the time, `plain` and the text:
+
+   ```sh
+   dcf run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 1
+   ```
+
+   No line, or an error from the form, is a stop: the plugin or its database login is
+   at fault, and the worker does not start.
+
+8. **The secrets folder, then the worker, last.** Make the folder and set its owner
+   once, with `GO-LIVE.md`, "The feedback agent", step 2. Then:
+
+   ```sh
+   dcf up -d feedback
+   dcf logs --no-color feedback
+   ```
+
+   The log holds `started`, `no key` and `no webhook`. A line saying the folder must
+   be owned by 1000:1000 means the owner step was not done. `dcf stop feedback` stops
+   the worker again at any time.
+
+9. **Nasir places the webhook himself,** by `GO-LIVE.md`, "The feedback agent", step 3,
+   the second command. Within about a minute `dcf logs --no-color feedback` holds
+   `webhook read`. A line saying the file holds no usable webhook means a wrong
+   value: place it again.
+
+10. **Nasir places the key himself,** by the first command of the same step, once the
+    public privacy note is up and he says so. Within about a minute the log holds
+    `key read`. Then one real `/feedback`, as `GO-LIVE.md`, "The feedback agent", step 5,
+    sets out: an account at least 10 minutes old, a first text of four words or fewer,
+    a question, its answer, and an `answered` line in the worker's log. Turning the AI
+    off is removing the key file (step 7 of that section).
+
+### If the plugin stops the boot
+
+The log names the cause, either in a `start-release.sh:` line or as `[RiftalFeedback]
+disabling, config or environment error`. Core then stops the whole server, and after
+three quick starts the container parks itself.
+
+1. **A wrong or missing password.** Correct it in `$SECRETS`, run `dcf run --rm
+   migrate` again, which sets the login's password, and start the instance as in step 5.
+2. **Anything else: take the plugin out.** In the new tree:
+
+   ```sh
+   cd "$NEW"
+   sed -i 's/ RiftalFeedback$//' instances/alpha/instance.env
+   grep '^RIFTAL_PLUGINS=' instances/alpha/instance.env
+   ```
+
+   The line must no longer hold `RiftalFeedback`. Start the instance again as in step
+   5 or 7. No other plugin depends on it, so nothing is lost, before or after players
+   have joined.
+3. **If the new tag itself is bad.** Stop the worker, if it was started, and the
+   instance as in step 3, then start the old tree, without its `migrate`:
+
+   ```sh
+   cd "$NEW"
+   dcf stop feedback
+   cd "$OLD"
+   dc up -d
+   ```
+
+   No restore is needed: 0058 and 0059 and the new grants only add what the old tag
+   never reads, and the old tag runs on that database (the audit entries above).
+   `dc up -d` may print that a `feedback` container is an orphan, which is only a
+   warning, and it does not remove it.
+4. **A restore** of the set from step 3 is only for damaged data, and only until the
+   first player has joined. After that it is Nasir's call (When a restore is a
+   rollback).
