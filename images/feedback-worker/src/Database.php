@@ -33,8 +33,8 @@ final class Database{
 
 	private ?float $deadline = null;
 
-	/** When the last statement started. */
-	public float $began = 0.0;
+	/** When signals were last asked for. One that is seen now came after it. */
+	public float $listened = 0.0;
 
 	public function __construct(
 		private readonly string $address,
@@ -43,6 +43,12 @@ final class Database{
 		private readonly string $user,
 		#[SensitiveParameter] private readonly string $password
 	){}
+
+	/** Runs the handlers of signals that have come. PHP would drop an async one that comes during a call that throws. */
+	public function listen() : void{
+		pcntl_signal_dispatch();
+		$this->listened = microtime(true);
+	}
 
 	/** From now on a statement ends within 3 seconds, and none starts after $deadline. */
 	public function hurry(float $deadline) : void{
@@ -60,10 +66,8 @@ final class Database{
 	 */
 	public function query(string $sql, array $values = [], bool $results = false) : array{
 		if(!$results){
-			// Asked for here and in the loop: PHP drops an async signal that comes during a call that throws.
-			pcntl_signal_dispatch();
-			$this->began = microtime(true);
-			if($this->deadline !== null && $this->began >= $this->deadline){
+			$this->listen();
+			if($this->deadline !== null && $this->listened >= $this->deadline){
 				throw new DatabaseBusy();
 			}
 		}
