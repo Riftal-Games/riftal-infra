@@ -105,9 +105,9 @@ final class Worker{
 		$this->log->write("stopped");
 	}
 
-	/** Runs $task when it is due, again after 5 seconds when it failed. False when the database was stuck or away. */
+	/** Runs $task when it is due, again after 5 seconds when it failed. False when the database was stuck or away. Timed by a clock that cannot be set back. */
 	private function every(string $name, float $seconds, Closure $task) : bool{
-		$now = microtime(true);
+		$now = hrtime(true) / 1e9;
 		if($now < ($this->due[$name] ?? 0)){
 			return true;
 		}
@@ -115,7 +115,7 @@ final class Worker{
 		try{
 			$task();
 		}catch(DatabaseBusy | mysqli_sql_exception $e){
-			$this->due[$name] = microtime(true) + 5;
+			$this->due[$name] = hrtime(true) / 1e9 + 5;
 			$this->log->write("$name failed", ["error" => "mysql {$e->getCode()}"]);
 			return !$e instanceof DatabaseBusy;
 		}

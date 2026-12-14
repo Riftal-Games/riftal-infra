@@ -37,27 +37,28 @@ final class Webhook{
 
 	public function __construct(private readonly KeyFile $file, private readonly Transport $transport, private readonly Log $log, private readonly string $testOrigin){}
 
-	/** Reads the file when it has changed. */
-	public function refresh() : void{
+	/** Reads the file when it has changed, and says whether it had. */
+	public function refresh() : bool{
 		if(!$this->file->read()){
-			return;
+			return false;
 		}
 		$address = $this->file->key;
 		$this->url = null;
 		$this->test = false;
 		if($address === null){
-			return;
+			return true;
 		}
 		if(preg_match(self::ADDRESS, $address, $parts) !== 1){
 			$this->log->write("the webhook is not an https address of Discord's");
-			return;
+			return true;
 		}
 		$this->test = $address === self::TEST_ADDRESS;
 		if($this->testOrigin !== "" && !$this->test){
 			$this->log->write("the webhook is not posted to another origin than Discord's");
-			return;
+			return true;
 		}
 		$this->url = $this->test && $this->testOrigin !== "" ? rtrim($this->testOrigin, "/") . $parts[1] : $address;
+		return true;
 	}
 
 	/** Moves the requests on. */

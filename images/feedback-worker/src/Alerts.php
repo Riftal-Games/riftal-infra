@@ -74,7 +74,11 @@ final class Alerts{
 		$now = ($this->clock)();
 		if($running && $now >= ($this->due["file"] ?? 0)){
 			$this->due["file"] = $now + 60;
-			$this->webhook->refresh();
+			if($this->webhook->refresh()){
+				// A pass that was read from another address, or from none, says nothing of this one, and the new one is read at once.
+				$this->probed = false;
+				$this->due["probe"] = 0;
+			}
 		}
 		if($running && $this->webhook->ready()){
 			foreach(["alert" => $this->alert(...), "probe" => $this->probe(...), "digest" => $this->digest(...)] as $name => $task){
