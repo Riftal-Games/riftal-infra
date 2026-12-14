@@ -11,7 +11,7 @@ Every world can be split onto its own server instance as population grows. That 
 Concretely:
 
 - The runbook is `/add-instance` and it stays current. When the topology changes, the runbook changes in the same commit.
-- It gets rehearsed on a staging instance before it is needed in production. A runbook that has never been executed is a guess.
+- It gets rehearsed on a staging instance before it is needed in production. A runbook that has never been executed is a guess. `deploy/INSTANCE-SPLIT.md` is the pre-proxy form and records, step by step, what has and has not been run.
 - Every system in `riftal-game` is built assuming the split can happen at any time, so infra never has to ask for a code change to perform one.
 - One shared database across all instances. There is no per-instance database, ever. That is what makes a split a move of a world rather than a migration of state.
 - Instances are containers from one image. A split is another container from the same tag with a different `instance_id` and world list, not a provisioned host. This is why the container decision was made, so do not let the runbook drift back toward host provisioning.
