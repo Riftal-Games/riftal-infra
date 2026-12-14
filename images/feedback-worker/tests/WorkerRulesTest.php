@@ -35,10 +35,26 @@ final class WorkerRulesTest extends WorkerCase{
 		yield "403" => [403, $error("permission_error"), "PermissionDeniedException", "key_refused"];
 		yield "404" => [404, $error("not_found_error"), "NotFoundException", "key_refused"];
 		yield "429" => [429, $error("rate_limit_error"), "RateLimitException", null];
+		yield "400" => [400, $error("invalid_request_error"), "BadRequestException", null];
+		yield "413" => [413, $error("request_too_large"), "ContentTooLargeException", null];
+		yield "422" => [422, $error("invalid_request_error"), "UnprocessableEntityException", null];
 		yield "429 at the spend limit" => [429, $error("rate_limit_error", "enforced_spend_limit_reached"), "EnforcedSpendLimitReachedException", "spend_limit"];
 		yield "529" => [529, $error("overloaded_error"), "OverloadedException", null];
 		yield "307" => [307, "", "APIConnectionException", null];
 		yield "a stall of 30 s" => [200, "{}", "APIConnectionException", null, 30];
+	}
+
+	/** Five failed calls of the last ten, rate limits and refused requests included, close the queue for two minutes. */
+	public function testRepeatedRateLimitsOpenTheBreaker() : void{
+		$this->start();
+		foreach([429, 429, 400, 429, 429] as $i => $status){
+			self::assertSame("1", self::one("SELECT breaker_reason IS NULL FROM feedback_control"));
+			self::api($status, ["type" => "error", "error" => ["type" => $status === 429 ? "rate_limit_error" : "invalid_request_error", "message" => ""]]);
+			self::submit("the gate is stuck", $i + 1);
+			self::settled($i + 1);
+		}
+		self::await("breaker", fn() => self::one("SELECT ai_ready = 0 AND breaker_reason = 'api_errors'
+			AND breaker_until BETWEEN UTC_TIMESTAMP() + INTERVAL 100 SECOND AND UTC_TIMESTAMP() + INTERVAL 120 SECOND FROM feedback_control") === "1");
 	}
 
 	/** A reply with usage costs its usage, whether or not it can be used. */
@@ -270,6 +286,34 @@ final class WorkerRulesTest extends WorkerCase{
 		self::assertStringEndsWith("\"status\":\"stopped\"}\n", self::log());
 	}
 
+	/** The database is held up at a stop. A flag is stored once it is free again, or said to be lost before the grace of 10 seconds ends. */
+	#[DataProvider("holds")]
+	public function testAStopKeepsAFlaggedAnswerTrying(float $held, string $record, int $lost) : void{
+		self::says(["safety" => "distress"], self::USAGE, "end_turn", 1);
+		$this->start();
+		self::submit("i cannot go on");
+		self::await("request", fn() => self::requests() !== []);
+		self::$root->begin_transaction();
+		self::$root->query("SELECT 1 FROM feedback_conversation FOR UPDATE");
+		self::await("blocked answer", fn() => self::blocked() !== null);
+		$stopped = microtime(true);
+		proc_terminate($this->worker, SIGTERM);
+		self::await("end", fn() => microtime(true) > $stopped + $held || !proc_get_status($this->worker)["running"]);
+		self::$root->rollback();
+		$this->end(SIGTERM);
+		self::assertLessThan(10, microtime(true) - $stopped);
+		self::sweep(130);
+		self::assertSame($record, self::record());
+		self::assertSame($lost, substr_count(self::log(), '"status":"a safety flag was lost at a stop"'));
+		self::assertStringEndsWith("\"status\":\"stopped\"}\n", self::log());
+	}
+
+	/** @return iterable<string, array{float, string, int}> */
+	public static function holds() : iterable{
+		yield "for 3 s" => [3, "safety|distress|1|raw i cannot go on", 0];
+		yield "past the grace" => [20, "plain|none|0|raw i cannot go on", 1];
+	}
+
 	/** With no key to use it still beats, sweeps and purges, and it never sends a real key to another address. */
 	#[DataProvider("keys")]
 	public function testAWorkerWithoutAUsableKey(string $key, string $logged) : void{
@@ -291,5 +335,26 @@ final class WorkerRulesTest extends WorkerCase{
 	public static function keys() : iterable{
 		yield "none" => ["", '"status":"no key"'];
 		yield "another than the test value" => ["sk-ant-fake-canary", "the key is not sent to another address"];
+	}
+
+	/** Another instance's sweep, $seconds from now. */
+	private static function sweep(int $seconds) : void{
+		self::$plugin->query("SET timestamp = " . (time() + $seconds));
+		self::$plugin->query("CALL feedback_sweep(20, 600)");
+		self::$plugin->query("SET timestamp = DEFAULT");
+	}
+
+	private static function assertFullyCharged() : void{
+		self::assertSame("1 1 1", self::one("SELECT CONCAT_WS(' ', charged = a.reserved, (SELECT COUNT(*) FROM feedback_budget WHERE spent = a.reserved AND reserved = 0) = 2, calls)
+			FROM feedback_attempt a JOIN feedback_budget b ON b.kind = 'day'"));
+	}
+
+	/** No row of a feedback table and no log line holds $canary. */
+	private static function assertNowhere(string $canary) : void{
+		$rows = "";
+		foreach(["conversation", "turn", "attempt", "record", "account", "limit", "budget", "control"] as $table){
+			$rows .= json_encode(self::$root->query("SELECT * FROM feedback_$table")->fetch_all());
+		}
+		self::assertStringNotContainsString($canary, $rows . self::log());
 	}
 }
