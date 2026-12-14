@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=430
+EXPECTED_ASSERTIONS=479
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1227,6 +1227,58 @@ production_case PRODUCTION_INSTANCE_NO_STDIN sed -i '/^    stdin_open:/d' "$PROD
 production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}'
 production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" backup '^    environment:' '      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}'
 production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" mysql '^    environment:' '      OTHER: ${RIFTAL_DB_PASSWORD_BACKUP:?set it}'
+
+add_production_top_level() {
+  printf '\n%b\n' "$1" >> "$PRODUCTION_COMPOSE"
+}
+
+section "production compose lint, the feedback secrets folder, credential names and the worker's password"
+FOLDER=/etc/riftal/production/feedback
+for service in mysql instance backup; do
+  production_case PRODUCTION_FEEDBACK_FOLDER add_after "$PRODUCTION_COMPOSE" "$service" '^    volumes:' "      - $FOLDER:/run/secrets/feedback:ro"
+done
+production_case "PRODUCTION_FEEDBACK_FOLDER PRODUCTION_KEY_UNLISTED" add_after "$PRODUCTION_COMPOSE" migrate '^    profiles:' "    volumes:\n      - $FOLDER:/run/secrets/feedback:ro"
+for path in /etc/riftal/production /etc/riftal /etc / "$FOLDER/anthropic_api_key" "$FOLDER/../feedback/"; do
+  production_case PRODUCTION_FEEDBACK_FOLDER add_after "$PRODUCTION_COMPOSE" instance '^    volumes:' "      - $path:/x:ro"
+done
+production_case PRODUCTION_FEEDBACK_FOLDER add_after "$PRODUCTION_COMPOSE" instance '^    volumes:' "      - type: bind\n        source: $FOLDER\n        target: /run/secrets/feedback"
+for path in /etc/riftal/production/other '~/../../etc/riftal/production/feedback' ./feedback; do
+  production_case PRODUCTION_MOUNT_BIND add_after "$PRODUCTION_COMPOSE" instance '^    volumes:' "      - $path:/x:ro"
+done
+production_case PRODUCTION_MOUNT_BIND add_after "$PRODUCTION_COMPOSE" mysql '^    volumes:' '      - type: bind\n        source: ./data\n        target: /x'
+production_case PRODUCTION_MOUNT_INTERPOLATED add_after "$PRODUCTION_COMPOSE" instance '^    volumes:' '      - ${S:-/srv}:/srv/boot:ro'
+production_case PRODUCTION_MOUNT_INTERPOLATED add_after "$PRODUCTION_COMPOSE" backup '^    volumes:' '      - type: bind\n        source: ${S:-/srv}\n        target: /srv/boot'
+production_case PRODUCTION_MOUNT_INTERPOLATED add_after "$PRODUCTION_COMPOSE" mysql '^    volumes:' '      - ${FEEDBACK_SECRETS_DIR:-/etc/riftal/production/feedback}:/x:ro'
+for service in mysql instance backup migrate; do
+  production_case PRODUCTION_CREDENTIAL_NAME add_after "$PRODUCTION_COMPOSE" "$service" '^    environment:' '      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}'
+done
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      ALERT_WEBHOOK: ${ALERT_WEBHOOK:-}'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      KEY: ${ANTHROPIC_API_KEY:-}'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PRODUCTION_COMPOSE" migrate '^    environment:' '      RIFTAL_CUSTODY_WEBHOOK_URL: ${RIFTAL_CUSTODY_WEBHOOK_URL:-}'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_CUSTODY_WEBHOOK_URL_B: ${RIFTAL_CUSTODY_WEBHOOK_URL_B:-}'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'ANTHROPIC_API_KEY=x'
+production_case "" add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_CUSTODY_WEBHOOK_URL: ${RIFTAL_CUSTODY_WEBHOOK_URL:-}'
+production_case "" add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'RIFTAL_CUSTODY_WEBHOOK_URL=x'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      KEY: $ANTHROPIC_API_KEY'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'X=${ANTHROPIC_API_KEY}'
+production_case PRODUCTION_CREDENTIAL_NAME add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'ALERT_WEBHOOK'
+production_case PRODUCTION_WORKER_PASSWORD add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'X=${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER}'
+production_case PRODUCTION_WORKER_PASSWORD add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'RIFTAL_DB_PASSWORD_FEEDBACK_WORKER'
+production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it}'
+production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: literal'
+production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" backup '^    environment:' '      OTHER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it}'
+for key in 'extends:\n      file: feedback.compose.yaml\n      service: feedback' 'secrets: [key]' 'configs: [key]'; do
+  production_case PRODUCTION_KEY_UNLISTED add_after "$PRODUCTION_COMPOSE" instance '^    image:' "    $key"
+done
+for service in mysql backup migrate; do
+  production_case PRODUCTION_KEY_UNLISTED add_after "$PRODUCTION_COMPOSE" "$service" '^    image:' '    volumes_from: [instance]'
+done
+for key in 'secrets:\n  key:\n    file: /etc/riftal/production/feedback/anthropic_api_key' \
+  'configs:\n  key:\n    file: /etc/riftal/production/feedback/alert_webhook' 'include:\n  - feedback.compose.yaml' 'networks:\n  other: {}'; do
+  production_case PRODUCTION_TOP_LEVEL add_production_top_level "$key"
+done
+production_case PRODUCTION_VOLUME_DRIVER sed -i 's#^  riftal-capture: {}#  riftal-capture:\n    driver_opts:\n      o: bind\n      device: /etc/riftal/production/feedback#' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_VOLUME_DRIVER sed -i 's#^  riftal-capture: {}#  riftal-capture:\n    driver: other#' "$PRODUCTION_COMPOSE"
 
 section "php lint, broken file at each position in a multi-file batch"
 expect_php_lint_clean "$FIXTURES/good/php-plugins"

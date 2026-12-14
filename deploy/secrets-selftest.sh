@@ -95,6 +95,34 @@ expect 1 "credential key without a required" "a literal on a credential key" "$n
 sed 's/DB_ROOT_PASSWORD: .*/DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-hunter2}/' "$DIR/compose.yaml" >"$DIR/default.yaml"
 expect 1 "credential key without a required" "a default on a credential key" "$nodocker" -- "$DIR/default.yaml" "$DIR/example"
 
+# $1 a file name in $DIR, $2 a line appended to the app service's environment.
+variant() {
+  { cat "$DIR/compose.yaml"; printf '%s\n' "$2"; } >"$DIR/$1"
+}
+printf 'DB_ROOT_PASSWORD=\nAPP_TOKEN=\nALERT_WEBHOOK=\n' >"$DIR/with-webhook"
+
+variant webhook-literal.yaml '      ALERT_WEBHOOK: placeholder'
+expect 1 "credential key without a required" "a literal on a WEBHOOK name" "$nodocker" -- "$DIR/webhook-literal.yaml" "$DIR/example"
+
+variant webhook-default.yaml '      ALERT_WEBHOOK: ${ALERT_WEBHOOK:-}'
+expect 1 "credential key without a required" "a default on a WEBHOOK name" "$nodocker" -- "$DIR/webhook-default.yaml" "$DIR/example"
+
+variant webhook-required.yaml '      ALERT_WEBHOOK: ${ALERT_WEBHOOK:?ALERT_WEBHOOK is not set}'
+expect 0 SKIP "a required WEBHOOK name the example names" "$nodocker" -- "$DIR/webhook-required.yaml" "$DIR/with-webhook"
+expect 1 "does not name ALERT_WEBHOOK" "a required WEBHOOK name the example does not name" "$nodocker" -- "$DIR/webhook-required.yaml" "$DIR/example"
+
+variant custody-default.yaml '      RIFTAL_CUSTODY_WEBHOOK_URL: ${RIFTAL_CUSTODY_WEBHOOK_URL:-}'
+expect 0 SKIP "the custody page's optional name, the one exception" "$nodocker" -- "$DIR/custody-default.yaml" "$DIR/example"
+
+variant custody-other.yaml '      OTHER_CUSTODY_WEBHOOK_URL: ${OTHER_CUSTODY_WEBHOOK_URL:-}'
+expect 1 "credential key without a required" "another name that holds WEBHOOK" "$nodocker" -- "$DIR/custody-other.yaml" "$DIR/example"
+
+variant address-value.yaml '      RIFTAL_CUSTODY_WEBHOOK_URL: https://discord.com/api/webhooks/1/canary'
+expect 1 "holds a webhook address" "a webhook address as a value, on the exempt name" "$nodocker" -- "$DIR/address-value.yaml" "$DIR/example"
+
+variant address-comment.yaml '      # https://discord.com/api/webhooks/1/canary'
+expect 1 "holds a webhook address" "a webhook address in a comment" "$nodocker" -- "$DIR/address-comment.yaml" "$DIR/example"
+
 printf 'services: {}\n' >"$DIR/none.yaml"
 expect 1 "reads no" "a compose with no secret at all" "$nodocker" -- "$DIR/none.yaml" "$DIR/example"
 

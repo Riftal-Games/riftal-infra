@@ -62,6 +62,24 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots or
                                   DevTools in the compose file or in the
                                   instance's definition
+  PRODUCTION_FEEDBACK_FOLDER      a mount on any of the four whose source is the
+                                  feedback secrets folder, a folder above it or
+                                  a path inside it
+  PRODUCTION_MOUNT_INTERPOLATED   a mount on any of the four whose source holds
+                                  a $, which this lint cannot read
+  PRODUCTION_CREDENTIAL_NAME      a name holding API_KEY or WEBHOOK on any of
+                                  the four, as an environment key or a ${NAME}
+                                  reference, or in the instance's definition,
+                                  except RIFTAL_CUSTODY_WEBHOOK_URL on the
+                                  instance (ADR 055)
+  PRODUCTION_MOUNT_BIND           a mount on any of the four whose source is a host
+                                  path
+  PRODUCTION_KEY_UNLISTED         a key outside what that service uses, such as
+                                  extends, secrets, configs or volumes_from
+  PRODUCTION_TOP_LEVEL            a top-level key other than services and volumes
+  PRODUCTION_VOLUME_DRIVER        a declared volume with driver_opts or a driver
+                                  other than local
+  PRODUCTION_WORKER_PASSWORD      the feedback worker's password on the instance
 
 Usage: check_production_compose.py --root DIR FILE
 DIR is the tree that holds deploy/production/ and instances/.
@@ -70,6 +88,7 @@ Exit 0 when clean, 1 when there are findings, 2 when the input is unreadable.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 import sys
@@ -117,6 +136,25 @@ OWNED_ENVIRONMENT = (
 )
 ADVERTISE_KEY = "RIFTAL_NETHERNET_ADVERTISE"
 ADVERTISE_ENTRY = "${INSTANCE_ADVERTISE:-127.0.0.1}"
+
+SECRETS_FOLDER = "/etc/riftal/production/feedback"
+WORKER_SECRET = "RIFTAL_DB_PASSWORD_FEEDBACK_WORKER"
+CREDENTIAL_NAME_RE = re.compile(r"[A-Za-z0-9_]*(?:API_KEY|WEBHOOK)[A-Za-z0-9_]*")
+REFERENCE_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+CUSTODY_WEBHOOK = "RIFTAL_CUSTODY_WEBHOOK_URL"
+# Every key a base service may set. Anything else, extends, secrets, configs
+# and volumes_from among them, could bring the secrets folder in.
+SERVICE_KEYS = {
+    "mysql": ("image", "build", "command", "entrypoint", "healthcheck", "environment",
+              "ports", "volumes", "restart", "mem_limit", "cpus"),
+    "instance": ("image", "build", "command", "entrypoint", "healthcheck", "volumes_from",
+                 "env_file", "environment", "ports", "volumes", "depends_on", "stdin_open",
+                 "restart", "stop_grace_period", "mem_limit", "cpus"),
+    "backup": ("image", "build", "environment", "ports", "volumes", "depends_on",
+               "restart", "mem_limit", "cpus"),
+    "migrate": ("image", "build", "command", "environment", "ports", "profiles",
+                "depends_on", "mem_limit", "cpus"),
+}
 
 
 def read_text(path):
@@ -266,6 +304,76 @@ def lint_ops(services, recorded, add):
         wired("restart is not unless-stopped, so a reboot ends the schedule.")
 
 
+def mount_source(entry):
+    """The source of one volumes: entry in either syntax, or None."""
+    if isinstance(entry, dict):
+        source = entry.get("source")
+        return None if source is None else str(source)
+    parts = str(entry).split(":")
+    return parts[0] if len(parts) > 1 else None
+
+
+def reaches_secrets_folder(source):
+    """Whether an absolute mount source is the folder, one above it or one inside it."""
+    absolute = posixpath.normpath(source)
+    return (
+        absolute == SECRETS_FOLDER
+        or SECRETS_FOLDER.startswith(absolute.rstrip("/") + "/")
+        or absolute.startswith(SECRETS_FOLDER + "/")
+    )
+
+
+def lint_credentials(name, service, definition_file, add):
+    """What no base service may mount or name, since the secrets folder belongs
+    to the feedback worker alone (ADR 067 item 5)."""
+    where = f"services.{name}"
+    for key in sorted(set(service) - set(SERVICE_KEYS.get(name, service))):
+        add("PRODUCTION_KEY_UNLISTED", where, f"sets {key}, which this service does not use.")
+    for entry in service.get("volumes") or []:
+        source = mount_source(entry)
+        if source is None:
+            continue
+        if "$" in source:
+            add(
+                "PRODUCTION_MOUNT_INTERPOLATED",
+                where,
+                f"mounts {source!r}, a source this lint cannot read.",
+            )
+        elif source.startswith("/") and reaches_secrets_folder(source):
+            add(
+                "PRODUCTION_FEEDBACK_FOLDER",
+                where,
+                f"mounts {source}, which is or holds the feedback secrets folder.",
+            )
+        elif "/" in source or source.startswith(("~", ".")):
+            add(
+                "PRODUCTION_MOUNT_BIND",
+                where,
+                f"mounts the host path {source}; only declared volumes are mounted.",
+            )
+
+    names = environment_keys(service) | set(REFERENCE_RE.findall(str(service)))
+    if name == "instance" and definition_file is not None:
+        names |= env_file_keys(definition_file)
+        names |= set(REFERENCE_RE.findall(read_text(definition_file)))
+    for found in sorted(n for n in names if CREDENTIAL_NAME_RE.fullmatch(n)):
+        if name == "instance" and found == CUSTODY_WEBHOOK:
+            continue
+        add(
+            "PRODUCTION_CREDENTIAL_NAME",
+            where,
+            f"names {found}. A key or a webhook is a file in the feedback "
+            "secrets folder, never an environment variable.",
+        )
+
+    if name == "instance" and WORKER_SECRET in names:
+        add(
+            "PRODUCTION_WORKER_PASSWORD",
+            where,
+            f"reads {WORKER_SECRET}, the feedback worker's own password.",
+        )
+
+
 def lint(path, root, document, findings):
     compose_dir = Path(path).resolve().parent
     definitions = (Path(root) / "instances").resolve()
@@ -283,6 +391,18 @@ def lint(path, root, document, findings):
         )
     for name in sorted(SERVICES - set(services)):
         add("PRODUCTION_SERVICE_MISSING", "services", f"no {name} service.")
+
+    for key in sorted(set(document) - {"services", "volumes"}):
+        add("PRODUCTION_TOP_LEVEL", "file", f"has {key}, and the file has services: and volumes: only.")
+    for volume, settings in declared.items():
+        if isinstance(settings, dict) and (
+            settings.get("driver_opts") or settings.get("driver") not in (None, "local")
+        ):
+            add(
+                "PRODUCTION_VOLUME_DRIVER",
+                f"volumes.{volume}",
+                "sets a driver other than local or driver_opts, which could mount a host path.",
+            )
 
     not_external = set()
     for name, service in services.items():
@@ -411,6 +531,8 @@ def lint(path, root, document, findings):
         else None
     )
     lint_ops(services, recorded, add)
+    for name, service in services.items():
+        lint_credentials(name, service, definition_file, add)
 
     text = read_text(path)
     if definition_file is not None:
