@@ -16,6 +16,11 @@ core_image
 COMPOSER_VERSION=2.8.12
 COMPOSER_SHA256=f446ea719708bb85fcbf4ef18def5d0515f1f9b4d703f6d820c9c1656e10a2f2
 
+# riftal-game is private, this log is public, and a failed assertion prints what
+# it compared. So of PHPUnit's lines only these are shown: results, the failed
+# test, where it failed, and the worker's own messages and log lines.
+SHOWN='^(PHPUnit [0-9]|Runtime: |Time: |OK |Tests: |[.DEFINRSW]+( +[0-9]+ / |$)|[0-9]+\) riftal\\|/work/worker/|RuntimeException: |no [a-z0-9 -]+ in [0-9]+ s;|\{"at":")'
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -38,4 +43,5 @@ chmod -R a+rX "$work"
 
 docker run --rm -m 1g --cpus 2 --network none -v "$work:/work:ro" -w /work/worker \
   -e GAME_PHAR=/work/RiftalFeedback.phar --entrypoint php "$CORE_IMAGE" \
-  vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result --fail-on-all-issues --display-all-issues tests
+  vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result --fail-on-all-issues --display-all-issues tests 2>&1 |
+  grep -E "$SHOWN"

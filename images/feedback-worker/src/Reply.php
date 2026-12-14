@@ -24,7 +24,7 @@ final class Reply{
 
 	private const LINK = '~[a-z][a-z0-9+.-]*://\S*|\bwww\.\S*|\b(?:[a-z0-9-]+\.)+(?:[a-z]{2,}/\S*|(?:com|net|org|gg|io|me|co|xyz|app|dev|link|ly|tv|tk)\b)~i';
 
-	/** @param array<string, string|bool|null> $fields by their names in the schema */
+	/** @param array<string, string|int|null> $fields by their names in the schema, a boolean as 0 or 1 */
 	private function __construct(public readonly array $fields, public readonly bool $whole, public readonly bool $unknownSafety){}
 
 	/**
@@ -45,7 +45,7 @@ final class Reply{
 		foreach($schema["properties"] as $name => $rule){
 			$value = $reply[$name] ?? null;
 			$valid = $rule["type"] === "boolean" ? is_bool($value) : is_string($value) && in_array($value, $rule["enum"] ?? [$value], true);
-			$fields[$name] = $valid ? $value : null;
+			$fields[$name] = !$valid ? null : (is_bool($value) ? (int) $value : $value);
 			$whole = $whole && $valid;
 		}
 		$unknownSafety = $fields["safety"] === null;
@@ -53,8 +53,8 @@ final class Reply{
 		if($fields["safety"] !== "none"){
 			$fields = ["verdict" => "accept", "ask" => "NONE", "severity" => "critical"] + $fields;
 		}
-		$fields["summary"] = self::clean($fields["summary"] ?? "");
-		$fields["language"] = preg_match('/\A[a-z]{2}\z/', $fields["language"] ?? "") === 1 ? $fields["language"] : "un";
+		$fields["summary"] = self::clean((string) $fields["summary"]);
+		$fields["language"] = preg_match('/\A[a-z]{2}\z/', (string) $fields["language"]) === 1 ? $fields["language"] : "un";
 		return new self($fields, $whole, $unknownSafety);
 	}
 

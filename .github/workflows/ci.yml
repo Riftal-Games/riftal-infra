@@ -592,6 +592,8 @@ jobs:
   # network.
   feedback-worker:
     name: feedback worker tests
+    # A pull request from another repository never gets the key to riftal-game.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, riftal]
     timeout-minutes: 30
 
