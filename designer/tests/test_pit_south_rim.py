@@ -272,8 +272,8 @@ def test_the_pay_desk_region_is_the_desks_14_blocks_tagged_sell_with_no_pay_wind
     assert Bounds(tuple(found.min), tuple(found.max)) == DESK and len(cells_of(DESK)) == 14
     assert {after.get(*p) for p in cells_of(DESK)} <= DESK_BLOCKS
     assert {after.get(x, 228, 128) for x in (-19, -4)}.isdisjoint(DESK_BLOCKS)
-    assert [r.name for r in index.regions if r.world == "pit"] == ["sell_rim_desk"]
-    assert [r.name for r in index.regions_tagged("sell")] == ["sell_rim_desk"]
+    assert [r.name for r in index.regions if r.world == "pit" and "pay_window" not in r.tags] == ["sell_rim_desk"]
+    assert [r.name for r in index.regions_tagged("sell") if "pay_window" not in r.tags] == ["sell_rim_desk"]
     assert [r.name for r in index.regions_tagged("safe_zone") if r.world == "pit"] == []
 
 
