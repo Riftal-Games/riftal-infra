@@ -147,7 +147,9 @@ rand() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
 service_image() {
   awk -v s="  $1:" '$0 == s { f = 1; next } f && /^  [a-z]/ { exit } f && $1 == "image:" { print $2; exit }' "$COMPOSE_FILE"
 }
-dc() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"; }
+COMPOSE_FILES=(-f "$COMPOSE_FILE")
+[ "$STACK" != production ] || COMPOSE_FILES+=(-f "$ROOT/deploy/production/feedback.compose.yaml")
+dc() { docker compose -p "$PROJECT" "${COMPOSE_FILES[@]}" "$@"; }
 cid() { dc ps -q "$1"; }
 # $1 a container, $2 the seconds to wait.
 await_healthy() {
@@ -210,6 +212,59 @@ name_volumes() {
 }
 # $1 a container. Prints its environment.
 env_of() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1"; }
+
+# $1 the owner as the container sees it. The folder is set the way ADR 067 item 6
+# sets it, through the image the service runs, and never opened to group or other.
+set_secrets_owner() {
+  docker run --rm -m 256m --cpus 1 --network none --user root -v "$SECRETS_DIR:/f" --entrypoint sh \
+    "$B_COMMITTED" -c 'chown "$0" /f && chmod 0700 /f' "$1"
+}
+
+# Production only. An empty secrets folder in a throwaway place, a stand-in
+# for the feedback phar, which the release lists do not carry yet, mounted over
+# the path the worker reads, and canaries in this shell that no container may
+# receive. The stand-in holds the files and numbers the worker reads before it
+# touches the database or a key.
+setup_feedback_worker() {
+  SECRETS_DIR="$work/feedback-secrets"
+  mkdir "$SECRETS_DIR"
+  set_secrets_owner 1000:1000
+  export FEEDBACK_SECRETS_DIR="$SECRETS_DIR"
+  cat >"$work/feedback-stub.php" <<'PHP'
+<?php
+$phar = new Phar($argv[1]);
+$phar->addFromString('resources/worker.yml', "bytes:\n  system: 100000\n  schema: 100000\nschema_tokens: 1000\npurge_days: 55\nseconds:\n  http_timeout: 60\n  turn_sweep: 20\n  question_sweep: 600\n  claim_age: 300\n  abuse_block: 600\ncalls:\n  in_flight: 4\n  questions: 3\ncaps:\n  day_micro_dollars: 1000000\n  month_micro_dollars: 10000000\n");
+foreach (['prompt/system.md', 'prompt/questions.md', 'prompt/brief.md'] as $file) {
+  $phar->addFromString("resources/$file", "stand-in\n");
+}
+$phar->addFromString('resources/schema.json', '{"type":"object"}');
+PHP
+  docker run --rm -m 256m --cpus 1 --network none -v "$work:/work" --entrypoint php "$R_COMMITTED" \
+    -d phar.readonly=0 /work/feedback-stub.php /work/RiftalFeedback.phar \
+    || die "the stand-in feedback phar was not built"
+  cat >"$work/feedback-test.yaml" <<YAML
+services:
+  feedback:
+    volumes:
+      - $work/RiftalFeedback.phar:/opt/riftal/plugins/RiftalFeedback.phar:ro
+YAML
+  COMPOSE_FILES+=(-f "$work/feedback-test.yaml")
+  canary_key="sk-ant-canary-$(rand)"
+  canary_webhook="https://example.invalid/hooks/canary-$(rand)"
+  export ANTHROPIC_API_KEY="$canary_key" ALERT_WEBHOOK="$canary_webhook"
+}
+
+# $1 a container, $2 a log line's text, $3 how many times it must have been
+# logged, $4 a file for the log.
+await_log() {
+  local i
+  for i in $(seq 1 60); do
+    docker logs "$1" >"$4" 2>&1 || true
+    [ "$(grep -cF -- "$2" "$4")" -ge "$3" ] && return 0
+    sleep 1
+  done
+  die "the worker did not log '$2' $3 time(s) within 60 s: $(tail -5 "$4")"
+}
 
 section "the committed definitions of the $STACK compose"
 command -v jq >/dev/null || die "jq is not installed"
@@ -331,9 +386,14 @@ export "${VAR_PREFIX}_SETS_VOLUME=$SETS_VOL"
 name_volumes a
 export MYSQL_ROOT_PASSWORD
 MYSQL_ROOT_PASSWORD="$(rand)"
-for name in ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS ITEMS GANGS RIOTS PLOTS RARES WELCOME BACKUP; do
+logins=(ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS ITEMS GANGS RIOTS PLOTS RARES WELCOME BACKUP)
+[ "$STACK" != production ] || logins+=(FEEDBACK FEEDBACK_WORKER)
+for name in "${logins[@]}"; do
   export "RIFTAL_DB_PASSWORD_$name=$(rand)"
 done
+if [ "$STACK" = production ]; then
+  setup_feedback_worker
+fi
 new_volume "$MYSQL_VOL"
 new_volume "$DATA_VOL"
 new_volume "$SETS_VOL"
@@ -347,6 +407,13 @@ applied="$(sed -n 's/.*applied \([1-9][0-9]*\) pending migration(s).*/\1/p' "$wo
 [ -n "$applied" ] && { [ -n "$REAL" ] || [ "$applied" = 2 ]; } \
   || die "the first migrate did not apply the migrations: $(tail -20 "$work/migrate-a.log")"
 ok "migrate checked the binlog, applied $applied migration(s) and provisioned the logins"
+if [ "$STACK" = production ]; then
+  for login in feedback feedback_worker; do
+    grep -qE "(skipped|provisioned) login $login[: ]" "$work/migrate-a.log" \
+      || die "the first migrate neither provisioned nor skipped $login: $(tail -20 "$work/migrate-a.log")"
+  done
+  ok "migrate took both feedback logins' passwords and went on, whatever the release's grants hold: $(grep -E '(skipped|provisioned) login feedback' "$work/migrate-a.log" | tr '\n' ';')"
+fi
 printf '        %s\n' "$(grep -F 'binlog-check: PASS' "$work/migrate-a.log" | head -1)"
 
 dc up -d >"$work/up-a.log" 2>&1 || die "up failed: $(tail -20 "$work/up-a.log")"
@@ -386,6 +453,64 @@ for name in MYSQL_ROOT_PASSWORD RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_E
   ! grep -qF "${!name}" <<<"$backup_environment" || die "backup holds $name"
 done
 ok "neither the instance nor backup holds a password that is not its own"
+
+if [ "$STACK" = production ]; then
+  section "the feedback worker, run from the overlay with an empty secrets folder"
+  worker="$(cid feedback)"
+  [ -n "$worker" ] || die "up left no feedback container"
+  grep -qF "$RIFTAL_DB_PASSWORD_FEEDBACK" <<<"$instance_environment" || die "the instance lacks the feedback plugin's password"
+  ! grep -qF "$RIFTAL_DB_PASSWORD_FEEDBACK_WORKER" <<<"$instance_environment" || die "the instance holds the feedback worker's password"
+  for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
+    ! grep -qF "${!name}" <<<"$backup_environment" || die "backup holds $name"
+  done
+  await_log "$worker" '"status":"no key"' 1 "$work/worker-a.log"
+  grep -qF '"status":"started"' "$work/worker-a.log" || die "the worker logged no started line: $(tail -5 "$work/worker-a.log")"
+  ! grep -qF '"status":"died"' "$work/worker-a.log" || die "the worker died: $(tail -5 "$work/worker-a.log")"
+  ok "the worker started from the overlay and logged that it holds no key: $(grep -F '"status":"no key"' "$work/worker-a.log" | head -1)"
+  # Only the stand-in phar this self-test mounted is taken out; worker_check
+  # stays strict about every other mount.
+  check "the worker has one read-only bind, two tmpfs, no port and no foreign name" worker_check \
+    "$(docker inspect "$worker" | jq -c --arg stand_in /opt/riftal/plugins/RiftalFeedback.phar \
+      'map(.Mounts |= map(select(.Destination != $stand_in)))')"
+  check "the worker runs the instance's image" id_matches "the worker" "$(docker inspect --format '{{.Image}}' "$worker")" "$R_ID"
+  worker_environment="$(env_of "$worker")"
+  grep -qF "$RIFTAL_DB_PASSWORD_FEEDBACK_WORKER" <<<"$worker_environment" || die "the worker lacks its own password"
+  for name in MYSQL_ROOT_PASSWORD RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_BACKUP; do
+    ! grep -qF "${!name}" <<<"$worker_environment" || die "the worker holds $name"
+  done
+  ok "the worker holds its own password and no other"
+
+  mkdir -m 0755 "$work/canary-folder"
+  printf '%s' "$canary_key" >"$work/canary-folder/anthropic_api_key"
+  printf '%s' "$canary_webhook" >"$work/canary-folder/alert_webhook"
+  FEEDBACK_SECRETS_DIR="$work/canary-folder" dc config >"$work/config-canary.out" 2>&1 || die "compose cannot render both files: $(tail -5 "$work/config-canary.out")"
+  grep -qF "$work/canary-folder" "$work/config-canary.out" || die "the rendered config does not name the secrets folder"
+  mapfile -t project_containers < <(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")
+  docker inspect "${project_containers[@]}" >"$work/inspect-all.out"
+  docker logs "$worker" >"$work/worker-log.out" 2>&1
+  for text in "$work/config-canary.out" "$work/inspect-all.out" "$work/worker-log.out"; do
+    ! grep -qF -e "$canary_key" -e "$canary_webhook" "$text" || die "a canary key or webhook is in ${text##*/}"
+  done
+  ok "a canary key and webhook, in the folder and in the shell, are in no rendered config, no inspect output and no worker log"
+
+  set_secrets_owner 0:0
+  docker restart -t 10 "$worker" >/dev/null
+  await_log "$worker" 'the secrets folder cannot be entered' 1 "$work/worker-b.log"
+  ok "with the folder owned by the wrong user the worker logs its fixed line: $(grep -F 'cannot be entered' "$work/worker-b.log" | head -1)"
+  set_secrets_owner 1000:1000
+  docker restart -t 10 "$worker" >/dev/null
+  await_log "$worker" '"status":"no key"' 2 "$work/worker-c.log"
+  ok "with the owner set as ADR 067 item 6 sets it the worker reads the folder again"
+  # A stop with no -t uses the container's own timeout, so a stop_grace_period
+  # that did nothing would show here as 10, not 30.
+  [ "$(docker inspect --format '{{.Config.StopTimeout}}' "$worker")" = "30" ] || die "the worker's stop timeout is not 30: $(docker inspect --format '{{.Config.StopTimeout}}' "$worker")"
+  ok "the worker's stop timeout is 30 seconds, from the overlay"
+  docker stop "$worker" >/dev/null
+  [ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$worker")" = "exited 0" ] || die "the worker did not exit 0 on SIGTERM"
+  docker logs "$worker" >"$work/worker-d.log" 2>&1
+  grep -qF '"status":"stopped"' "$work/worker-d.log" || die "the worker logged no stopped line: $(tail -5 "$work/worker-d.log")"
+  ok "the worker stopped on SIGTERM within its own 30 seconds, logged stopped and exited 0"
+fi
 
 # The loop's first run starts with the container and races the instance's boot.
 # Whatever its result, it is over before the run below takes the backup lock.

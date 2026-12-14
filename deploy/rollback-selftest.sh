@@ -135,7 +135,7 @@ mkrelease() {
     org.riftal.core-image=local-pocketmine-mp:1234567890123456789012345678901234567890 \
     org.riftal.phars=a=1 org.riftal.script-plugins=b=2 org.riftal.resource-packs=c=3 \
     org.riftal.game-commit="$game" org.riftal.infra-commit="$infra" org.riftal.grants-sha256="$GRANTS" \
-    org.riftal.world-index-sha256="$(hexid 5)" org.riftal.levels=pit=aa:bb org.riftal.backup-image="sha256:$bid"
+    org.riftal.world-index-sha256="$(hexid 5)" org.riftal.levels=pit=aa:bb org.riftal.feedback-worker="$(hexid 9)" org.riftal.backup-image="sha256:$bid"
   mkimage "$d" "rt/backup:$tag" "$bid" \
     org.riftal.infra-commit="$infra" org.riftal.game-commit="$game" org.riftal.grants-sha256="$GRANTS" \
     org.riftal.migrations-sha256="$MIGS" org.riftal.ops-sha256="$(hexid 7)"

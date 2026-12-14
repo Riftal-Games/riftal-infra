@@ -108,6 +108,7 @@ jobs:
         run: |
           bash deploy/secrets-check.sh --named-message deploy/alpha/compose.yaml deploy/alpha/secrets.env.example
           bash deploy/secrets-check.sh deploy/production/compose.yaml deploy/production/secrets.env.example
+          bash deploy/secrets-check.sh deploy/production/feedback.compose.yaml deploy/production/feedback.secrets.env.example
 
       # Synthetic timings and fixture configs only, so it also runs before any
       # container step.

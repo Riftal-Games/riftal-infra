@@ -25,16 +25,20 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # /etc/riftal holds the world index, the pit files and every built zone, and
 # /opt/riftal/boot the scripts start-release.sh runs, level-args.sh, the
 # digest list it checks the index and each zone's manifest against and the
-# healthcheck's ping, under the same ownership.
+# healthcheck's ping, under the same ownership. /opt/riftal/feedback-worker
+# holds the feedback worker's script and its vendor/, again owned by root. The
+# image's command never starts it: the worker runs only where a service names
+# its command, and it reads its phar from /opt/riftal/plugins.
 COPY --chown=0:0 plugins/ /opt/riftal/plugins/
 COPY --chown=0:0 plugin_data/ /opt/riftal/plugin_data/
 COPY --chown=0:0 resource_packs/ /opt/riftal/resource_packs/
 COPY --chown=0:0 start-release.sh /opt/riftal/start-release.sh
 COPY --chown=0:0 boot/ /opt/riftal/boot/
+COPY --chown=0:0 feedback-worker/ /opt/riftal/feedback-worker/
 COPY --chown=0:0 etc/ /etc/riftal/
 USER root
 RUN chmod 0755 /opt/riftal /opt/riftal/plugins /opt/riftal/plugin_data /opt/riftal/plugin_data/* /opt/riftal/resource_packs \
- && find /etc/riftal /opt/riftal/boot -type d -exec chmod 0755 {} +
+ && find /etc/riftal /opt/riftal/boot /opt/riftal/feedback-worker -type d -exec chmod 0755 {} +
 USER pocketmine
 
 # The values images/compose.yaml gives the dev stack's instances, carried by

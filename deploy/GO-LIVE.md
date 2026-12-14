@@ -190,6 +190,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_RANKS RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_ECONOMY \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
   RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
+  RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER \
   RIFTAL_DB_PASSWORD_BACKUP; do
   printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
 done >"$SECRETS")
@@ -198,6 +199,27 @@ dc config --quiet && echo secrets placed
 
 The pass is `secrets placed`. A file already there is kept, since MySQL takes
 its root password from the first start of an empty volume.
+
+Every release built from `main` after riftal-infra#1795 reads two more names,
+`RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER`, in the
+compose file even when the feedback worker is never started, and a file placed
+before them lacks both. Without them every compose command of the new tree stops
+and names the missing one, `ps`, `logs` and `stop` included. The old tree does not
+read them, so they can be added while the old stack runs, and must be added before
+the first compose command of the new tree, a repair release's included. The
+names missing from a file already there are added by the step below. It leaves
+every line that is there as it is, prints no value, and changes nothing when both
+are present:
+
+```sh
+for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
+  grep -q "^$name=" "$SECRETS" || {
+    [ -z "$(tail -c1 "$SECRETS")" ] || echo >>"$SECRETS"
+    printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)" >>"$SECRETS"
+  }
+done
+dc config --quiet && echo secrets placed
+```
 
 The launch roster in `instances/alpha/instance.env` is `RiftalMines RiftalRanks
 RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil
@@ -712,7 +734,11 @@ The pass is all of:
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
   already applied` with the same `<n>` the bring-up's `migrate` applied, and the
   thirteen `provisioned login` lines, one for each login in the secrets file but
-  root's: the database rows of its migration history came back;
+  root's and the two feedback logins', and two more lines for `feedback` and
+  `feedback_worker`: `provisioned login` for each whose role the release's
+  `grants.sql` creates, `skipped login` for each whose role it does not, so
+  fifteen `provisioned login` lines or thirteen and two `skipped login` lines:
+  the database rows of its migration history came back;
 - the instance reads `healthy`, and LOADS passes over the instance's log since
   `$T` ("The alpha host" step 6, with `instance` for `alpha`);
 - the boot log holds one `<zone> present at /data/worlds/<zone>; nothing
@@ -1123,7 +1149,9 @@ the migrations and `grants.sql` at `/opt/riftal/sql` (ADR 045 items 3 and 5).
 The pass is exit 0 with `binlog-check: PASS`, `applied <n> pending
 migration(s)` and one `provisioned login <name> with role <role>` line for each
 of `accounts`, `mines`, `ranks`, `economy`, `cells`, `effects`, `items`,
-`gangs`, `riots`, `plots`, `rares`, `welcome` and `backup`.
+`gangs`, `riots`, `plots`, `rares`, `welcome` and `backup`, and for `feedback`
+and `feedback_worker` a `provisioned login` line, or a `skipped login` line when
+the release's `grants.sql` has no role for it.
 A `binlog-check` failure stops the migrations, and no instance starts.
 
 ### Step 5. Start the stack
@@ -1277,8 +1305,9 @@ The pass is all of:
   `after-marker absent`: the volume holds what it held at backup time and
   nothing written after;
 - `migrate` prints `binlog-check: PASS`, `nothing pending, <n> migration(s)
-  already applied` with the same `<n>` step 4 applied, and the thirteen
-  `provisioned login` lines: the database came back with its history;
+  already applied` with the same `<n>` step 4 applied, and the same
+  `provisioned login` and `skipped login` lines as the first bring-up's: the
+  database came back with its history;
 - the instance reads `healthy` (step 5), and LOADS passes over the log since
   `$T` (step 6);
 - the boot log holds one `<zone> present at /data/worlds/<zone>; nothing

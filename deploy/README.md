@@ -960,12 +960,14 @@ commit), when git cannot report its status, or when a tracked file differs from
 not inputs and do not refuse it. Build from a committed, clean checkout of the
 commit being released.
 
-The release image records what it holds in ten labels: `org.riftal.core-image`,
+The release image records what it holds in eleven labels: `org.riftal.core-image`,
 `org.riftal.phars` (each phar's sha256, and that of `RiftalCapture.php`),
 `org.riftal.script-plugins` (each other script plugin's sha256), `org.riftal.game-commit`,
 `org.riftal.infra-commit`, `org.riftal.grants-sha256`,
 `org.riftal.resource-packs` (each resource pack's sha256),
-`org.riftal.world-index-sha256`, `org.riftal.levels` and
+`org.riftal.world-index-sha256`, `org.riftal.levels`,
+`org.riftal.feedback-worker` (the sha256 of the feedback worker's whole tree in
+`/opt/riftal/feedback-worker`, `vendor/` included) and
 `org.riftal.backup-image`, the id of the same tag's ops image. That id is what
 fixes the ops image's bytes, since its base is `ubuntu:24.04`, which floats, and
 the tag string alone does not.
@@ -1001,7 +1003,14 @@ three labels equal the release image's and the two others match their forms,
 that the release image's `org.riftal.backup-image` is the ops image's id, that
 its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
 `deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13,
-`wipe-lib.sh`, `rare-census.sh` and `feedback-report.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
+`wipe-lib.sh`, `rare-census.sh` and `feedback-report.sh`. It checks that `/opt/riftal/feedback-worker` holds the tracked
+files of `images/feedback-worker` but its tests and self-test, and a `vendor/`
+of exactly the packages `composer.lock` names for production, root-owned and
+read-only to `pocketmine`, with no test file, key or webhook, that its label is
+the hash of that tree, that `worker.php` with no key and no database ends with
+its one `died` line and exit 1, and that the image's command is unchanged and
+names no worker. It refuses a checkout where `worker.php` is not tracked and one
+whose `composer.lock` no longer matches `composer.json`. It refuses a script on neither list or both, a host script missing from the checkout, a
 `MIGRATIONS_DIR` without a `.sql` file or with one that cannot be copied, and an
 existing ops image tag. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not
@@ -1310,6 +1319,33 @@ with no stdin, a password in a service it does not belong to, `command:` or
 flags set on the instance, a data volume that is not external, and any dev-only
 name. `selftest.sh` runs each rule against
 the fixture tree `.github/ci-fixtures/good/production/` with one mutation.
+
+The feedback worker is the one service of `deploy/production/feedback.compose.yaml`
+(ADR 067), always run together with `compose.yaml`: `-f compose.yaml -f
+feedback.compose.yaml`. `check_production_compose.py` picks its closed rule by that
+file name: one service on the instance's image, `1000:1000`, the worker's command,
+limits, a `stop_grace_period` of 30 seconds, the image's healthcheck off, the
+database's host, port, schema and login, `FEEDBACK_STOP_GRACE_SECONDS` at 30 and the
+login's password as its only environment, and one read-only bind of the secrets
+folder with tmpfs at `/data` and `/plugins`. Beside it, the same lint refuses on
+`mysql`, `instance`, `backup` and `migrate` a key outside that service's closed
+list (so `extends`, `secrets`, `configs` and `volumes_from`), a top-level key other
+than `services` and `volumes`, a volume with a driver or `driver_opts`, any host
+path as a mount source, `~` and relative paths and a `type: bind` source without
+a slash included, that folder, any folder above it, a mount whose source holds a
+`$`, any name holding `API_KEY` or `WEBHOOK` (the instance's
+`RIFTAL_CUSTODY_WEBHOOK_URL` excepted, ADR 055), and the worker's password by name,
+as a reference, in `environment`, `command` or `healthcheck`, on every one of them
+but `migrate`. `secrets-check.sh` treats `WEBHOOK` names as credentials with the
+same exception and refuses a webhook address written in a compose file. The overlay
+has its own `feedback.secrets.env.example`, and `migrate` takes
+`RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER`, the instance
+only the first. When no account of a feedback login's role name exists, that login
+is skipped with a line saying so, instead of refused; an account of that name that
+is not a locked role is refused. The skip is in `run-migrations.sh`, which runs from
+the ops image, so a release built before it still stops at the missing role. For
+such a release `migrate` runs with that release's own tree, which is also what
+`ROLLOUT.md`, "When a restore is a rollback", step 3, asks for.
 
 ## Secrets outside the repository
 

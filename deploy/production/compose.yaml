@@ -3,6 +3,11 @@
 # publishes a port, and every secret comes from the env file the operator names
 # with --env-file, never from this repository.
 #
+# The feedback worker is the one service of feedback.compose.yaml, which is
+# always run together with this file. It is not defined here, so a plain `up -d`
+# of this file alone never starts it, and its secrets folder is mounted nowhere
+# in this file.
+#
 # The three data volumes are created once by the operator and are external, so
 # `docker compose down -v` cannot remove them. Their names are variables so a
 # self-test can point this file at throwaway volumes without editing it.
@@ -65,6 +70,7 @@ services:
       RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS:?set it in the env file}
       RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS:?set it in the env file}
       RIFTAL_DB_PASSWORD_PLOTS: ${RIFTAL_DB_PASSWORD_PLOTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_FEEDBACK: ${RIFTAL_DB_PASSWORD_FEEDBACK:?set it in the env file}
       # The one address NetherNet announces to clients (deploy/GO-LIVE.md).
       RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}
     ports:
@@ -140,6 +146,8 @@ services:
       RIFTAL_DB_PASSWORD_GANGS: ${RIFTAL_DB_PASSWORD_GANGS:?set it in the env file}
       RIFTAL_DB_PASSWORD_RIOTS: ${RIFTAL_DB_PASSWORD_RIOTS:?set it in the env file}
       RIFTAL_DB_PASSWORD_PLOTS: ${RIFTAL_DB_PASSWORD_PLOTS:?set it in the env file}
+      RIFTAL_DB_PASSWORD_FEEDBACK: ${RIFTAL_DB_PASSWORD_FEEDBACK:?set it in the env file}
+      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it in the env file}
       RIFTAL_DB_PASSWORD_BACKUP: ${RIFTAL_DB_PASSWORD_BACKUP:?set it in the env file}
     depends_on:
       mysql:
