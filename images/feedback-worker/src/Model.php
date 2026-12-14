@@ -103,6 +103,7 @@ final class Model{
 	 * @return array{int, int, int, int}|null
 	 */
 	public static function tokens(Message $message) : ?array{
+		// Reading a count the reply lacks throws, since the SDK leaves the property unset.
 		try{
 			$usage = $message->usage;
 			$tokens = [$usage->inputTokens, $usage->cacheCreationInputTokens ?? 0, $usage->cacheReadInputTokens ?? 0, $usage->outputTokens];
