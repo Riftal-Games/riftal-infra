@@ -511,6 +511,15 @@ MYSQL_PASSWORD="$RIFTAL_DB_PASSWORD_CENSUS" docker run --rm -m 1g --cpus 1 --net
 `rare-census-fixture.sql`, a copy of the tables, and item bytes the pinned core
 wrote.
 
+## Feedback report
+
+`feedback-report.sh [days]` prints the feedback records of the last `days` days
+(7 by default) as the root login of the `migrate` service:
+`dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7`.
+Safety records come first, grouped by account, and an unalerted one is listed
+whatever its age. The script's header says what the marks mean. `report-selftest.sh` runs
+it inside `images/feedback-worker/selftest.sh`.
+
 ## Grants REVOKE check
 
 `grants-revoke-check.sh <new-grants.sql> <release-tag> [<tag>=<grants.sql> ...]`
@@ -991,8 +1000,8 @@ stack's build volumes or the committed locks. In the ops image it checks that
 three labels equal the release image's and the two others match their forms,
 that the release image's `org.riftal.backup-image` is the ops image's id, that
 its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
-`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13 and
-`wipe-lib.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
+`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13,
+`wipe-lib.sh`, `rare-census.sh` and `feedback-report.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
 `MIGRATIONS_DIR` without a `.sql` file or with one that cannot be copied, and an
 existing ops image tag. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not
@@ -1142,12 +1151,12 @@ container on it never runs without an explicit command, which replaces that
 default. All of it is owned by root,
 scripts 0555, other files 0444, directories 0755.
 
-- `/opt/riftal/ops/`, which mirrors this repository's paths: the 15 scripts of
+- `/opt/riftal/ops/`, which mirrors this repository's paths: the 16 scripts of
   `HOST_SCRIPTS` (`deploy/backup.sh`, `backup-loop.sh`, `restore.sh`, `wipe.sh`,
   `wipe-volumes.sh`, `wipe-check.sh`, `wipe-lib.sh`, `binlog-check.sh`,
   `custody-alert-check.sh`, `grants-revoke-check.sh`, `write-latency-probe.sh`,
-  `write-latency-check.sh`, `rare-census.sh`, `migrations/run-migrations.sh`
-  and `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
+  `write-latency-check.sh`, `rare-census.sh`, `feedback-report.sh`,
+  `migrations/run-migrations.sh` and `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
   `deploy/*.md` that git tracks at the commit (an untracked file is never
   carried), `migrations/README.md`, `images/README.md` and
   `designer/levels/<zone>.lock.json` for every lock.

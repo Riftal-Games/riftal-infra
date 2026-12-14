@@ -113,6 +113,7 @@ HOST_SCRIPTS=(
   deploy/wipe-volumes.sh deploy/wipe-check.sh deploy/wipe-lib.sh deploy/binlog-check.sh
   deploy/custody-alert-check.sh deploy/grants-revoke-check.sh
   deploy/write-latency-probe.sh deploy/write-latency-check.sh deploy/rare-census.sh
+  deploy/feedback-report.sh
   migrations/run-migrations.sh images/loads-check.sh
 )
 
