@@ -1305,6 +1305,1070 @@
     },
     {
       "max": [
+        122,
+        211,
+        2
+      ],
+      "meta": {},
+      "min": [
+        120,
+        208,
+        -2
+      ],
+      "name": "sell_l01_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        211,
+        -120
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        208,
+        -122
+      ],
+      "name": "sell_l01_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        211,
+        122
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        208,
+        120
+      ],
+      "name": "sell_l01_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -120,
+        211,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -122,
+        208,
+        -2
+      ],
+      "name": "sell_l01_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        82,
+        191,
+        -81
+      ],
+      "meta": {},
+      "min": [
+        80,
+        188,
+        -83
+      ],
+      "name": "sell_l02_ne_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -81,
+        191,
+        -81
+      ],
+      "meta": {},
+      "min": [
+        -83,
+        188,
+        -83
+      ],
+      "name": "sell_l02_nw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        83,
+        191,
+        83
+      ],
+      "meta": {},
+      "min": [
+        81,
+        188,
+        81
+      ],
+      "name": "sell_l02_se_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -81,
+        191,
+        83
+      ],
+      "meta": {},
+      "min": [
+        -83,
+        188,
+        81
+      ],
+      "name": "sell_l02_sw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        110,
+        171,
+        2
+      ],
+      "meta": {},
+      "min": [
+        108,
+        168,
+        -2
+      ],
+      "name": "sell_l03_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        171,
+        -108
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        168,
+        -110
+      ],
+      "name": "sell_l03_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        171,
+        110
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        168,
+        108
+      ],
+      "name": "sell_l03_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -108,
+        171,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -110,
+        168,
+        -2
+      ],
+      "name": "sell_l03_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        71,
+        151,
+        -75
+      ],
+      "meta": {},
+      "min": [
+        69,
+        148,
+        -77
+      ],
+      "name": "sell_l04_ne_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -75,
+        151,
+        -69
+      ],
+      "meta": {},
+      "min": [
+        -77,
+        148,
+        -71
+      ],
+      "name": "sell_l04_nw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        77,
+        151,
+        71
+      ],
+      "meta": {},
+      "min": [
+        75,
+        148,
+        69
+      ],
+      "name": "sell_l04_se_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -75,
+        151,
+        71
+      ],
+      "meta": {},
+      "min": [
+        -77,
+        148,
+        69
+      ],
+      "name": "sell_l04_sw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        98,
+        131,
+        2
+      ],
+      "meta": {},
+      "min": [
+        96,
+        128,
+        -2
+      ],
+      "name": "sell_l05_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        131,
+        -96
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        128,
+        -98
+      ],
+      "name": "sell_l05_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        131,
+        98
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        128,
+        96
+      ],
+      "name": "sell_l05_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -96,
+        131,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -98,
+        128,
+        -2
+      ],
+      "name": "sell_l05_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        65,
+        111,
+        -64
+      ],
+      "meta": {},
+      "min": [
+        63,
+        108,
+        -66
+      ],
+      "name": "sell_l06_ne_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -63,
+        111,
+        -64
+      ],
+      "meta": {},
+      "min": [
+        -65,
+        108,
+        -66
+      ],
+      "name": "sell_l06_nw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        65,
+        111,
+        66
+      ],
+      "meta": {},
+      "min": [
+        63,
+        108,
+        64
+      ],
+      "name": "sell_l06_se_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -63,
+        111,
+        66
+      ],
+      "meta": {},
+      "min": [
+        -65,
+        108,
+        64
+      ],
+      "name": "sell_l06_sw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        86,
+        91,
+        2
+      ],
+      "meta": {},
+      "min": [
+        84,
+        88,
+        -2
+      ],
+      "name": "sell_l07_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        91,
+        -84
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        88,
+        -86
+      ],
+      "name": "sell_l07_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        91,
+        86
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        88,
+        84
+      ],
+      "name": "sell_l07_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -84,
+        91,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -86,
+        88,
+        -2
+      ],
+      "name": "sell_l07_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        54,
+        71,
+        -58
+      ],
+      "meta": {},
+      "min": [
+        52,
+        68,
+        -60
+      ],
+      "name": "sell_l08_ne_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -57,
+        71,
+        -53
+      ],
+      "meta": {},
+      "min": [
+        -59,
+        68,
+        -55
+      ],
+      "name": "sell_l08_nw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        60,
+        71,
+        54
+      ],
+      "meta": {},
+      "min": [
+        58,
+        68,
+        52
+      ],
+      "name": "sell_l08_se_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -58,
+        71,
+        54
+      ],
+      "meta": {},
+      "min": [
+        -60,
+        68,
+        52
+      ],
+      "name": "sell_l08_sw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        74,
+        51,
+        2
+      ],
+      "meta": {},
+      "min": [
+        72,
+        48,
+        -2
+      ],
+      "name": "sell_l09_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        51,
+        -72
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        48,
+        -74
+      ],
+      "name": "sell_l09_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        51,
+        74
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        48,
+        72
+      ],
+      "name": "sell_l09_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -72,
+        51,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -74,
+        48,
+        -2
+      ],
+      "name": "sell_l09_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        48,
+        31,
+        -47
+      ],
+      "meta": {},
+      "min": [
+        46,
+        28,
+        -49
+      ],
+      "name": "sell_l10_ne_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -46,
+        31,
+        -47
+      ],
+      "meta": {},
+      "min": [
+        -48,
+        28,
+        -49
+      ],
+      "name": "sell_l10_nw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        48,
+        31,
+        49
+      ],
+      "meta": {},
+      "min": [
+        46,
+        28,
+        47
+      ],
+      "name": "sell_l10_se_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -46,
+        31,
+        49
+      ],
+      "meta": {},
+      "min": [
+        -48,
+        28,
+        47
+      ],
+      "name": "sell_l10_sw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        62,
+        11,
+        2
+      ],
+      "meta": {},
+      "min": [
+        60,
+        8,
+        -2
+      ],
+      "name": "sell_l11_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        11,
+        -60
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        8,
+        -62
+      ],
+      "name": "sell_l11_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        11,
+        62
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        8,
+        60
+      ],
+      "name": "sell_l11_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -60,
+        11,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -62,
+        8,
+        -2
+      ],
+      "name": "sell_l11_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        39,
+        -9,
+        -39
+      ],
+      "meta": {},
+      "min": [
+        37,
+        -12,
+        -41
+      ],
+      "name": "sell_l12_ne_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -39,
+        -9,
+        -38
+      ],
+      "meta": {},
+      "min": [
+        -41,
+        -12,
+        -40
+      ],
+      "name": "sell_l12_nw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        41,
+        -9,
+        40
+      ],
+      "meta": {},
+      "min": [
+        39,
+        -12,
+        38
+      ],
+      "name": "sell_l12_se_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -39,
+        -9,
+        39
+      ],
+      "meta": {},
+      "min": [
+        -41,
+        -12,
+        37
+      ],
+      "name": "sell_l12_sw_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        50,
+        -29,
+        2
+      ],
+      "meta": {},
+      "min": [
+        48,
+        -32,
+        -2
+      ],
+      "name": "sell_l13_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        -29,
+        -48
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        -32,
+        -50
+      ],
+      "name": "sell_l13_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        -29,
+        50
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        -32,
+        48
+      ],
+      "name": "sell_l13_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -48,
+        -29,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -50,
+        -32,
+        -2
+      ],
+      "name": "sell_l13_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        44,
+        -49,
+        2
+      ],
+      "meta": {},
+      "min": [
+        42,
+        -52,
+        -2
+      ],
+      "name": "sell_l14_e_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        -49,
+        -42
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        -52,
+        -44
+      ],
+      "name": "sell_l14_n_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        2,
+        -49,
+        44
+      ],
+      "meta": {},
+      "min": [
+        -2,
+        -52,
+        42
+      ],
+      "name": "sell_l14_s_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
+        -42,
+        -49,
+        2
+      ],
+      "meta": {},
+      "min": [
+        -44,
+        -52,
+        -2
+      ],
+      "name": "sell_l14_w_booth",
+      "tags": [
+        "pay_window",
+        "sell"
+      ],
+      "world": "pit"
+    },
+    {
+      "max": [
         -5,
         228,
         128

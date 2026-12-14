@@ -27,6 +27,8 @@ layer 13 window's backing would otherwise replace with a full block, so every co
 Layers 2, 4, 6, 8, 10 and 12 add four corner booths each, `sell_l02_se` to `sell_l12_ne` (24 more, 56 pay windows in all), each
 at the middle block of an L of three counter blocks, from `specs/pit_pay_windows_l02_l12_corner_clear.json` and
 `specs/pit_pay_windows_l02_l12_corner.json`. A walk ends on the cell diagonal to the bend of the L.
+Each of the 56 also has a region `<name>_booth`, tagged `pay_window` and `sell`, so a use on its gold block or lectern sells and takes the fee too:
+two blocks to each side of the marked block along a flat counter, two outward, and from it three up; a corner booth is two outward on both axes.
 
 `farms` maps `farm_wheat`, `farm_carrots` and `farm_potatoes` to `{"set": {file, count, sha256}}`, the keys and shape
 RiftalMines reads (riftal-game#2354). A set holds the plants' own positions at y 228, never the farmland under them:
