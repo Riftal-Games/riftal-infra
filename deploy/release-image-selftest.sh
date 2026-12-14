@@ -66,7 +66,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=133
+EXPECTED_ASSERTIONS=134
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -114,6 +114,16 @@ image="riftal_smoke_release/pocketmine-mp"
 bimage="riftal_smoke_release/backup"
 GAME_COMMIT=0123456789abcdef0123456789abcdef01234567
 work="$(mktemp -d)"
+
+# An Anthropic key, or a Discord webhook address with its token when it has one.
+SECRET_RE='sk-ant-[A-Za-z0-9_-]{20,}|https://(discord|discordapp)\.com/api/webhooks/[0-9]+(/[A-Za-z0-9_-]+)?'
+
+# Reads `grep -rEo` lines, "<file>:<match>", and prints the files that hold a
+# match other than Webhook::TEST_ADDRESS, the one address the worker's tests use.
+# A real address in a file that also holds the test address is still printed.
+unlisted_secrets() {
+  { grep -vxE '.*:https://discord\.com/api/webhooks/1234567890/canary-test-token' || true; } | cut -d: -f1 | sort -u
+}
 infra="$work/infra"
 commit_checkout "$infra"
 infra_sha="$(git -C "$infra" rev-parse HEAD)"
@@ -801,12 +811,23 @@ else
   else
     fail "test file(s) in the worker: $tests"
   fi
-  secrets="$(in_image grep -rEl 'sk-ant-[A-Za-z0-9_-]{20,}|https://(discord|discordapp)\.com/api/webhooks/[0-9]+' $worker /opt/riftal/start-release.sh || true)"
+  secrets="$({ in_image grep -rEo "$SECRET_RE" $worker /opt/riftal/start-release.sh || true; } | unlisted_secrets)"
   secret_files="$(in_image find $worker -type f \( -name anthropic_api_key -o -name alert_webhook -o -name '*.env' -o -name '.env*' \))"
   if [ -z "$secrets$secret_files" ]; then
     pass "no key, webhook or secret file is in $worker"
   else
     fail "a key, webhook or secret file in the image: $secrets $secret_files"
+  fi
+  scan="$work/secret-scan"
+  mkdir "$scan"
+  printf 'const A = "https://discord.com/api/webhooks/1234567890/canary-test-token";\n' >"$scan/only-test.php"
+  printf 'const A = "https://discord.com/api/webhooks/1234567890/canary-test-token", B = "https://discord.com/api/webhooks/987654321/abcDEF-ghi_JKL";\n' >"$scan/same-line.php"
+  printf 'const A = "https://discord.com/api/webhooks/1234567890/canary-test-token";\nconst B = "https://discordapp.com/api/webhooks/1234567890/canary-test-token-2";\n' >"$scan/other-line.php"
+  printf 'const A = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";\n' >"$scan/key.php"
+  if [ "$(grep -rEo "$SECRET_RE" "$scan" | unlisted_secrets | sed 's|.*/||' | tr '\n' ' ')" = "key.php other-line.php same-line.php " ]; then
+    pass "the secret scan lets the worker's one test address through and catches any other address, on the same line or not, and a key"
+  else
+    fail "the secret scan names: $(grep -rEo "$SECRET_RE" "$scan" | unlisted_secrets | tr '\n' ' ')"
   fi
   # The phar argument names no file, so the script stops at its first read of
   # the model's texts, with no key and no database to reach.
