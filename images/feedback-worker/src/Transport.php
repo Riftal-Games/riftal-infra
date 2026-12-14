@@ -14,6 +14,8 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use function intdiv;
+use const CURLOPT_FORBID_REUSE;
+use const CURLOPT_FRESH_CONNECT;
 
 /** Guzzle for the SDK, suspending the calling fiber while a request runs, so one process has several in flight. */
 final class Transport implements ClientInterface{
@@ -23,7 +25,9 @@ final class Transport implements ClientInterface{
 
 	public function __construct(int $timeout){
 		$this->curl = new CurlMultiHandler(["select_timeout" => 0.05]);
-		$this->guzzle = new Client(["handler" => HandlerStack::create($this->curl), "timeout" => $timeout, "http_errors" => false, "allow_redirects" => false]);
+		// A new connection each time: curl sends a request again by itself when the connection it reuses has died.
+		$this->guzzle = new Client(["handler" => HandlerStack::create($this->curl), "timeout" => $timeout, "http_errors" => false, "allow_redirects" => false,
+			"curl" => [CURLOPT_FRESH_CONNECT => true, CURLOPT_FORBID_REUSE => true]]);
 	}
 
 	public function sendRequest(RequestInterface $request) : ResponseInterface{

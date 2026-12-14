@@ -14,8 +14,9 @@ use function min;
 use const INF;
 
 /**
- * Stops calls after the errors of spec 040 section 7. Once its time is up it
- * lets one call through as a probe: a success closes it.
+ * Stops calls after the errors of spec 040 section 7. Once its time is up it is
+ * ready for every caller, so whoever makes the calls keeps to one while a
+ * reason stands. That call is the probe, and its success closes the breaker.
  */
 final class Breaker{
 
