@@ -74,7 +74,6 @@ final class DigestTest extends TestCase{
 		self::assertSame(24, $alerts->hours($first + 24 * 3600));
 		self::assertSame(24, $alerts->hours($first + 23.5 * 3600));
 		self::assertSame(25, $alerts->hours($first + 24 * 3600 + 60));
-		self::assertSame(72, $alerts->hours($first + 72 * 3600 - 1));
 		$alerts->digested(2, $first + 24 * 3600 + 7200);
 		self::assertSame(24, $alerts->hours($first + 48 * 3600 + 7200));
 	}

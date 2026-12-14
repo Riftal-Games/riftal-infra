@@ -144,16 +144,11 @@ else
   fail "the flood was not listed whole: $(printf '%s\n' "$flood" | cut -c1-200 | head -5)"
 fi
 
-if report -- abc >/dev/null 2>&1 || report -- 0 >/dev/null 2>&1; then
-  fail "a bad number of days was accepted"
+if report -- abc >/dev/null 2>&1 || report -- 0 >/dev/null 2>&1 || report MYSQL_PASSWORD= -- 7 >/dev/null 2>&1; then
+  fail "a bad number of days or a missing password was accepted"
 else
-  pass "a bad number of days is refused"
-fi
-if report MYSQL_PASSWORD= -- 7 >/dev/null 2>&1; then
-  fail "a report with no password ran"
-else
-  pass "a report with no password is refused"
+  pass "a bad number of days and a missing password are refused"
 fi
 
 printf '%s passed, %s failed\n' "$PASSES" "$FAILURES"
-[ "$FAILURES" -eq 0 ] && [ "$PASSES" -eq 13 ]
+[ "$FAILURES" -eq 0 ] && [ "$PASSES" -eq 12 ]

@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
-# The report of spec 040 section 14: every feedback record of the last N days
-# with its text, and every safety record whether or not an alert went out for
-# it. Safety records come first, grouped by account: one line for each account
-# with its count and the name it writes under, then its texts, and beside each
-# text the names of the accounts it mentions. Read-only, as the root login the
-# `migrate` service holds.
+# The report of spec 040 section 14: the feedback records of the last N days,
+# safety records first and grouped by account, and every safety record no alert
+# covers whatever its age. Read-only, as the root login of the `migrate` service.
 #
 #   docker compose --env-file <secrets file> -f deploy/production/compose.yaml \
 #     run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh [days]
 #
-# A safety record that no alert covers is listed whatever its age, since it
-# stays in the database until one does. Everything a person typed, and every
-# name, is cleaned again before it is printed: control, format and separator
-# characters become one space, so a line holds one record and nothing in it
-# moves a terminal.
+# Everything a person typed, and every name, is cleaned again before it is
+# printed: control, format and separator characters become one space, so a line
+# holds one record and nothing in it moves a terminal. A record with no text
+# shows its summary, marked as the AI's; [NEEDS HUMAN] means the worker could
+# not read it, and [cut] that a text ran past 1,600 characters.
 #
 # Environment:
 #   MYSQL_HOST, MYSQL_PASSWORD, MYSQL_DATABASE  required
 #   MYSQL_PORT    default 3306
 #   MYSQL_USER    default root
 #
-# Exit status: 0 the report was printed; 2 the arguments or environment are wrong; anything else it could not be read.
+# Exit status: 0 printed; 2 the arguments or environment are wrong; else it could not be read.
 set -euo pipefail
 export LC_ALL=C
 
@@ -48,10 +45,9 @@ shown() {
   clean "IF(NULLIF($1.text, '') IS NULL, CONCAT('AI summary, unchecked: ', IFNULL($1.summary, '')), $words)"
 }
 
-# A record the worker could not read, which no alert covers.
 needs_human() { echo "IF($1.needs_human, ' [NEEDS HUMAN]', '')"; }
 
-# Three answers of 500 characters fit; a longer text ends with a visible mark.
+# Room for three answers of 500 characters.
 CUT=1600
 
 MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" \
