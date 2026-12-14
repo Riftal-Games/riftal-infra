@@ -951,12 +951,14 @@ commit), when git cannot report its status, or when a tracked file differs from
 not inputs and do not refuse it. Build from a committed, clean checkout of the
 commit being released.
 
-The release image records what it holds in ten labels: `org.riftal.core-image`,
+The release image records what it holds in eleven labels: `org.riftal.core-image`,
 `org.riftal.phars` (each phar's sha256, and that of `RiftalCapture.php`),
 `org.riftal.script-plugins` (each other script plugin's sha256), `org.riftal.game-commit`,
 `org.riftal.infra-commit`, `org.riftal.grants-sha256`,
 `org.riftal.resource-packs` (each resource pack's sha256),
-`org.riftal.world-index-sha256`, `org.riftal.levels` and
+`org.riftal.world-index-sha256`, `org.riftal.levels`,
+`org.riftal.feedback-worker` (the sha256 of the feedback worker's whole tree in
+`/opt/riftal/feedback-worker`, `vendor/` included) and
 `org.riftal.backup-image`, the id of the same tag's ops image. That id is what
 fixes the ops image's bytes, since its base is `ubuntu:24.04`, which floats, and
 the tag string alone does not.
@@ -992,7 +994,14 @@ three labels equal the release image's and the two others match their forms,
 that the release image's `org.riftal.backup-image` is the ops image's id, that
 its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
 `deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13 and
-`wipe-lib.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
+`wipe-lib.sh`. It checks that `/opt/riftal/feedback-worker` holds the tracked
+files of `images/feedback-worker` but its tests and self-test, and a `vendor/`
+of exactly the packages `composer.lock` names for production, root-owned and
+read-only to `pocketmine`, with no test file, key or webhook, that its label is
+the hash of that tree, that `worker.php` with no key and no database ends with
+its one `died` line and exit 1, and that the image's command is unchanged and
+names no worker. It refuses a checkout where `worker.php` is not tracked and one
+whose `composer.lock` no longer matches `composer.json`. It refuses a script on neither list or both, a host script missing from the checkout, a
 `MIGRATIONS_DIR` without a `.sql` file or with one that cannot be copied, and an
 existing ops image tag. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not

@@ -43,7 +43,7 @@ R_LABELS=(
   org.riftal.core-image org.riftal.phars org.riftal.script-plugins
   org.riftal.resource-packs org.riftal.game-commit org.riftal.infra-commit
   org.riftal.grants-sha256 org.riftal.world-index-sha256 org.riftal.levels
-  org.riftal.backup-image
+  org.riftal.feedback-worker org.riftal.backup-image
 )
 B_LABELS=(
   org.riftal.infra-commit org.riftal.game-commit org.riftal.grants-sha256
