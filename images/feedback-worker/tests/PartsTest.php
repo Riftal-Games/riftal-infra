@@ -13,7 +13,9 @@ use riftal\infra\feedback\Log;
 use riftal\infra\feedback\Model;
 use riftal\infra\feedback\Reply;
 use function array_fill;
+use function array_map;
 use function chmod;
+use function file_get_contents;
 use function file_put_contents;
 use function fopen;
 use function getenv;
@@ -42,10 +44,11 @@ final class PartsTest extends TestCase{
 	}
 
 	public function testTheSystemTextIsTheThreeFilesInOrder() : void{
-		$system = self::model()->system;
-		self::assertStringStartsWith("You sort player feedback for Riftal", $system);
-		self::assertMatchesRegularExpression('/injection: as defined above\.\n\nQUESTION WORDING\nMORE: .*\n\nTHE GAME\n.*\n\nFACTS\n/s', $system);
-		self::assertLessThanOrEqual(8000, strlen($system));
+		[$system, $questions, $brief] = array_map(static fn(string $name) : string => (string) file_get_contents("phar://" . getenv("GAME_PHAR") . "/resources/prompt/$name.md"),
+			["system", "questions", "brief"]);
+		// Compared here, because an assertion on the texts would print them.
+		self::assertTrue(self::model()->system === "$system\n$questions\n$brief");
+		self::assertLessThanOrEqual(8000, strlen(self::model()->system));
 	}
 
 	/** Section 11's sums, and rule 2: the reservation is the bytes of the call, so four-byte characters are paid for. */
@@ -83,7 +86,7 @@ final class PartsTest extends TestCase{
 	public function testAWholeReplyIsKept() : void{
 		$reply = self::reply([]);
 		self::assertTrue($reply?->whole);
-		self::assertSame(self::GOOD, [...self::GOOD, ...$reply->fields]);
+		self::assertSame([...self::GOOD, "personal_details" => 0, "injection" => 0], [...self::GOOD, ...$reply->fields]);
 	}
 
 	/** @param array<string, mixed> $change */
@@ -155,7 +158,7 @@ final class PartsTest extends TestCase{
 		chmod($folder, 0700);
 	}
 
-	public function testFiveFailuresInTenCallsOpenTheBreakerForTwoMinutes() : void{
+	public function testFiveFailuresInTenCallsOpenTheBreaker() : void{
 		$now = 1000.0;
 		$breaker = new Breaker(static function() use (&$now) : float{ return $now; });
 		foreach([...array_fill(0, 4, false), ...array_fill(0, 7, true), false, false, false] as $success){
@@ -168,13 +171,22 @@ final class PartsTest extends TestCase{
 		// A call begun before it opened proves nothing.
 		$breaker->succeeded(false);
 		self::assertFalse($breaker->ready());
-		$now += 120;
-		self::assertTrue($breaker->ready());
-		$breaker->failed(true);
-		self::assertFalse($breaker->ready());
-		$now += 120;
+		// Two minutes, doubled by each failed probe up to 30, and two again after a success.
+		foreach([120, 240, 480, 960, 1800, 1800] as $wait){
+			$now += $wait - 1;
+			self::assertFalse($breaker->ready());
+			$now += 1;
+			self::assertTrue($breaker->ready());
+			$breaker->failed(true);
+		}
+		$now += 1800;
 		$breaker->succeeded(true);
 		self::assertNull($breaker->reason);
+		for($i = 0; $i < 5; $i++){
+			$breaker->failed(false);
+		}
+		$now += 120;
+		self::assertTrue($breaker->ready());
 	}
 
 	public function testWhatEndsEachBreaker() : void{

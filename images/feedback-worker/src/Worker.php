@@ -8,7 +8,6 @@ use Anthropic\Client;
 use Anthropic\ContractSpendLimitReachedException;
 use Anthropic\Core\Exceptions\APIException;
 use Anthropic\Core\Exceptions\APIStatusException;
-use Anthropic\Core\Exceptions\RateLimitException;
 use Anthropic\EnforcedSpendLimitReachedException;
 use Closure;
 use Fiber;
@@ -42,9 +41,6 @@ final class Worker{
 	/** Error types that stay until the key or its account changes. */
 	private const KEY_ERRORS = ["authentication_error", "billing_error", "permission_error", "not_found_error"];
 
-	/** Under the 10 seconds a container has to stop in. */
-	private const STOP_SECONDS = 8;
-
 	private readonly Transport $transport;
 	private readonly Breaker $breaker;
 	private ?Client $client = null;
@@ -57,24 +53,32 @@ final class Worker{
 
 	private ?float $stopAt = null;
 
+	/** @var array<string, true> turns whose safety flag the database has not taken yet */
+	private array $flagged = [];
+
+	/** @param int $stopSeconds how long calls in flight and their answers have left after a stop */
 	public function __construct(
 		private readonly Model $model,
 		private readonly Database $database,
 		private readonly KeyFile $key,
 		private readonly Log $log,
-		private readonly string $baseUrl = self::API
+		private readonly string $baseUrl,
+		private readonly int $stopSeconds
 	){
 		$this->transport = new Transport($model->number("seconds", "http_timeout"));
 		$this->breaker = new Breaker();
 	}
 
 	public function stop() : void{
-		$this->stopAt ??= microtime(true) + self::STOP_SECONDS;
+		$this->stopAt ??= microtime(true) + $this->stopSeconds;
 	}
 
 	public function run() : void{
 		$this->log->write("started");
 		while($this->stopAt === null || $this->calls !== [] && microtime(true) < $this->stopAt){
+			if($this->stopAt !== null){
+				$this->database->hurry($this->stopAt);
+			}
 			$this->every("key", 60, $this->readKey(...));
 			$this->every("sweep", 5, fn() => $this->database->call("feedback_sweep", [$this->model->number("seconds", "turn_sweep"), $this->model->number("seconds", "question_sweep")]));
 			$this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]));
@@ -86,6 +90,9 @@ final class Worker{
 			}
 			$this->transport->tick();
 			usleep(20_000);
+		}
+		foreach($this->flagged as $turn => $_){
+			$this->log->write("a safety flag was lost at a stop", ["turn" => (string) $turn]);
 		}
 		// New texts are saved plain at once, not after the heartbeat has aged.
 		$this->every("last heartbeat", 0, $this->heartbeat(...));
@@ -244,23 +251,26 @@ final class Worker{
 		}
 		$f = $reply->fields;
 		$personal = $f["personal_details"];
-		if($f["safety"] === "none" && $personal !== true && ($personal === null || $f["verdict"] === null)){
+		if($f["safety"] === "none" && $personal !== 1 && ($personal === null || $f["verdict"] === null)){
 			return "unreadable_reply";
+		}
+		if($f["safety"] !== "none"){
+			$this->flagged[$turn] = true;
 		}
 		// Sent again until the database takes it: a plain record would lose a flag.
 		[$outcome] = $this->persist($turn, fn() => $this->database->call("feedback_answer", [$turn, $claim, $f["verdict"], $f["kind"], $f["ask"], $f["summary"],
 			$f["severity"], $f["area"], $f["language"], (int) $personal, $f["safety"], (int) $f["injection"],
 			$this->model->number("calls", "questions"), $this->model->number("seconds", "abuse_block")], 1));
+		unset($this->flagged[$turn]);
 		$this->log->write("answered, $outcome", ["turn" => $turn]);
 		return null;
 	}
 
-	/** The breaker's part of spec 040 section 7. A plain rate limit costs its own turn only. */
+	/** The breaker's part of spec 040 section 7. */
 	private function trip(Throwable $e, bool $probe) : void{
 		match(true){
 			$e instanceof EnforcedSpendLimitReachedException, $e instanceof ContractSpendLimitReachedException => $this->breaker->open("spend_limit", 3600),
 			$e instanceof APIStatusException && in_array($e->getType(), self::KEY_ERRORS, true) => $this->breaker->openUntilKeyChange("key_refused"),
-			$e instanceof RateLimitException => null,
 			default => $this->breaker->failed($probe),
 		};
 	}

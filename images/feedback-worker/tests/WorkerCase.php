@@ -28,7 +28,7 @@ abstract class WorkerCase extends TestCase{
 	protected static mysqli $plugin;
 
 	/** @var ?resource */
-	private $worker = null;
+	protected $worker = null;
 
 	public static function setUpBeforeClass() : void{
 		self::$folder = sys_get_temp_dir() . "/" . uniqid("fake");
@@ -125,13 +125,6 @@ abstract class WorkerCase extends TestCase{
 		return sprintf("00000000-0000-4000-8000-%012d", $n);
 	}
 
-	/** Another instance's sweep, $seconds from now. */
-	protected static function sweep(int $seconds) : void{
-		self::$plugin->query("SET timestamp = " . (time() + $seconds));
-		self::$plugin->query("CALL feedback_sweep(20, 600)");
-		self::$plugin->query("SET timestamp = DEFAULT");
-	}
-
 	protected static function settled(int $count = 1) : void{
 		self::await("$count settled", fn() => self::one("SELECT COUNT(*) FROM feedback_attempt WHERE settled_at IS NOT NULL") === (string) $count);
 	}
@@ -140,19 +133,5 @@ abstract class WorkerCase extends TestCase{
 	protected static function record() : string{
 		self::await("record", fn() => self::one("SELECT COUNT(*) FROM feedback_record") === "1");
 		return (string) self::one("SELECT CONCAT_WS('|', source, safety, needs_human, text) FROM feedback_record");
-	}
-
-	protected static function assertFullyCharged() : void{
-		self::assertSame("1 1 1", self::one("SELECT CONCAT_WS(' ', charged = a.reserved, (SELECT COUNT(*) FROM feedback_budget WHERE spent = a.reserved AND reserved = 0) = 2, calls)
-			FROM feedback_attempt a JOIN feedback_budget b ON b.kind = 'day'"));
-	}
-
-	/** No row of a feedback table and no log line holds $canary. */
-	protected static function assertNowhere(string $canary) : void{
-		$rows = "";
-		foreach(["conversation", "turn", "attempt", "record", "account", "limit", "budget", "control"] as $table){
-			$rows .= json_encode(self::$root->query("SELECT * FROM feedback_$table")->fetch_all());
-		}
-		self::assertStringNotContainsString($canary, $rows . self::log());
 	}
 }

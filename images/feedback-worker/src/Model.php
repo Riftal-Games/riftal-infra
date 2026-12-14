@@ -53,7 +53,7 @@ final class Model{
 	public function __construct(string $resources){
 		$file = static function(string $name) use ($resources) : string{
 			$text = file_get_contents("$resources/$name");
-			return is_string($text) && $text !== "" ? $text : throw new RuntimeException("a model file is missing");
+			return is_string($text) && $text !== "" ? $text : throw new RuntimeException("$name is missing or empty");
 		};
 		$this->numbers = yaml_parse($file("worker.yml"));
 		$this->system = implode("\n", array_map($file, ["prompt/system.md", "prompt/questions.md", "prompt/brief.md"]));
@@ -71,7 +71,7 @@ final class Model{
 		foreach($keys as $key){
 			$value = is_array($value) ? $value[$key] ?? null : null;
 		}
-		return is_int($value) && $value > 0 ? $value : throw new RuntimeException("worker.yml lacks a number");
+		return is_int($value) && $value > 0 ? $value : throw new RuntimeException("worker.yml lacks a number at " . implode(".", $keys));
 	}
 
 	/** @param list<array{asked: ?string, player_text: string}> $turns oldest first */

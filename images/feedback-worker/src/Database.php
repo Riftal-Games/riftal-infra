@@ -13,6 +13,7 @@ use function array_map;
 use function count;
 use function implode;
 use function in_array;
+use function microtime;
 use function range;
 use const MYSQLI_NUM;
 use const MYSQLI_OPT_CONNECT_TIMEOUT;
@@ -29,6 +30,8 @@ final class Database{
 
 	private ?mysqli $link = null;
 
+	private ?float $deadline = null;
+
 	public function __construct(
 		private readonly string $address,
 		private readonly int $port,
@@ -37,18 +40,31 @@ final class Database{
 		#[SensitiveParameter] private readonly string $password
 	){}
 
+	/** From now on a statement ends within 3 seconds, and none starts after $deadline. */
+	public function hurry(float $deadline) : void{
+		if($this->deadline === null){
+			$this->deadline = $deadline;
+			$this->link = null;
+		}
+	}
+
 	/**
 	 * @param list<string|int|null> $values
 	 * @return list<list<string|int|null>>
 	 * @throws DatabaseBusy when the same statement may succeed later, mysqli_sql_exception when it will not
 	 */
 	public function query(string $sql, array $values = []) : array{
+		if($this->deadline !== null && microtime(true) >= $this->deadline){
+			throw new DatabaseBusy();
+		}
 		$connected = false;
 		try{
 			$this->link ??= $this->connect();
 			$connected = true;
 			$result = $this->link->execute_query($sql, $values);
-			return $result instanceof mysqli_result ? $result->fetch_all(MYSQLI_NUM) : [];
+			/** @var list<list<string|int|null>> $rows */
+			$rows = $result instanceof mysqli_result ? $result->fetch_all(MYSQLI_NUM) : [];
+			return $rows;
 		}catch(mysqli_sql_exception $e){
 			$code = (int) $e->getCode();
 			$lost = !$connected || $code >= 2000 && $code < 3000 || in_array($code, self::LOST, true);
@@ -71,12 +87,13 @@ final class Database{
 
 	private function connect() : mysqli{
 		$link = new mysqli();
-		$link->options(MYSQLI_OPT_CONNECT_TIMEOUT, 5);
-		$link->options(MYSQLI_OPT_READ_TIMEOUT, 10);
+		$wait = $this->deadline === null ? 5 : 1;
+		$link->options(MYSQLI_OPT_CONNECT_TIMEOUT, $wait);
+		$link->options(MYSQLI_OPT_READ_TIMEOUT, 2 * $wait);
 		$link->real_connect($this->address, $this->user, $this->password, $this->schema, $this->port);
 		$link->set_charset("utf8mb4");
 		// Shorter than the read timeout, so a lock ends as a lock and not as a lost connection.
-		$link->query("SET time_zone = '+00:00', innodb_lock_wait_timeout = 5");
+		$link->query("SET time_zone = '+00:00', innodb_lock_wait_timeout = $wait");
 		return $link;
 	}
 }
