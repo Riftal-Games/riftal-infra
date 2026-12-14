@@ -14,6 +14,7 @@ use function count;
 use function implode;
 use function in_array;
 use function microtime;
+use function pcntl_signal_dispatch;
 use function range;
 use const MYSQLI_NUM;
 use const MYSQLI_OPT_CONNECT_TIMEOUT;
@@ -31,6 +32,9 @@ final class Database{
 	private ?mysqli $link = null;
 
 	private ?float $deadline = null;
+
+	/** When the last statement started. */
+	public float $began = 0.0;
 
 	public function __construct(
 		private readonly string $address,
@@ -54,7 +58,10 @@ final class Database{
 	 * @throws DatabaseBusy when the same statement may succeed later, mysqli_sql_exception when it will not
 	 */
 	public function query(string $sql, array $values = []) : array{
-		if($this->deadline !== null && microtime(true) >= $this->deadline){
+		// Asked for here and in the loop: PHP drops an async signal that comes during a call that throws.
+		pcntl_signal_dispatch();
+		$this->began = microtime(true);
+		if($this->deadline !== null && $this->began >= $this->deadline){
 			throw new DatabaseBusy();
 		}
 		$connected = false;
@@ -87,7 +94,7 @@ final class Database{
 
 	private function connect() : mysqli{
 		$link = new mysqli();
-		$wait = $this->deadline === null ? 5 : 1;
+		$wait = $this->deadline === null ? 3 : 1;
 		$link->options(MYSQLI_OPT_CONNECT_TIMEOUT, $wait);
 		$link->options(MYSQLI_OPT_READ_TIMEOUT, 2 * $wait);
 		$link->real_connect($this->address, $this->user, $this->password, $this->schema, $this->port);
