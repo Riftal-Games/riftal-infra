@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the seventeen production phars in
+# pinned by images/core-image.sha plus the eighteen production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS and CAPTURE_SCRIPT go
 # in the same place, and a build without the latter is refused.
@@ -59,6 +59,16 @@
 # is refused, naming the script, when a top-level .sh of deploy/, migrations/ or
 # images/ is on neither or both of HOST_SCRIPTS and NOT_CARRIED_SCRIPTS.
 #
+# The feedback worker (spec 040, ADR 067) is in /opt/riftal/feedback-worker: the
+# tracked files of images/feedback-worker but its tests and self-test, and a
+# vendor/ that composer installs from the committed lock, without development
+# packages, plugins or scripts, in a throwaway container of the pinned core
+# image, less the test directories and PHPUnit files that a dependency's
+# archive carries (standard-webhooks ships every language's). The image has no
+# composer. org.riftal.feedback-worker is the sha256 of
+# that whole tree, vendor/ included. Nothing in the image starts the worker, and
+# it reads its phar from /opt/riftal/plugins/RiftalFeedback.phar.
+#
 # The tag is <date>-core<first 7 of the pinned pmmp-core sha>-game<first 7 of
 # GAME_COMMIT>-infra<first 7 of the riftal-infra HEAD>, so it follows every
 # input that changes the image. The commit, the Dockerfile and the core pin
@@ -73,7 +83,8 @@
 # images/core-image.sh and defines SCRIPT_DIR, release_tag, infra_commit,
 # REQUIRED_PHARS, SHIPPED_PLUGINS, CAPTURE_SCRIPT, BOOT_SCRIPTS, HOST_SCRIPTS,
 # NOT_CARRIED_SCRIPTS, plugin_config, bake_config, classify_scripts,
-# bake_levels, bake_ops, build_ops_image and main. It builds nothing.
+# bake_levels, bake_ops, bake_feedback_worker, build_ops_image and main. It
+# builds nothing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -84,7 +95,7 @@ REQUIRED_PHARS=(
   RiftalMines.phar RiftalRanks.phar RiftalCells.phar RiftalEconomy.phar
   RiftalGangs.phar RiftalRiots.phar RiftalPlots.phar RiftalAnvil.phar
   RiftalLogo.phar RiftalItems.phar RiftalRares.phar RiftalWelcome.phar
-  RiftalEnchants.phar
+  RiftalEnchants.phar RiftalFeedback.phar
 )
 
 # Script plugins read from images/plugins in this repository. The phars come
@@ -113,6 +124,7 @@ HOST_SCRIPTS=(
   deploy/wipe-volumes.sh deploy/wipe-check.sh deploy/wipe-lib.sh deploy/binlog-check.sh
   deploy/custody-alert-check.sh deploy/grants-revoke-check.sh
   deploy/write-latency-probe.sh deploy/write-latency-check.sh deploy/rare-census.sh
+  deploy/feedback-report.sh
   migrations/run-migrations.sh images/loads-check.sh
 )
 
@@ -140,6 +152,12 @@ NOT_CARRIED_SCRIPTS=(
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
   deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
 )
+
+# The composer that installs the feedback worker's vendor/. Its hash is the one
+# images/feedback-worker/selftest.sh checks, so the tests and the image run the
+# same installer.
+COMPOSER_VERSION=2.8.12
+COMPOSER_SHA256=f446ea719708bb85fcbf4ef18def5d0515f1f9b4d703f6d820c9c1656e10a2f2
 
 # $1 UTC date as YYYY-MM-DD, $2 the pinned pmmp-core sha, $3 the riftal-game
 # commit, $4 the riftal-infra commit, each a full 40-character sha. Prints the
@@ -442,6 +460,96 @@ bake_levels() {
   find "$ctx/etc" -type f -exec chmod 0444 {} + || return 1
 }
 
+# $1 the worker's directory in the build context, $2 an empty scratch
+# directory. Installs vendor/ into $1 from composer.lock, without development
+# packages, plugins or scripts, in a throwaway container of the pinned core
+# image that holds only the worker's files and a verified composer.phar. The
+# container prints vendor/ as a tar on stdout, and composer's own output goes to
+# stderr.
+install_worker_vendor() {
+  local dir="$1" tmp="$2"
+  if ! curl -fsSL --connect-timeout 20 --max-time 120 --retry 3 --retry-delay 2 -o "$tmp/composer.phar" \
+    "https://getcomposer.org/download/$COMPOSER_VERSION/composer.phar"; then
+    printf '::error::composer %s cannot be downloaded\n' "$COMPOSER_VERSION"
+    return 1
+  fi
+  if ! printf '%s  %s\n' "$COMPOSER_SHA256" "$tmp/composer.phar" | sha256sum -c --quiet -; then
+    printf '::error::the composer.phar downloaded for %s is not the pinned file\n' "$COMPOSER_VERSION"
+    return 1
+  fi
+  mkdir "$tmp/in" || return 1
+  cp -R "$dir/." "$tmp/in/" || return 1
+  cp "$tmp/composer.phar" "$tmp/in/composer.phar" || return 1
+  if ! tar -C "$tmp/in" -cf - . | docker run --rm -i -m 1g --cpus 2 --entrypoint sh "$CORE_IMAGE" -c '
+    set -e
+    mkdir /tmp/w
+    tar -xf - -C /tmp/w
+    cd /tmp/w
+    export HOME=/tmp
+    php composer.phar validate --strict --no-interaction >&2
+    php composer.phar install --no-dev --no-interaction --no-progress --no-plugins --no-scripts --classmap-authoritative --no-cache >&2
+    find vendor -type d \( -iname test -o -iname tests -o -iname spec -o -iname "*.Tests" \) -prune -exec rm -r {} +
+    find vendor -type f \( -name "*Test.php" -o -name "phpunit*" \) -delete
+    tar -cf - vendor
+  ' | tar -xf - -C "$dir" --no-same-owner; then
+    printf '::error::composer could not install the feedback worker'"'"'s vendor/ from its composer.lock\n'
+    return 1
+  fi
+}
+
+# $1 the build context. Lays out feedback-worker/ in it, files 0444 and
+# directories 0755: the tracked files of images/feedback-worker but tests/ and
+# selftest.sh, and the vendor/ install_worker_vendor makes. Sets WORKER_SHA to
+# the tree hash org.riftal.feedback-worker holds. A tracked file is read from
+# the index, so an untracked one never rides under the infra-commit label.
+# Every command checks its own status, so the function fails the same way
+# whether or not the caller tests it.
+bake_feedback_worker() {
+  local ctx="$1" root="$SCRIPT_DIR/.." src=images/feedback-worker dir tracked rel need odd status tmp
+  dir="$ctx/feedback-worker"
+  WORKER_SHA=""
+  if ! tracked="$(git -C "$root" -c core.quotePath=false ls-files -- "$src")"; then
+    printf '::error::git cannot list %s, so the feedback worker cannot be laid out\n' "$src"
+    return 1
+  fi
+  for need in composer.json composer.lock worker.php; do
+    if ! grep -qxF -- "$src/$need" <<<"$tracked"; then
+      printf '::error::%s/%s is not tracked at the riftal-infra commit; the release image carries it\n' "$src" "$need"
+      return 1
+    fi
+  done
+  mkdir -p "$dir" || return 1
+  while IFS= read -r rel; do
+    case "$rel" in "$src"/tests/* | "$src"/selftest.sh) continue ;; esac
+    mkdir -p "$dir/$(dirname "${rel#"$src"/}")" || return 1
+    cp -P "$root/$rel" "$dir/${rel#"$src"/}" || return 1
+  done <<<"$tracked"
+  if ! odd="$(find "$dir" ! -type f ! -type d -print -quit)"; then
+    printf '::error::%s cannot be listed\n' "$dir"
+    return 1
+  fi
+  if [ -n "$odd" ]; then
+    printf '::error::%s is neither a regular file nor a directory\n' "${odd#"$dir"/}"
+    return 1
+  fi
+  tmp="$(mktemp -d)" || return 1
+  install_worker_vendor "$dir" "$tmp"
+  status=$?
+  rm -rf "$tmp"
+  [ "$status" -eq 0 ] || return 1
+  if ! odd="$(find "$dir" ! -type f ! -type d -print -quit)"; then
+    printf '::error::%s cannot be listed\n' "$dir"
+    return 1
+  fi
+  if [ -n "$odd" ]; then
+    printf '::error::vendor/ holds %s, which is neither a regular file nor a directory\n' "${odd#"$dir"/}"
+    return 1
+  fi
+  find "$dir" -type d -exec chmod 0755 {} + || return 1
+  find "$dir" -type f -exec chmod 0444 {} + || return 1
+  WORKER_SHA="$(tree_sha256 "$dir")" || return 1
+}
+
 # $1 an item, then a list. Succeeds when the item is in the list.
 in_list() {
   local item="$1" entry
@@ -619,13 +727,22 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalEffects RiftalItems RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalRares RiftalWelcome; do
+  for name in RiftalAccounts RiftalEffects RiftalItems RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalRares RiftalWelcome RiftalFeedback; do
     mkdir -p "$ctx/plugin_data/$name"
     bake_config "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml" || return 1
+    if [ "$name" = RiftalFeedback ]; then
+      # The plugin reports the build it runs in each record it stores.
+      if ! sed -i "s/^build: .*/build: \"$tag\"/" "$ctx/plugin_data/$name/config.yml" \
+        || [ "$(grep -c "^build: \"$tag\"\$" "$ctx/plugin_data/$name/config.yml")" != 1 ]; then
+        printf '::error::%s holds no single "build:" line to set to the release tag\n' "$(plugin_config "$name")"
+        return 1
+      fi
+    fi
     chmod 0444 "$ctx/plugin_data/$name/config.yml"
   done
 
   bake_levels "$ctx" || return 1
+  bake_feedback_worker "$ctx" || return 1
   build_ops_image "$bref" "$backup_image-base:$tag" "$bctx" "$migrations" "$grants" "$infra" "$commit" || return 1
   bid="$BID"
 
@@ -641,6 +758,7 @@ main() {
     --label "org.riftal.grants-sha256=$GRANTS_SHA" \
     --label "org.riftal.world-index-sha256=$INDEX_SHA" \
     --label "org.riftal.levels=$LEVELS_LABEL" \
+    --label "org.riftal.feedback-worker=$WORKER_SHA" \
     --label "org.riftal.backup-image=$bid" \
     -t "$ref" "$ctx" || {
     docker image rm "$bref" >/dev/null 2>&1

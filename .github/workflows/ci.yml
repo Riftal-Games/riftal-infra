@@ -108,6 +108,7 @@ jobs:
         run: |
           bash deploy/secrets-check.sh --named-message deploy/alpha/compose.yaml deploy/alpha/secrets.env.example
           bash deploy/secrets-check.sh deploy/production/compose.yaml deploy/production/secrets.env.example
+          bash deploy/secrets-check.sh deploy/production/feedback.compose.yaml deploy/production/feedback.secrets.env.example
 
       # Synthetic timings and fixture configs only, so it also runs before any
       # container step.
@@ -581,6 +582,70 @@ jobs:
       - name: Remove the production compose self-test's project
         if: always()
         run: bash deploy/alpha-selftest.sh --production --reap
+
+      # always() rather than failure(): a cancelled run is the case that leaks,
+      # because the runner kills a self-test before its EXIT trap fires.
+      - name: Remove this job's containers
+        if: always()
+        run: bash .github/scripts/ci-container-sweep.sh
+
+  # The feedback worker against riftal-game's own migrations, grants and texts.
+  # Nothing in the tests has a way out of the container's loopback.
+  feedback-worker:
+    name: feedback worker tests
+    # A pull request from another repository never gets the key to riftal-game.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, riftal]
+    timeout-minutes: 30
+
+    steps:
+      # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
+      # what runs with this job's token. No step here pushes, so no token stays
+      # in .git/config.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      # riftal-game is private and this job's token cannot read it, so the
+      # clones use a read-only deploy key, as level-venue.yml does. Each ref is
+      # a full commit. This one is riftal-game#2383, migrations 0058 and 0059.
+      - name: riftal-game migrations and grants
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: 485513492fa5e6f8724ede45bcd152381d9ee11b
+          path: .game-sql
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      # riftal-game#2389. One checkout serves both once they are on its main.
+      - name: riftal-game feedback texts and numbers
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: d135da0a2b3890e8162b6b849abb8b78045a20ea
+          path: .game-texts
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      # Before any step that starts a container, so every one of them carries
+      # this job's label for the sweep at the end.
+      - name: Label this job's containers
+        run: bash .github/scripts/ci-docker-label.sh
+
+      # The next step starts mysql:8, a floating tag, so the runner's cached
+      # copy cannot go stale unseen.
+      - name: Pull mysql:8
+        run: bash .github/scripts/pull-mysql.sh
+
+      - name: Feedback worker tests
+        timeout-minutes: 20
+        run: bash images/feedback-worker/selftest.sh .game-sql .game-texts
+
+      # These files are private, and the runner keeps its workspace.
+      - name: Remove the riftal-game files
+        if: always()
+        run: rm -rf .game-*
 
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.

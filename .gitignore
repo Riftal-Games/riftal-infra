@@ -14,6 +14,9 @@ secrets/
 *.key
 *.pem
 
+# Installed from the committed lock
+images/feedback-worker/vendor/
+
 # Artifacts pulled in during a deploy
 *.jar
 *.phar

@@ -203,8 +203,11 @@ Before it:
    <n> world volume(s) rebuilt` (`restore.sh:208`), `<n>` the count in the
    manifest's `world_volumes:`.
 3. Run `../migrations/run-migrations.sh`, which every restore needs for its
-   grants and logins (`README.md`, Restore). The directories it is given
-   decide where the window goes:
+   grants and logins (`README.md`, Restore). For a release whose ops image was
+   built before the feedback logins were skipped when their roles are absent,
+   run it from that release's own tree: this tree's compose gives `migrate`
+   two passwords that the older script refuses (`../migrations/README.md`).
+   The directories it is given decide where the window goes:
    - To retry, the `MIGRATIONS_DIR` and `GRANTS_FILE` of the riftal-game
      commit the release tag's plugins were built from, once the cause of the
      failure is found and fixed. That run is the entry's step 3 again, its
@@ -995,3 +998,27 @@ combination refuses the wipe, `RIFTAL_DEV_ENV=1` against another database
 included. A stack outside the shared dev stack carrying either value is one
 key away from the dev path, and both would make the wipe treat it as dev. The
 ruling reverses if one does.
+
+## A release built from main needs the two feedback passwords in the secrets file first
+
+The production compose of every release built from riftal-infra#1795 on reads
+`RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER` as required
+variables, so a secrets file placed before them stops every compose command of the
+new tree, `ps`, `logs` and `stop` included, and a repair release is no exception.
+The step that adds the two to a file already there is in `GO-LIVE.md`, "Place the
+secrets". Run it before the first compose command of the new tree. The old tree
+does not read the names, so it can be run while the old stack is up.
+
+## The feedback worker in a rollout
+
+Both compose files run together every time, and `--remove-orphans` is never used.
+The worker stops before `migrate`, with `dcf stop feedback` (`GO-LIVE.md`, "The
+feedback agent"), and starts last, straight after the rollout, with `dcf up -d
+feedback`, since it shares the database whose migrations `migrate` runs. A worker
+left stopped sends no alerts or digest, and a safety record written meanwhile waits
+unsent until it runs again.
+
+An image tag built before `RiftalFeedback` joined the roster stops the boot on a
+`RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
+of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its login
+and tables stay in the database.

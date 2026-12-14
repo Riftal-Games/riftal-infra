@@ -9,8 +9,8 @@
 # database (spec 030), and an instance without RiftalItems decodes a stored
 # riftal: item as air (spec 036). The instance adds RiftalMines, RiftalRanks,
 # RiftalCells, RiftalEconomy, RiftalGangs, RiftalRiots, RiftalPlots, RiftalAnvil,
-# RiftalLogo, RiftalRares, RiftalWelcome and RiftalEnchants by naming them in
-# RIFTAL_PLUGINS, separated by spaces or commas.
+# RiftalLogo, RiftalRares, RiftalWelcome, RiftalEnchants and RiftalFeedback by
+# naming them in RIFTAL_PLUGINS, separated by spaces or commas.
 # Each plugin with a database login has its config go to /data/plugin_data on
 # every boot with the database host and schema from RIFTAL_DB_HOST and
 # RIFTAL_DB_SCHEMA, and an image config it would render without exactly one host
@@ -76,7 +76,7 @@ set -euo pipefail
 
 ROOT=/opt/riftal
 ALWAYS=(RiftalCustody RiftalAccounts contracts RiftalEffects RiftalItems)
-OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants)
+OPTIONAL=(RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants RiftalFeedback)
 NO_LOGIN=(RiftalAnvil RiftalLogo RiftalEnchants)
 SCRIPTS=(RiftalDownstreamLimit.php RiftalCapture.php RiftalNetherNetTimeout.php RiftalDifficulty.php RiftalPitTime.php RiftalHeartbeat.php)
 BOOT=$ROOT/boot

@@ -95,6 +95,34 @@ expect 1 "credential key without a required" "a literal on a credential key" "$n
 sed 's/DB_ROOT_PASSWORD: .*/DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-hunter2}/' "$DIR/compose.yaml" >"$DIR/default.yaml"
 expect 1 "credential key without a required" "a default on a credential key" "$nodocker" -- "$DIR/default.yaml" "$DIR/example"
 
+# $1 a file name in $DIR, $2 a line appended to the app service's environment.
+variant() {
+  { cat "$DIR/compose.yaml"; printf '%s\n' "$2"; } >"$DIR/$1"
+}
+printf 'DB_ROOT_PASSWORD=\nAPP_TOKEN=\nALERT_WEBHOOK=\n' >"$DIR/with-webhook"
+
+variant webhook-literal.yaml '      ALERT_WEBHOOK: placeholder'
+expect 1 "credential key without a required" "a literal on a WEBHOOK name" "$nodocker" -- "$DIR/webhook-literal.yaml" "$DIR/example"
+
+variant webhook-default.yaml '      ALERT_WEBHOOK: ${ALERT_WEBHOOK:-}'
+expect 1 "credential key without a required" "a default on a WEBHOOK name" "$nodocker" -- "$DIR/webhook-default.yaml" "$DIR/example"
+
+variant webhook-required.yaml '      ALERT_WEBHOOK: ${ALERT_WEBHOOK:?ALERT_WEBHOOK is not set}'
+expect 0 SKIP "a required WEBHOOK name the example names" "$nodocker" -- "$DIR/webhook-required.yaml" "$DIR/with-webhook"
+expect 1 "does not name ALERT_WEBHOOK" "a required WEBHOOK name the example does not name" "$nodocker" -- "$DIR/webhook-required.yaml" "$DIR/example"
+
+variant custody-default.yaml '      RIFTAL_CUSTODY_WEBHOOK_URL: ${RIFTAL_CUSTODY_WEBHOOK_URL:-}'
+expect 0 SKIP "the custody page's optional name, the one exception" "$nodocker" -- "$DIR/custody-default.yaml" "$DIR/example"
+
+variant custody-other.yaml '      OTHER_CUSTODY_WEBHOOK_URL: ${OTHER_CUSTODY_WEBHOOK_URL:-}'
+expect 1 "credential key without a required" "another name that holds WEBHOOK" "$nodocker" -- "$DIR/custody-other.yaml" "$DIR/example"
+
+variant address-value.yaml '      RIFTAL_CUSTODY_WEBHOOK_URL: https://discord.com/api/webhooks/1/canary'
+expect 1 "holds a webhook address" "a webhook address as a value, on the exempt name" "$nodocker" -- "$DIR/address-value.yaml" "$DIR/example"
+
+variant address-comment.yaml '      # https://discord.com/api/webhooks/1/canary'
+expect 1 "holds a webhook address" "a webhook address in a comment" "$nodocker" -- "$DIR/address-comment.yaml" "$DIR/example"
+
 printf 'services: {}\n' >"$DIR/none.yaml"
 expect 1 "reads no" "a compose with no secret at all" "$nodocker" -- "$DIR/none.yaml" "$DIR/example"
 
@@ -109,6 +137,43 @@ expect 0 "refuses each one unset or empty by name" "docker refusing each secret 
 expect 1 "accepted" "docker accepting a missing secret" "$fakedocker" FAKE_MODE=lax -- "$DIR/compose.yaml" "$DIR/example"
 expect 1 "does not name" "docker refusing without the name" "$fakedocker" FAKE_MODE=unnamed -- "$DIR/compose.yaml" "$DIR/example"
 expect 0 SKIP "docker without the compose plugin" "$fakedocker" FAKE_NO_COMPOSE=1 -- "$DIR/compose.yaml" "$DIR/example"
+
+# The step of GO-LIVE.md that adds the two feedback passwords to a secrets file
+# already placed. GO_LIVE names another copy of the runbook to test.
+GO_LIVE="${GO_LIVE:-$SCRIPT_DIR/GO-LIVE.md}"
+step="$(awk 'index($0, "test -s \"$SECRETS\" && for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do") == 1 {p=1} p{print} p&&/^done$/{exit}' "$GO_LIVE")"
+value_re='^[A-Za-z0-9]{32}$'
+
+# step_case <label> <file content before>: the old bytes stay, each missing name
+# gets one 32-character value, nothing is printed and a second run changes nothing.
+step_case() {
+  local label="$1" before="$2" f="$DIR/step.env" out size problems=""
+  printf '%s' "$before" >"$f"
+  cp "$f" "$DIR/step.before"
+  size="$(wc -c <"$f")"
+  out="$(SECRETS="$f" bash -c "$step" 2>&1)" || problems="$problems the step failed;"
+  [ -z "$out" ] || problems="$problems it printed output;"
+  head -c "$size" "$f" | cmp -s - "$DIR/step.before" || problems="$problems an old byte changed;"
+  for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
+    [ "$(grep -c "^$name=" "$f")" = 1 ] || problems="$problems $name is not there once;"
+    [[ "$(grep "^$name=" "$f" | cut -d= -f2-)" =~ $value_re ]] || [[ "$before" == *"$name=OLDVALUE"* ]] \
+      || problems="$problems $name has no 32-character value;"
+  done
+  cp "$f" "$DIR/step.once"
+  SECRETS="$f" bash -c "$step" >/dev/null 2>&1 || true
+  cmp -s "$f" "$DIR/step.once" || problems="$problems a second run changed the file;"
+  if [ -n "$problems" ]; then
+    printf 'FAIL: %s:%s\n' "$label" "$problems" >&2
+    failures=$((failures + 1))
+  else
+    printf 'ok: %s\n' "$label"
+  fi
+}
+
+step_case "the step adds both names to a file that lacks them" $'MYSQL_ROOT_PASSWORD=OLDVALUE\nRIFTAL_DB_PASSWORD_MINES=OLDVALUE\n'
+step_case "the step adds both names after a last line with no newline" $'MYSQL_ROOT_PASSWORD=OLDVALUE'
+step_case "the step adds only the missing name and keeps the one there" $'MYSQL_ROOT_PASSWORD=OLDVALUE\nRIFTAL_DB_PASSWORD_FEEDBACK=OLDVALUE\n'
+step_case "the step changes nothing when both are there" $'RIFTAL_DB_PASSWORD_FEEDBACK=OLDVALUE\nRIFTAL_DB_PASSWORD_FEEDBACK_WORKER=OLDVALUE\n'
 
 if [ "$failures" -ne 0 ]; then
   printf '%d self-test case(s) failed\n' "$failures" >&2

@@ -18,7 +18,7 @@ SCRIPT="${TRANSFER_IMAGES:-$DIR/transfer-images.sh}"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=79
+EXPECTED_ASSERTIONS=81
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -28,7 +28,7 @@ SPEC_R_LABELS=(
   org.riftal.core-image org.riftal.phars org.riftal.script-plugins
   org.riftal.resource-packs org.riftal.game-commit org.riftal.infra-commit
   org.riftal.grants-sha256 org.riftal.world-index-sha256 org.riftal.levels
-  org.riftal.backup-image
+  org.riftal.feedback-worker org.riftal.backup-image
 )
 SPEC_B_LABELS=(
   org.riftal.infra-commit org.riftal.game-commit org.riftal.grants-sha256
@@ -118,7 +118,7 @@ mkpair() {
     org.riftal.core-image=core:x org.riftal.phars=a=1 org.riftal.script-plugins=b=2 \
     org.riftal.resource-packs=c=3 org.riftal.game-commit="$GAME" org.riftal.infra-commit="$INFRA" \
     org.riftal.grants-sha256="$GRANTS" org.riftal.world-index-sha256="$(hexid 5)" \
-    org.riftal.levels=pit=aa:bb org.riftal.backup-image="sha256:$ID_B"
+    org.riftal.levels=pit=aa:bb org.riftal.feedback-worker="$(hexid 8)" org.riftal.backup-image="sha256:$ID_B"
   mkimage "$d" "$B" "$ID_B" \
     org.riftal.infra-commit="$INFRA" org.riftal.game-commit="$GAME" org.riftal.grants-sha256="$GRANTS" \
     org.riftal.migrations-sha256="$(hexid 6)" org.riftal.ops-sha256="$(hexid 7)"
@@ -319,7 +319,7 @@ for label in "${SPEC_PAIR_LABELS[@]}"; do
   craft "$c" "$work/x-$label" "$ID_R" "$ID_B"
   refused "load refuses a B whose $label differs from R's" "$label is" on "$(fresh)" load "$work/x-$label"
 done
-for label in org.riftal.levels org.riftal.world-index-sha256 org.riftal.backup-image; do
+for label in org.riftal.levels org.riftal.world-index-sha256 org.riftal.feedback-worker org.riftal.backup-image; do
   c="$(fresh)"
   mkpair "$c"
   droplabel "$c" "$R" "$label"

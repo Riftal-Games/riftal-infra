@@ -45,7 +45,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=218
+EXPECTED_ASSERTIONS=219
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -729,7 +729,7 @@ pit_deliver() {
 # different copy of, a file the pit manifest names.
 unfilled() {
   local plugin file
-  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome; do
+  for plugin in RiftalMines RiftalRanks RiftalCells RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome RiftalFeedback; do
     while read -r _ file; do
       cmp -s "$PIT_DIR/$file" "$work/pit-deliver/data/plugin_data/$plugin/$file" || { echo "$plugin"; break; }
     done < "$PIT_DIR/pit.sha256"
@@ -738,7 +738,7 @@ unfilled() {
 check "every plugin the delivery serves gets the pit index and all 18 sets byte for byte, and the start command runs" \
   '[ "$(wc -l < "$PIT_DIR/pit.sha256")" -eq 19 ] && pit_deliver "$DIR/../deliver-pit-index.sh" printf "%s|" a "b c" &&
     [ -z "$(unfilled)" ] && [ "$(cat "$work/pit-deliver/out")" = "a|b c|" ]'
-for skipped in RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome; do
+for skipped in RiftalGangs RiftalRiots RiftalEffects RiftalRares RiftalWelcome RiftalFeedback; do
   check "a pit delivery that skips $skipped is caught" \
     'sed "/^for plugin in /s/ $skipped//" "$DIR/../deliver-pit-index.sh" > "$work/skips.sh" &&
       ! cmp -s "$DIR/../deliver-pit-index.sh" "$work/skips.sh" && pit_deliver "$work/skips.sh" true &&

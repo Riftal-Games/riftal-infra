@@ -5,7 +5,9 @@
 # compose reads is a ${NAME:?...}, and the example names exactly those and
 # carries no value, not even a local one. A secret-looking variable in the
 # compose that is not a required interpolation is refused, since a literal
-# there is a credential in the repository.
+# there is a credential in the repository. A name holding WEBHOOK is a
+# credential too, with one exception, RIFTAL_CUSTODY_WEBHOOK_URL, and a webhook
+# address written out in the file is refused.
 #
 # With --named-message, the text after ":?" must be "NAME is not set", so a
 # refusal names the variable in the compose file as well as in docker's own
@@ -57,14 +59,24 @@ if [ "${#secrets[@]}" -eq 0 ] || [ -z "${secrets[0]}" ]; then
   secrets=()
 fi
 
+# A webhook address is a credential, wherever it is written, a comment included.
+if grep -q -F -- '/api/webhooks/' "$compose"; then
+  fail "$compose holds a webhook address"
+fi
+
 # A key that names a credential must take a required interpolation, never a
-# literal and never a default.
+# literal and never a default. The one name exempt is the instance's optional
+# custody page (ADR 055), which the operator sets and the file never carries.
 while IFS= read -r line; do
   [ -n "$line" ] || continue
+  key="${line#"${line%%[![:space:]]*}"}"
+  key="${key#- }"
+  key="${key%%:*}"
+  [ "$key" != RIFTAL_CUSTODY_WEBHOOK_URL ] || continue
   if ! [[ $line =~ :[[:space:]]*\"?\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}]*\}\"?[[:space:]]*$ ]]; then
     fail "$compose has a credential key without a required \${NAME:?} value: ${line%%:*}"
   fi
-done < <(printf '%s\n' "$body" | grep -E '^[[:space:]]*(-[[:space:]]+)?[A-Za-z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[[:space:]]*:' || true)
+done < <(printf '%s\n' "$body" | grep -E '^[[:space:]]*(-[[:space:]]+)?[A-Za-z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|WEBHOOK)[A-Za-z0-9_]*[[:space:]]*:' || true)
 
 named=()
 lineno=0

@@ -20,8 +20,9 @@
 # /opt/riftal/boot with the dev stack's timings. The
 # committed resource packs, their yml and the staging script are held in
 # /opt/riftal/resource_packs read-only, and each pack's sha256 is in a label.
-# The twelve configs in /opt/riftal/plugin_data equal their sources but for
-# whole-line comments and the database host and schema, which are blank, and
+# The thirteen configs in /opt/riftal/plugin_data equal their sources but for
+# whole-line comments, the database host and schema, which are blank, and
+# RiftalFeedback's build line, which is the release tag, and
 # none holds a comment line, riftal_dev or "mysql". bake_config keeps a # inside
 # a quoted value, and refuses, writing nothing, a host or schema line that is
 # missing or repeated, a riftal_dev left over and a password other than "",
@@ -55,7 +56,7 @@
 # from the checkout, a MIGRATIONS_DIR with no .sql file and one holding a file
 # that cannot be copied, and an existing ops image tag is refused. The ops image
 # is on ubuntu 24.04, carries the runbooks git tracks and no untracked one, and
-# HOST_SCRIPTS is ADR 045's list of 13, wipe-lib.sh and rare-census.sh.
+# HOST_SCRIPTS is ADR 045's list of 13, wipe-lib.sh, rare-census.sh and feedback-report.sh.
 # Builds on the local daemon under riftal_smoke_ names and removes them. Needs
 # the core image pinned in images/core-image.sha.
 set -euo pipefail
@@ -65,7 +66,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=120
+EXPECTED_ASSERTIONS=134
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -91,11 +92,13 @@ copy_release_files() {
   cp "$DIR"/../migrations/*.sh "$DIR/../migrations/README.md" "$1/migrations/"
   cp "$DIR"/../images/*.sh "$DIR/../images/README.md" "$1/images/"
   cp "$DIR/../images/backup/Dockerfile" "$1/images/backup/"
+  mkdir -p "$1/images/feedback-worker"
+  cp -R "$DIR/../images/feedback-worker"/{composer.json,composer.lock,worker.php,selftest.sh,src,tests} "$1/images/feedback-worker/"
   cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" \
     "$DIR/../images/plugins/RiftalHeartbeat.php" "$DIR/../images/plugins/RiftalNetherNetTimeout.php" \
     "$DIR/../images/plugins/RiftalDifficulty.php" "$DIR/../images/plugins/RiftalPitTime.php" "$1/images/plugins/"
   cp -R "$DIR/../images/plugins/resource_packs" "$1/images/plugins/"
-  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalItems.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$DIR/../images/plugins/instance-only/RiftalRares.config.yml"     "$DIR/../images/plugins/instance-only/RiftalWelcome.config.yml"     "$1/images/plugins/instance-only/"
+  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalItems.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$DIR/../images/plugins/instance-only/RiftalRares.config.yml"     "$DIR/../images/plugins/instance-only/RiftalWelcome.config.yml" "$DIR/../images/plugins/instance-only/RiftalFeedback.config.yml"     "$1/images/plugins/instance-only/"
   cp -R "$DIR/../images/release/config" "$1/images/release/"
 }
 # $1 a new repository root holding one commit of the release files.
@@ -111,11 +114,22 @@ image="riftal_smoke_release/pocketmine-mp"
 bimage="riftal_smoke_release/backup"
 GAME_COMMIT=0123456789abcdef0123456789abcdef01234567
 work="$(mktemp -d)"
+
+# An Anthropic key, or a Discord webhook address with its token when it has one.
+SECRET_RE='sk-ant-[A-Za-z0-9_-]{20,}|https://(discord|discordapp)\.com/api/webhooks/[0-9]+(/[A-Za-z0-9_-]+)?'
+
+# Reads `grep -rEo` lines, "<file>:<match>", and prints the files that hold a
+# match other than Webhook::TEST_ADDRESS, the one address the worker's tests use.
+# A real address in a file that also holds the test address is still printed.
+unlisted_secrets() {
+  { grep -vxE '.*:https://discord\.com/api/webhooks/1234567890/canary-test-token' || true; } | cut -d: -f1 | sort -u
+}
 infra="$work/infra"
 commit_checkout "$infra"
 infra_sha="$(git -C "$infra" rev-parse HEAD)"
 # Untracked, and not an input to the build, so no image may carry it.
 printf 'untracked\n' > "$infra/deploy/untracked-runbook.md"
+printf 'untracked\n' > "$infra/images/feedback-worker/untracked-note"
 tag="2026-10-21-core${sha:0:7}-game${GAME_COMMIT:0:7}-infra${infra_sha:0:7}"
 # A different repository with a commit of its own, as the working directory of
 # every run, so a commit read from the working directory names the wrong one.
@@ -357,10 +371,10 @@ fi
 adr_host="deploy/backup.sh deploy/backup-loop.sh deploy/restore.sh deploy/wipe.sh deploy/wipe-volumes.sh
   deploy/wipe-check.sh deploy/wipe-lib.sh deploy/binlog-check.sh deploy/custody-alert-check.sh
   deploy/grants-revoke-check.sh deploy/write-latency-probe.sh deploy/write-latency-check.sh
-  migrations/run-migrations.sh images/loads-check.sh deploy/rare-census.sh"
+  migrations/run-migrations.sh images/loads-check.sh deploy/rare-census.sh deploy/feedback-report.sh"
 # shellcheck disable=SC2086
 if [ "$(printf '%s\n' "${HOST_SCRIPTS[@]}" | LC_ALL=C sort)" = "$(printf '%s\n' $adr_host | LC_ALL=C sort)" ]; then
-  pass "HOST_SCRIPTS is the 13 scripts ADR 045 item 1 lists, wipe-lib.sh, which two of them source, and rare-census.sh"
+  pass "HOST_SCRIPTS is the 13 scripts ADR 045 item 1 lists, wipe-lib.sh, which two of them source, rare-census.sh and feedback-report.sh"
 else
   fail "HOST_SCRIPTS is not ADR 045's list: ${HOST_SCRIPTS[*]}"
 fi
@@ -447,6 +461,15 @@ elif grep -qF "level-args.sh" <<<"$out" && [ -z "$(docker image ls -q "$image")"
 else
   fail "a boot script that cannot be copied failed without saying which: $out"
 fi
+
+commit_checkout "$work/noscript"
+git_fixture -C "$work/noscript" rm -q images/feedback-worker/worker.php
+git_fixture -C "$work/noscript" commit -q -m noscript
+refuses_infra "$work/noscript" "images/feedback-worker/worker.php is not tracked" "a checkout without the feedback worker's script"
+commit_checkout "$work/stalelock"
+sed -i 's|"guzzlehttp/guzzle": "^7.9"|"guzzlehttp/guzzle": "^7.9", "psr/log": "^3.0"|' "$work/stalelock/images/feedback-worker/composer.json"
+git_fixture -C "$work/stalelock" commit -q -a -m stalelock
+refuses_infra "$work/stalelock" "could not install the feedback worker's vendor/ from its composer.lock" "a worker whose composer.lock no longer matches composer.json"
 
 commit_checkout "$work/badpit"
 printf '\n' >> "$work/badpit/designer/pit/pit_index.json"
@@ -641,7 +664,7 @@ else
   else
     fail "the image's world index is $got_index, not $want_index"
   fi
-  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalGangs RiftalItems RiftalMines RiftalPlots RiftalRanks RiftalRares RiftalRiots RiftalWelcome)
+  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalFeedback RiftalGangs RiftalItems RiftalMines RiftalPlots RiftalRanks RiftalRares RiftalRiots RiftalWelcome)
   got_files="$(in_image find /opt/riftal/plugin_data -type f | LC_ALL=C sort || true)"
   differs=""
   all_configs=""
@@ -649,13 +672,20 @@ else
     src="$(plugin_config "$name")"
     baked="$(in_image cat "/opt/riftal/plugin_data/$name/config.yml" || true)"
     all_configs+="$baked"$'\n'
-    [ "$(grep -v '^[[:space:]]*#' "$src" | grep -vE '^  (host|schema): ')" = "$(grep -vE '^  (host|schema): ' <<<"$baked")" ] \
+    [ "$(grep -v '^[[:space:]]*#' "$src" | grep -vE '^  (host|schema): |^build: ')" = "$(grep -vE '^  (host|schema): |^build: ' <<<"$baked")" ] \
       && [ "$(grep -E '^  (host|schema): ' <<<"$baked")" = $'  host: ""\n  schema: ""' ] || differs+=" $name"
   done
   if [ "$got_files" = "$(printf '/opt/riftal/plugin_data/%s/config.yml\n' "${config_names[@]}")" ] && [ -z "$differs" ]; then
-    pass "the twelve baked configs equal their sources but for comments and a blank host and schema"
+    pass "the thirteen baked configs equal their sources but for comments, a blank host and schema and the feedback build line"
   else
     fail "the baked configs differ:$differs, files: $got_files"
+  fi
+  feedback_config="$(in_image cat /opt/riftal/plugin_data/RiftalFeedback/config.yml || true)"
+  if [ "$(grep -c '^build: ' <<<"$feedback_config")" = 1 ] && grep -qx "build: \"$tag\"" <<<"$feedback_config" \
+    && grep -qx 'ai: true' <<<"$feedback_config" && grep -qx 'safety_reader: true' <<<"$feedback_config"; then
+    pass "RiftalFeedback's baked config names this release's tag as its build, with ai and safety_reader on"
+  else
+    fail "RiftalFeedback's baked config is: $feedback_config"
   fi
   if grep -q '^database:$' <<<"$all_configs" && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$all_configs"; then
     pass "no baked config holds a comment line, riftal_dev or \"mysql\""
@@ -736,6 +766,89 @@ else
     pass "pocketmine can write nothing under /etc/riftal or /opt/riftal/boot"
   else
     fail "pocketmine can write: $writable"
+  fi
+
+  worker=/opt/riftal/feedback-worker
+  src_worker="$infra/images/feedback-worker"
+  label_worker="$(docker image inspect --format '{{index .Config.Labels "org.riftal.feedback-worker"}}' "$image:$tag")"
+  got_worker="$(in_image bash -c "cd $worker && find . -type f -printf '%P\\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1")"
+  if [[ "$label_worker" =~ ^[0-9a-f]{64}$ ]] && [ "$label_worker" = "$got_worker" ]; then
+    pass "org.riftal.feedback-worker is the sha256 of the worker's tree in the image, vendor/ included"
+  else
+    fail "org.riftal.feedback-worker is '$label_worker' and the tree in the image hashes to '$got_worker'"
+  fi
+  got_top="$(in_image ls -A "$worker" | LC_ALL=C sort | tr '\n' ' ')"
+  if [ "$got_top" = "composer.json composer.lock src vendor worker.php " ]; then
+    pass "$worker holds composer.json, composer.lock, src, vendor and worker.php, and no untracked file"
+  else
+    fail "$worker holds: $got_top"
+  fi
+  want_worker="$(cd "$src_worker" && sha256sum composer.json composer.lock worker.php src/* | LC_ALL=C sort -k2)"
+  got_worker_files="$(in_image bash -c "cd $worker && sha256sum composer.json composer.lock worker.php src/* | LC_ALL=C sort -k2" || true)"
+  if [ -n "$want_worker" ] && [ "$got_worker_files" = "$want_worker" ]; then
+    pass "the worker's script, its lock and its src are the tracked files byte for byte"
+  else
+    fail "the worker's files in the image differ from images/feedback-worker: $got_worker_files"
+  fi
+  odd_files="$(in_image find $worker -type f \( ! -user root -o ! -perm 444 \))"
+  odd_dirs="$(in_image find $worker -type d \( ! -user root -o ! -perm 755 \))"
+  writable="$(in_image find $worker -writable)"
+  if [ -z "$odd_files$odd_dirs$writable" ]; then
+    pass "everything under $worker is root-owned, files 444, directories 755, and pocketmine can write none of it"
+  else
+    fail "not root-owned, not the expected mode or writable: $odd_files $odd_dirs $writable"
+  fi
+  want_packages="$(jq -r '.packages[].name' "$src_worker/composer.lock" | LC_ALL=C sort)"
+  got_packages="$(in_image cat $worker/vendor/composer/installed.json | jq -r '.packages[].name' | LC_ALL=C sort)"
+  if [ -n "$want_packages" ] && [ "$got_packages" = "$want_packages" ]; then
+    pass "vendor/ holds the packages composer.lock names for production and no development package"
+  else
+    fail "vendor/ holds '$got_packages' and composer.lock names '$want_packages'"
+  fi
+  tests="$(in_image find $worker \( -type d \( -iname test -o -iname tests -o -iname spec -o -iname '*.Tests' \) -o -type f \( -name '*Test.php' -o -name selftest.sh -o -name 'phpunit*' \) \))"
+  if [ -z "$tests" ]; then
+    pass "$worker holds no test directory, test class, phpunit file or self-test"
+  else
+    fail "test file(s) in the worker: $tests"
+  fi
+  secrets="$({ in_image grep -rEo "$SECRET_RE" $worker /opt/riftal/start-release.sh || true; } | unlisted_secrets)"
+  secret_files="$(in_image find $worker -type f \( -name anthropic_api_key -o -name alert_webhook -o -name '*.env' -o -name '.env*' \))"
+  if [ -z "$secrets$secret_files" ]; then
+    pass "no key, webhook or secret file is in $worker"
+  else
+    fail "a key, webhook or secret file in the image: $secrets $secret_files"
+  fi
+  scan="$work/secret-scan"
+  mkdir "$scan"
+  printf 'const A = "https://discord.com/api/webhooks/1234567890/canary-test-token";\n' >"$scan/only-test.php"
+  printf 'const A = "https://discord.com/api/webhooks/1234567890/canary-test-token", B = "https://discord.com/api/webhooks/987654321/abcDEF-ghi_JKL";\n' >"$scan/same-line.php"
+  printf 'const A = "https://discord.com/api/webhooks/1234567890/canary-test-token";\nconst B = "https://discordapp.com/api/webhooks/1234567890/canary-test-token-2";\n' >"$scan/other-line.php"
+  printf 'const A = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";\n' >"$scan/key.php"
+  if [ "$(grep -rEo "$SECRET_RE" "$scan" | unlisted_secrets | sed 's|.*/||' | tr '\n' ' ')" = "key.php other-line.php same-line.php " ]; then
+    pass "the secret scan lets the worker's one test address through and catches any other address, on the same line or not, and a key"
+  else
+    fail "the secret scan names: $(grep -rEo "$SECRET_RE" "$scan" | unlisted_secrets | tr '\n' ' ')"
+  fi
+  # The phar argument names no file, so the script stops at its first read of
+  # the model's texts, with no key and no database to reach.
+  if worker_out="$(in_image php $worker/worker.php /nonexistent/RiftalFeedback.phar /nonexistent 2>"$work/worker.err")"; then
+    worker_status=0
+  else
+    worker_status=$?
+  fi
+  if [ "$worker_status" = 1 ] && [ ! -s "$work/worker.err" ] && [ "$(wc -l <<<"$worker_out")" = 1 ] \
+    && grep -qE '^\{"at":"[0-9TZ:-]+","status":"died","error":"RuntimeException Model\.php:[0-9]+"\}$' <<<"$worker_out"; then
+    pass "worker.php loads in the image with no key and no database, and ends with its one died line and exit 1"
+  else
+    fail "worker.php ended with status $worker_status, output '$worker_out', stderr '$(cat "$work/worker.err")'"
+  fi
+  core_entry="$(docker image inspect --format '{{json .Config.Entrypoint}}' "$CORE_IMAGE")"
+  release_cmd="$(docker image inspect --format '{{json .Config.Cmd}} {{json .Config.Entrypoint}}' "$image:$tag")"
+  if [ "$release_cmd" = "[\"/opt/riftal/start-release.sh\"] $core_entry" ] \
+    && ! in_image grep -rqF feedback-worker /opt/riftal/start-release.sh /opt/riftal/boot; then
+    pass "the image's command is start-release.sh with the core's entrypoint, and neither names the worker"
+  else
+    fail "the image's command and entrypoint are: $release_cmd"
   fi
 fi
 

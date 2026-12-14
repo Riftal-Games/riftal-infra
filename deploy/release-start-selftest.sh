@@ -25,7 +25,7 @@
 # the first four a world_index.json equal to the image's own, with nothing
 # mounted at or below /etc/riftal, remove the config.yml the volume holds for
 # Anvil and Enchants, keeping the other file beside each, and write nothing into
-# Logo's data folder. All twelve rendered configs then carry the given host and schema and no comment
+# Logo's data folder. All thirteen rendered configs then carry the given host and schema and no comment
 # line, riftal_dev or "mysql".
 #
 # The tags carry two zones, built from one level the core image generates into
@@ -60,7 +60,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=135
+EXPECTED_ASSERTIONS=138
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -162,6 +162,7 @@ $files = [
   'RiftalRares.phar' => ['RiftalRares', 'RiftalContracts, RiftalAccounts, RiftalItems'],
   'RiftalWelcome.phar' => ['RiftalWelcome', 'RiftalContracts, RiftalAccounts'],
   'RiftalEnchants.phar' => ['RiftalEnchants', 'RiftalContracts, RiftalItems'],
+  'RiftalFeedback.phar' => ['RiftalFeedback', 'RiftalContracts, RiftalAccounts'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
@@ -252,7 +253,7 @@ expect_refusal "an unset accounts password" RIFTAL_DB_PASSWORD_ACCOUNTS RIFTAL_D
 expect_refusal "an unset effects password" RIFTAL_DB_PASSWORD_EFFECTS RIFTAL_DB_PASSWORD_EFFECTS=
 expect_refusal "an unset items password" RIFTAL_DB_PASSWORD_ITEMS RIFTAL_DB_PASSWORD_ITEMS=
 for pair in MINES:RiftalMines RANKS:RiftalRanks CELLS:RiftalCells ECONOMY:RiftalEconomy \
-  GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots RARES:RiftalRares WELCOME:RiftalWelcome; do
+  GANGS:RiftalGangs RIOTS:RiftalRiots PLOTS:RiftalPlots RARES:RiftalRares WELCOME:RiftalWelcome FEEDBACK:RiftalFeedback; do
   expect_refusal "an unset ${pair%%:*} password" "RIFTAL_DB_PASSWORD_${pair%%:*}" \
     "RIFTAL_PLUGINS=${pair##*:}" "RIFTAL_DB_PASSWORD_${pair%%:*}="
 done
@@ -447,7 +448,7 @@ boot() {
     -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
     -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x \
     -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
-    -e RIFTAL_DB_PASSWORD_RARES=x -e RIFTAL_DB_PASSWORD_WELCOME=x \
+    -e RIFTAL_DB_PASSWORD_RARES=x -e RIFTAL_DB_PASSWORD_WELCOME=x -e RIFTAL_DB_PASSWORD_FEEDBACK=x \
     -e "RIFTAL_PLUGINS=$plugins" \
     -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}" \
     -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0" \
@@ -555,7 +556,7 @@ else
   fail "/data/resource_packs after the boot: $staged"
 fi
 want_pit="$(cd "$DIR/../designer/pit" && sha256sum pit_index.json mine_sets/*.bin)"
-for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects RiftalRares RiftalWelcome; do
+for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects RiftalRares RiftalWelcome RiftalFeedback; do
   got_pit="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --workdir "/data/plugin_data/$plugin" \
     --entrypoint sh "$image:$tag_n" -c 'sha256sum pit_index.json mine_sets/*.bin' || true)"
   if [ "$got_pit" = "$want_pit" ]; then
@@ -636,10 +637,19 @@ fi
 # stub plugins save none, so any left afterwards is this one.
 docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'for p in RiftalAnvil RiftalEnchants; do mkdir -p /data/plugin_data/$p && echo "enchants: {}" >/data/plugin_data/$p/config.yml && touch /data/plugin_data/$p/other; done'
-check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants" 1.0.0
+check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants RiftalFeedback" 1.0.0
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
   /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml \
   /data/plugin_data/RiftalRares/config.yml /data/plugin_data/RiftalWelcome/config.yml)"
+feedback_cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" /data/plugin_data/RiftalFeedback/config.yml)"
+if grep -qx '  host: "dbhost.test"' <<<"$feedback_cfg" && grep -qx '  schema: "riftal_test"' <<<"$feedback_cfg" \
+  && grep -qx '  username: "feedback"' <<<"$feedback_cfg" && grep -qx '  password: ""' <<<"$feedback_cfg" \
+  && grep -qx 'ai: true' <<<"$feedback_cfg" && grep -qx 'safety_reader: true' <<<"$feedback_cfg" \
+  && grep -qx "build: \"$tag_n\"" <<<"$feedback_cfg"; then
+  pass "the Feedback config carries the given host and schema, the feedback login with no password, ai and safety_reader on and this image's tag as its build"
+else
+  fail "the rendered Feedback config is: $feedback_cfg"
+fi
 if [ "$(grep -c '^  host: "dbhost.test"' <<<"$cfg")" -eq 5 ] && [ "$(grep -c '^  schema: "riftal_test"' <<<"$cfg")" -eq 5 ] \
   && grep -q '^  username: "gangs"' <<<"$cfg" && grep -q '^  username: "riots"' <<<"$cfg" && grep -q '^  username: "plots"' <<<"$cfg" \
   && grep -q '^  username: "rares"' <<<"$cfg" && grep -q '^  username: "welcome"' <<<"$cfg"; then
@@ -660,14 +670,14 @@ else
   fail "the delivered indexes were: $delivered, the image's is $index_label"
 fi
 # Each config stays on /data from the last boot that loaded its plugin, so the
-# volume holds all twelve.
+# volume holds all thirteen.
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'cat /data/plugin_data/*/config.yml' || true)"
-if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 12 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 12 ] \
+if [ "$(grep -c '^  host: "dbhost.test"$' <<<"$cfg")" -eq 13 ] && [ "$(grep -c '^  schema: "riftal_test"$' <<<"$cfg")" -eq 13 ] \
   && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$cfg"; then
-  pass "all twelve rendered configs carry the given host and schema and no dev-stack text"
+  pass "all thirteen rendered configs carry the given host and schema and no dev-stack text"
 else
-  fail "the twelve rendered configs are: $cfg"
+  fail "the thirteen rendered configs are: $cfg"
 fi
 stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo /data/plugin_data/RiftalEnchants -type f 2>/dev/null; true' | sort)"

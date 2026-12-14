@@ -1,0 +1,25 @@
+# release-image.sh bakes this into the release image and start-release.sh copies
+# it to /data/plugin_data/RiftalFeedback/config.yml on every boot, so it stays
+# authoritative over a file left on the volume.
+#
+# riftal-game's feedback/resources/config.yml holds every other key, and the
+# plugin fills each top-level key absent here from the copy in its phar. The
+# password stays empty: RiftalGames\Lib\Database\DatabaseSettings reads the
+# feedback login's password from RIFTAL_DB_PASSWORD_FEEDBACK in the instance's
+# environment and throws if this file holds one too (ADR 008 item 5).
+#
+# ai and safety_reader are on for a release. The AI is off again by removing the
+# API key file from the worker's secrets folder, never by editing this file, so
+# the image's tag still says what runs. build is the release tag, which
+# release-image.sh writes in place of the value here.
+database:
+  host: "mysql"
+  schema: "riftal_dev"
+  username: "feedback"
+  password: ""
+  port: 3306
+  worker-limit: 1
+
+ai: true
+safety_reader: true
+build: "dev"

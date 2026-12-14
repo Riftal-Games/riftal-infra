@@ -1,0 +1,55 @@
+# The feedback worker (spec 040, ADR 067): one container on the instance's
+# release image, run only together with compose.yaml so both share one project
+# and one network:
+#
+#   docker compose --env-file /etc/riftal/production/secrets.env \
+#     -f deploy/production/compose.yaml -f deploy/production/feedback.compose.yaml up -d
+#
+# It holds no game data and publishes nothing. The API key and the alert
+# webhook are two files in the secrets folder, mounted here and in no other
+# service, and either may be absent or empty. Its only link to the game is the
+# shared database. The folder's variable lets a self-test point at a throwaway
+# folder; production leaves it unset.
+#
+# The image named here carries the worker's source but not yet the plugin it
+# reads, so started in production the worker would exit and restart in a loop.
+#
+# CI holds this file to the overlay rule of
+# .github/scripts/check_production_compose.py.
+services:
+  feedback:
+    image: riftal/pocketmine-mp:2026-12-14-corecc65a7f-gameb3d9501-infra0346da6
+    command: ["php", "/opt/riftal/feedback-worker/worker.php"]
+    user: "1000:1000"
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: riftal_alpha
+      MYSQL_USER: feedback_worker
+      FEEDBACK_STOP_GRACE_SECONDS: "30"
+      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it in the env file}
+    volumes:
+      # create_host_path is off so a missing folder stops `up` and is not made,
+      # owned by root, where the worker could not enter it.
+      - type: bind
+        source: ${FEEDBACK_SECRETS_DIR:-/etc/riftal/production/feedback}
+        target: /run/secrets/feedback
+        read_only: true
+        bind:
+          create_host_path: false
+      # The image declares both as volumes, which would make two anonymous
+      # volumes for every container this service ever runs.
+      - type: tmpfs
+        target: /data
+      - type: tmpfs
+        target: /plugins
+    # The image's check pings the game's RakNet port, which a worker never
+    # answers. Its heartbeat row in the database says whether it is alive.
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    # The worker ends its own loop four seconds before this, from
+    # FEEDBACK_STOP_GRACE_SECONDS, so the two name the same 30 seconds.
+    stop_grace_period: 30s
+    mem_limit: 512M
+    cpus: 1
