@@ -23,6 +23,7 @@ use function implode;
 use function in_array;
 use function intdiv;
 use function microtime;
+use function pcntl_signal_dispatch;
 use function preg_replace;
 use function rtrim;
 use function strrchr;
@@ -69,13 +70,15 @@ final class Worker{
 		$this->breaker = new Breaker();
 	}
 
+	/** Counted from the last statement's start, since a stop that comes during one is seen only at its end. */
 	public function stop() : void{
-		$this->stopAt ??= microtime(true) + $this->stopSeconds;
+		$this->stopAt ??= $this->database->began + $this->stopSeconds;
 	}
 
 	public function run() : void{
 		$this->log->write("started");
 		while($this->stopAt === null || $this->calls !== [] && microtime(true) < $this->stopAt){
+			pcntl_signal_dispatch();
 			if($this->stopAt !== null){
 				$this->database->hurry($this->stopAt);
 			}
