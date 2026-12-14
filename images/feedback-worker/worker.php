@@ -1,305 +1,60 @@
 <?php
 
+/*
+ * The feedback worker, spec 040 and ADR 067 in riftal-pm. Runs until SIGTERM.
+ *   php worker.php [RiftalFeedback.phar] [secrets folder]
+ * MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER and
+ * RIFTAL_DB_PASSWORD_FEEDBACK_WORKER say where the database is.
+ * FEEDBACK_STOP_GRACE_SECONDS is the container's stop grace, 10 when unset.
+ */
+
 declare(strict_types=1);
 
 namespace riftal\infra\feedback;
 
-use Anthropic\Client;
-use Anthropic\ContractSpendLimitReachedException;
-use Anthropic\Core\Exceptions\APIException;
-use Anthropic\Core\Exceptions\APIStatusException;
-use Anthropic\EnforcedSpendLimitReachedException;
-use Closure;
-use Fiber;
-use mysqli_sql_exception;
 use Throwable;
-use function array_filter;
-use function array_key_last;
-use function array_map;
-use function array_values;
-use function count;
-use function hrtime;
-use function implode;
+use function error_get_last;
+use function getenv;
 use function in_array;
-use function intdiv;
-use function microtime;
-use function pcntl_signal_dispatch;
-use function preg_replace;
-use function rtrim;
-use function strrchr;
-use function substr;
-use function usleep;
+use function ini_set;
+use function max;
+use function pcntl_signal;
+use function register_shutdown_function;
+use const E_COMPILE_ERROR;
+use const E_CORE_ERROR;
+use const E_ERROR;
+use const E_PARSE;
+use const SIGINT;
+use const SIGTERM;
 
-/**
- * The loop of spec 040 section 3: each claimed turn is a fiber that reserves
- * its cost, asks the model once, settles and writes the answer. The database
- * ends whatever this process leaves unfinished.
- */
-final class Worker{
+// An error's text and a trace's arguments can hold the key or a typed word.
+ini_set("display_errors", "0");
+ini_set("log_errors", "0");
+ini_set("zend.exception_ignore_args", "1");
 
-	public const API = "https://api.anthropic.com";
+require __DIR__ . "/vendor/autoload.php";
 
-	/** Error types that stay until the key or its account changes. */
-	private const KEY_ERRORS = ["authentication_error", "billing_error", "permission_error", "not_found_error"];
-
-	private readonly Transport $transport;
-	private readonly Breaker $breaker;
-	private ?Client $client = null;
-
-	/** @var list<Fiber<void, void, void, void>> */
-	private array $calls = [];
-
-	/** @var array<string, float> when each timed task runs next */
-	private array $due = [];
-
-	private ?float $stopAt = null;
-
-	/** @var array<string, true> turns whose safety flag the database has not taken yet */
-	private array $flagged = [];
-
-	/** @param int $stopSeconds how long calls in flight and their answers have left after a stop */
-	public function __construct(
-		private readonly Model $model,
-		private readonly Database $database,
-		private readonly KeyFile $key,
-		private readonly Log $log,
-		private readonly string $baseUrl,
-		private readonly int $stopSeconds
-	){
-		$this->transport = new Transport($model->number("seconds", "http_timeout"));
-		$this->breaker = new Breaker();
+$log = new Log();
+register_shutdown_function(static function() use ($log) : void{
+	$type = error_get_last()["type"] ?? null;
+	if(in_array($type, [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)){
+		$log->write("died", ["error" => "php $type"]);
 	}
+});
 
-	/** Counted from the last statement's start, since a stop that comes during one is seen only at its end. */
-	public function stop() : void{
-		$this->stopAt ??= $this->database->began + $this->stopSeconds;
+try{
+	$env = static fn(string $name, string $default) : string => getenv($name) ?: $default;
+	$database = new Database($env("MYSQL_HOST", "mysql"), (int) $env("MYSQL_PORT", "3306"), $env("MYSQL_DATABASE", ""),
+		$env("MYSQL_USER", "feedback_worker"), $env("RIFTAL_DB_PASSWORD_FEEDBACK_WORKER", ""));
+	$worker = new Worker(new Model("phar://" . ($argv[1] ?? "/opt/riftal/plugins/RiftalFeedback.phar") . "/resources"), $database,
+		new KeyFile($argv[2] ?? "/run/secrets/feedback", $log), $log, $env("ANTHROPIC_BASE_URL", Worker::API),
+		// A last statement may still take 3 seconds, and the last lines have to be written before the grace ends.
+		max(1, (int) $env("FEEDBACK_STOP_GRACE_SECONDS", "10") - 4));
+	foreach([SIGTERM, SIGINT] as $signal){
+		pcntl_signal($signal, $worker->stop(...));
 	}
-
-	public function run() : void{
-		$this->log->write("started");
-		while($this->stopAt === null || $this->calls !== [] && microtime(true) < $this->stopAt){
-			pcntl_signal_dispatch();
-			if($this->stopAt !== null){
-				$this->database->hurry($this->stopAt);
-			}
-			$this->every("key", 60, $this->readKey(...));
-			$this->every("sweep", 5, fn() => $this->database->call("feedback_sweep", [$this->model->number("seconds", "turn_sweep"), $this->model->number("seconds", "question_sweep")]));
-			$this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]));
-			$this->every("heartbeat", 5, $this->heartbeat(...));
-			$this->every("claim", 0.25, $this->claim(...));
-			$this->calls = array_values(array_filter($this->calls, static fn(Fiber $call) : bool => !$call->isTerminated()));
-			foreach($this->calls as $call){
-				$call->resume();
-			}
-			$this->transport->tick();
-			usleep(20_000);
-		}
-		foreach($this->flagged as $turn => $_){
-			$this->log->write("a safety flag was lost at a stop", ["turn" => (string) $turn]);
-		}
-		// New texts are saved plain at once, not after the heartbeat has aged.
-		$this->every("last heartbeat", 0, $this->heartbeat(...));
-		$this->log->write("stopped");
-	}
-
-	/** Runs $task when it is due. One the database refused runs again after 5 seconds. */
-	private function every(string $name, float $seconds, Closure $task) : void{
-		$now = microtime(true);
-		if($now < ($this->due[$name] ?? 0)){
-			return;
-		}
-		$this->due[$name] = $now + $seconds;
-		try{
-			$task();
-		}catch(DatabaseBusy | mysqli_sql_exception $e){
-			$this->due[$name] = $now + 5;
-			$this->log->write("$name failed", ["error" => "mysql {$e->getCode()}"]);
-		}
-	}
-
-	private function readKey() : void{
-		if(!$this->key->read()){
-			return;
-		}
-		$this->breaker->keyChanged();
-		$this->client = null;
-		if($this->key->key === null){
-			return;
-		}
-		if(rtrim($this->baseUrl, "/") !== self::API && $this->key->key !== KeyFile::TEST_KEY){
-			$this->log->write("the key is not sent to another address than the API's");
-			return;
-		}
-		$this->client = new Client(apiKey: $this->key->key, baseUrl: $this->baseUrl,
-			requestOptions: ["transporter" => $this->transport, "maxRetries" => 0], openTelemetry: false);
-	}
-
-	private function heartbeat() : void{
-		$ready = $this->stopAt === null && $this->client !== null && $this->breaker->ready();
-		// The last argument says the alert webhook answered, which this worker does not ask.
-		$this->database->call("feedback_heartbeat", [(int) $ready, $this->breaker->reason, $this->breaker->until(), 0]);
-	}
-
-	private function claim() : void{
-		while($this->stopAt === null && $this->client !== null && $this->breaker->ready()){
-			$probe = $this->breaker->reason !== null;
-			if(count($this->calls) >= ($probe ? 1 : $this->model->number("calls", "in_flight"))){
-				return;
-			}
-			[$turn, $claim] = $this->database->call("feedback_claim", [$this->model->number("seconds", "claim_age")], 2);
-			if($turn === null){
-				return;
-			}
-			$call = new Fiber(fn() => $this->work((string) $turn, (string) $claim, $probe));
-			$this->calls[] = $call;
-			$call->start();
-		}
-	}
-
-	/** Takes one claimed turn to its end: an answer, or a plain record. */
-	private function work(string $turn, string $claim, bool $probe) : void{
-		$refused = false;
-		try{
-			$failed = $this->attempt($turn, $claim, $probe, $refused);
-		}catch(Throwable $e){
-			$this->log->write("turn failed", ["turn" => $turn, "error" => Log::where($e)]);
-			$failed = self::type($e);
-		}
-		if($failed === null){
-			return;
-		}
-		try{
-			[$outcome] = $this->persist($turn, fn() => $this->database->call("feedback_fail", [$turn, $claim, $failed, (int) $refused], 1));
-			$this->log->write("plain, $outcome", ["turn" => $turn, "error" => $failed]);
-		}catch(mysqli_sql_exception $e){
-			$this->log->write("left to the sweep", ["turn" => $turn, "error" => "mysql {$e->getCode()}"]);
-		}
-	}
-
-	/** @return ?string why the turn has no answer, or null when it has one */
-	private function attempt(string $turn, string $claim, bool $probe, bool &$refused) : ?string{
-		$rows = $this->persist($turn, fn() => $this->database->query("SELECT t.asked, t.text_api, c.context FROM feedback_turn own
-			JOIN feedback_turn t ON t.conversation_id = own.conversation_id AND t.seq <= own.seq
-			JOIN feedback_conversation c ON c.public_id = own.conversation_id WHERE own.id = ? ORDER BY t.seq", [$turn]));
-		// A safety flag can clear the words between the claim and this read.
-		if($rows === [] || $rows[array_key_last($rows)][1] === null){
-			return "text_gone";
-		}
-		$turns = [];
-		foreach($rows as [$asked, $text]){
-			if($text !== null){
-				$turns[] = ["asked" => $asked, "player_text" => (string) $text];
-			}
-		}
-		$client = $this->client;
-		if($client === null){
-			return "no_key";
-		}
-		$message = $this->model->message($rows[0][2], $turns);
-		$reserved = $this->model->reservation($message);
-		[$attempt, $outcome] = $this->persist($turn, fn() => $this->database->call("feedback_reserve",
-			[$turn, $reserved, $this->model->number("caps", "day_micro_dollars"), $this->model->number("caps", "month_micro_dollars")], 2));
-		if($attempt === null){
-			return (string) $outcome;
-		}
-
-		$started = hrtime(true);
-		$reply = $tokens = $request = $error = null;
-		try{
-			$response = $client->messages->raw->create([
-				"model" => Model::NAME,
-				"maxTokens" => Model::MAX_TOKENS,
-				"system" => [["type" => "text", "text" => $this->model->system, "cacheControl" => ["type" => "ephemeral"]]],
-				"messages" => [["role" => "user", "content" => $message]],
-				"outputConfig" => ["effort" => "low", "format" => ["type" => "json_schema", "schema" => $this->model->schema]],
-			]);
-			$request = $response->getRequestID();
-			$reply = $response->parse();
-			$tokens = Model::tokens($reply);
-			$this->breaker->succeeded($probe);
-		}catch(Throwable $e){
-			$error = self::type($e);
-			$request = $e instanceof APIException ? $e->getRequestID() : null;
-			$this->trip($e, $probe);
-		}
-		$ms = intdiv(hrtime(true) - $started, 1_000_000);
-		$request = $request === null ? null : substr((string) preg_replace('/[^\w-]/', "", $request), 0, 64);
-		$cost = $tokens === null ? null : Model::cost(...$tokens);
-		[$settled] = $this->persist($turn, fn() => $this->database->call("feedback_settle", [$attempt, $cost, ...($tokens ?? [null, null, null, null]), $request, $error], 1));
-		if($cost > $reserved){
-			$this->breaker->openUntilRestart("over_reserve");
-		}
-		[$input, $write, $read, $output] = $tokens ?? [null, null, null, null];
-		$this->log->write("call $settled", ["turn" => $turn, "error" => $error, "request" => $request, "ms" => $ms,
-			"input" => $input, "cache_write" => $write, "cache_read" => $read, "output" => $output]);
-		if($reply === null){
-			return $error;
-		}
-		// Before the content, which a refusal or a cut-off reply leaves unfinished.
-		$stop = $reply->stopReason ?? null;
-		if($stop !== "end_turn"){
-			$refused = $stop === "refusal";
-			return $refused || $stop === "max_tokens" ? $stop : "stop_reason";
-		}
-		return $this->answer($turn, $claim, implode("", array_map(static fn(object $block) : string => $block->text ?? "", $reply->content)));
-	}
-
-	private function answer(string $turn, string $claim, string $text) : ?string{
-		$reply = Reply::read($text, $this->model->schema);
-		if($reply === null){
-			return "unreadable_reply";
-		}
-		if(!$reply->whole){
-			$this->log->write($reply->unknownSafety ? "unknown safety value, kept as harm_by_other" : "a reply off its schema", ["turn" => $turn]);
-		}
-		$f = $reply->fields;
-		$personal = $f["personal_details"];
-		if($f["safety"] === "none" && $personal !== 1 && ($personal === null || $f["verdict"] === null)){
-			return "unreadable_reply";
-		}
-		if($f["safety"] !== "none"){
-			$this->flagged[$turn] = true;
-		}
-		// Sent again until the database takes it: a plain record would lose a flag.
-		[$outcome] = $this->persist($turn, fn() => $this->database->call("feedback_answer", [$turn, $claim, $f["verdict"], $f["kind"], $f["ask"], $f["summary"],
-			$f["severity"], $f["area"], $f["language"], (int) $personal, $f["safety"], (int) $f["injection"],
-			$this->model->number("calls", "questions"), $this->model->number("seconds", "abuse_block")], 1));
-		unset($this->flagged[$turn]);
-		$this->log->write("answered, $outcome", ["turn" => $turn]);
-		return null;
-	}
-
-	/** The breaker's part of spec 040 section 7. */
-	private function trip(Throwable $e, bool $probe) : void{
-		match(true){
-			$e instanceof EnforcedSpendLimitReachedException, $e instanceof ContractSpendLimitReachedException => $this->breaker->open("spend_limit", 3600),
-			$e instanceof APIStatusException && in_array($e->getType(), self::KEY_ERRORS, true) => $this->breaker->openUntilKeyChange("key_refused"),
-			default => $this->breaker->failed($probe),
-		};
-	}
-
-	/**
-	 * Repeats $call each second while the database is busy or away.
-	 *
-	 * @param Closure() : list<mixed> $call
-	 * @return list<mixed>
-	 */
-	private function persist(string $turn, Closure $call) : array{
-		while(true){
-			try{
-				return $call();
-			}catch(DatabaseBusy $e){
-				$this->log->write("database busy", ["turn" => $turn, "error" => "mysql {$e->getCode()}"]);
-				$again = microtime(true) + 1;
-				while(microtime(true) < $again){
-					Fiber::suspend();
-				}
-			}
-		}
-	}
-
-	/** Fits feedback_attempt.error_class, and is never an exception's text. */
-	private static function type(Throwable $e) : string{
-		return substr((string) strrchr("\\" . $e::class, "\\"), 1, 64);
-	}
+	$worker->run();
+}catch(Throwable $e){
+	$log->write("died", ["error" => Log::where($e)]);
+	exit(1);
 }
