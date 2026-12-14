@@ -66,7 +66,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=134
+EXPECTED_ASSERTIONS=135
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -141,6 +141,16 @@ git_fixture -C "$elsewhere" commit -q -m marker
 cd "$elsewhere"
 . "$infra/deploy/release-image.sh"
 level_prefix="riftal_smoke_rel_$$_level_"
+tries="$(RETRY_STEP=0 sh -c "$COMPOSER_RETRY"'
+  calls=0; flaky() { calls=$((calls + 1)); [ "$calls" -ge 3 ]; }
+  retry flaky && echo "flaky ok after $calls"
+  calls=0; down() { calls=$((calls + 1)); false; }
+  retry down || echo "down ended after $calls"' 2>/dev/null)"
+if [ "$tries" = $'flaky ok after 3\ndown ended after 5' ]; then
+  pass "the composer install is tried again after a failed download and ends after five tries"
+else
+  fail "the retry gave: $tries"
+fi
 level_vols=()
 # docker image ls takes one repository argument at most, so list all and filter.
 remove_images() {
