@@ -49,6 +49,9 @@ final class Alerts{
 	/** The latest day whose digest is posted, null until the first look. */
 	private ?int $digested = null;
 
+	/** When the data of the last digest was read, Unix time, null until one is posted. */
+	private ?float $digestedAt = null;
+
 	/** Whether safety records wait for an alert, which the digest never goes before. */
 	private bool $alerting = false;
 
@@ -113,8 +116,20 @@ final class Alerts{
 		return $day > $this->digested ? $day : null;
 	}
 
-	public function digested(int $day) : void{
+	public function digested(int $day, ?float $read = null) : void{
 		$this->digested = max($this->digested ?? $day, $day);
+		$this->digestedAt = $read ?? $this->digestedAt;
+	}
+
+	/**
+	 * The hours a digest read at $at covers: since the last one, rounded up, so
+	 * that a late post or a restart loses none, and 48 for the first after a start.
+	 */
+	public function hours(float $at) : int{
+		if($this->digestedAt === null){
+			return 48;
+		}
+		return max(1, (int) ceil(($at - $this->digestedAt) * $this->scale() / 3600));
 	}
 
 	private function scale() : float{
@@ -159,6 +174,8 @@ final class Alerts{
 	 */
 	private function alert() : void{
 		/** @var ?string $items */
+		// A read that fails leaves the digest held back, since the records it did not see may be waiting.
+		$this->alerting = true;
 		[$items] = $this->database->call("feedback_alert_next", [], 1);
 		$records = $items === null ? null : json_decode($items, true);
 		if(!is_array($records) || $records === []){
@@ -167,7 +184,6 @@ final class Alerts{
 			$this->after("alert", 1);
 			return;
 		}
-		$this->alerting = true;
 		$body = json_encode(["content" => "Riftal: " . count($records) . " feedback items need a person. Run the report.", "allowed_mentions" => ["parse" => []]], JSON_THROW_ON_ERROR);
 		[$taken, $wait] = $this->webhook->send($body);
 		if(!$taken){
@@ -212,15 +228,17 @@ final class Alerts{
 			$this->after("digest", 1);
 			return;
 		}
-		[$digest] = $this->database->call("feedback_digest", [24, 10], 1);
-		[$taken, $wait] = $this->webhook->send(Digest::body((string) $digest));
+		$read = ($this->wall)();
+		$hours = $this->hours($read);
+		[$digest] = $this->database->call("feedback_digest", [$hours, 10], 1);
+		[$taken, $wait] = $this->webhook->send(Digest::body((string) $digest, $hours));
 		if(!$taken){
 			$this->fail("digest", "not taken");
 			$this->after("digest", max(self::RETRY, $wait * $this->scale()));
 			return;
 		}
 		$this->succeed("digest");
-		$this->digested($day);
+		$this->digested($day, $read);
 		$this->log->write("digest posted");
 	}
 }

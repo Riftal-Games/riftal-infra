@@ -519,7 +519,9 @@ wrote.
 Safety records come first, one line for each account with its count and the
 name it writes under, then its texts with whether each was alerted, how it was
 flagged and the names it mentions. A safety record that no alert covers is
-listed whatever its age. Every text and name is cleaned again before it is
+listed whatever its age. A record with no text shows its summary, marked as the
+AI's, one the worker could not read is marked `[NEEDS HUMAN]`, and a text of
+other records longer than 1,600 characters ends with `[cut]`. Every text and name is cleaned again before it is
 printed, so a line holds one record and no control, format or separator
 character. `images/feedback-worker/report-selftest.sh` runs it against the
 migrations' own schema inside `images/feedback-worker/selftest.sh`.
@@ -1004,8 +1006,8 @@ stack's build volumes or the committed locks. In the ops image it checks that
 three labels equal the release image's and the two others match their forms,
 that the release image's `org.riftal.backup-image` is the ops image's id, that
 its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
-`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13 and
-`wipe-lib.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
+`deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13,
+`wipe-lib.sh`, `rare-census.sh` and `feedback-report.sh`. It refuses a script on neither list or both, a host script missing from the checkout, a
 `MIGRATIONS_DIR` without a `.sql` file or with one that cannot be copied, and an
 existing ops image tag. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not

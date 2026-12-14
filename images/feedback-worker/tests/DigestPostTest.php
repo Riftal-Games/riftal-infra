@@ -89,6 +89,33 @@ final class DigestPostTest extends WorkerCase{
 		self::await("digest", fn() => self::posted());
 	}
 
+	/** A read of the alerts that fails says nothing of the records it did not see, so the digest waits for it. */
+	public function testAFailedAlertReadHoldsTheDigest() : void{
+		self::$root->query("REVOKE EXECUTE ON PROCEDURE feedback_alert_next FROM riftal_role_feedback_worker");
+		try{
+			$this->start("", 0, Webhook::TEST_ADDRESS);
+			// More than a day of 15 seconds.
+			$until = microtime(true) + 17;
+			self::await("a day", fn() => microtime(true) > $until);
+			self::assertStringContainsString('"status":"alert failed"', self::log());
+			self::assertSame([], self::digests());
+		}finally{
+			self::$root->query("GRANT EXECUTE ON PROCEDURE feedback_alert_next TO riftal_role_feedback_worker");
+		}
+		self::await("digest", fn() => self::posted());
+	}
+
+	/** The first digest after a start covers 48 hours, so that a post that was missed loses none. */
+	public function testTheFirstDigestAfterAStartCoversTwoDays() : void{
+		self::fixture(1, "ai", "gangs", "high", "Gang chest is empty.", "xqzv typed text");
+		self::$root->query("UPDATE feedback_record SET created_at = UTC_TIMESTAMP(3) - INTERVAL 30 HOUR WHERE account_id = " . (7770000 + 1));
+		$this->start("", 0, Webhook::TEST_ADDRESS);
+		self::await("digest", fn() => self::posted());
+		$body = json_decode(self::digests()[0]["body"], true);
+		self::assertSame("Riftal feedback, the last 48 hours", $body["content"]);
+		self::assertStringContainsString("gangs, high: 1 ", $body["embeds"][0]["description"]);
+	}
+
 	/** A digest that Discord holds out takes neither a turn nor the heartbeat with it. */
 	public function testASlowDigestHoldsUpNothing() : void{
 		touch(self::$folder . "/discord/hold");

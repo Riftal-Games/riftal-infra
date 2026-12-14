@@ -40,9 +40,23 @@ days="${1:-7}"
 UNSEEN='[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+'
 clean() { echo "REGEXP_REPLACE(IFNULL($1, ''), '$UNSEEN', ' ')"; }
 
+# The words of a record, cleaned to at most $2 characters when it is given. A
+# record whose words were deleted shows its summary, marked as the AI's.
+shown() {
+  local words="$1.text"
+  [ -z "${2:-}" ] || words="LEFT($1.text, $2)"
+  clean "IF(NULLIF($1.text, '') IS NULL, CONCAT('AI summary, unchecked: ', IFNULL($1.summary, '')), $words)"
+}
+
+# A record the worker could not read, which no alert covers.
+needs_human() { echo "IF($1.needs_human, ' [NEEDS HUMAN]', '')"; }
+
+# Three answers of 500 characters fit; a longer text ends with a visible mark.
+CUT=1600
+
 MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" \
   --database="$MYSQL_DATABASE" --default-character-set=utf8mb4 --max-allowed-packet=64M --raw -N -B <<SQL
-SET SESSION time_zone = '+00:00';
+SET SESSION time_zone = '+00:00', sort_buffer_size = 16777216, group_concat_max_len = 1048576;
 START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 SELECT CONCAT('Feedback report, the last $days days and every safety record no alert covers, in UTC');
 SELECT 'SAFETY RECORDS';
@@ -63,13 +77,13 @@ SELECT line FROM (
   FROM g LEFT JOIN accounts a ON a.id = g.account_id
   UNION ALL
   SELECT g.n, g.last, s.account_id, 1, CAST(s.created_at AS CHAR),
-    CONCAT('  ', s.created_at, ' ', s.safety, ' by ', s.safety_source, ', ', IF(s.notified_at IS NULL, 'NOT ALERTED', CONCAT('alerted ', s.notified_at)),
-      ': ', $(clean "s.text"), IFNULL(CONCAT(' [mentions: ', mn.names, ']'), ''))
+    CONCAT('  ', s.created_at, ' ', s.safety, ' by ', s.safety_source, ', ', IF(s.notified_at IS NULL, 'NOT ALERTED', CONCAT('alerted ', s.notified_at)), $(needs_human s),
+      ': ', $(shown s), IFNULL(CONCAT(' [mentions: ', mn.names, ']'), ''))
   FROM s JOIN g ON g.account_id = s.account_id LEFT JOIN mentioned mn ON mn.id = s.id
 ) x ORDER BY n DESC, last DESC, account_id, part, made;
 SELECT 'OTHER RECORDS';
-SELECT CONCAT(r.created_at, ' ', r.source, IFNULL(CONCAT(' ', r.kind), ''), IFNULL(CONCAT(' ', r.area), ''), IFNULL(CONCAT(' ', r.severity), ''),
-  ': ', $(clean "LEFT(r.text, 1000)"))
+SELECT CONCAT(r.created_at, ' ', r.source, IFNULL(CONCAT(' ', r.kind), ''), IFNULL(CONCAT(' ', r.area), ''), IFNULL(CONCAT(' ', r.severity), ''), $(needs_human r),
+  ': ', $(shown r "$CUT"), IF(CHAR_LENGTH(r.text) > $CUT, ' [cut]', ''))
 FROM feedback_record r
 WHERE r.source <> 'safety' AND r.created_at > UTC_TIMESTAMP() - INTERVAL $days DAY
 ORDER BY r.created_at DESC, r.id DESC;

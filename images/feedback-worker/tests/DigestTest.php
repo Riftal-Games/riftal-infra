@@ -17,8 +17,8 @@ use riftal\infra\feedback\Webhook;
 final class DigestTest extends TestCase{
 
 	/** @return array{content: string, embeds: list<array{description: string}>, allowed_mentions: array{parse: list<string>}} */
-	private static function body(string $digest) : array{
-		return json_decode(Digest::body($digest), true, flags: JSON_THROW_ON_ERROR);
+	private static function body(string $digest, int $hours = 24) : array{
+		return json_decode(Digest::body($digest, $hours), true, flags: JSON_THROW_ON_ERROR);
 	}
 
 	/** A summary that was steered, as the database may hold it: markup, mentions, links, controls and length. */
@@ -59,6 +59,24 @@ final class DigestTest extends TestCase{
 		self::assertSame(["gangs, critical: 2 players", "pvp, critical: 1 player", "plots, high: 9 players", "mines, low: 40 players"], array_slice($lines, 0, 4));
 		self::assertMatchesRegularExpression('/\A\d+ more\z/', $lines[array_key_last($lines) - 12]);
 		self::assertCount(10, array_filter($lines, static fn(string $line) : bool => str_starts_with($line, "AI summary, unchecked: ")));
+	}
+
+	/** The heading names the hours the digest covers, and a start, a late post or a failed one lose none of them. */
+	public function testItCoversTheHoursSinceTheLastPost() : void{
+		self::assertSame("Riftal feedback, the last 48 hours", self::body("{}", 48)["content"]);
+		$log = new Log(fopen("php://memory", "w+"));
+		$alerts = new Alerts(new Database("127.0.0.1", 1, "x", "x", "x"),
+			new Webhook(new KeyFile("/none", $log, "alert_webhook", "webhook"), new Transport(5), $log, ""), $log);
+		$first = (float) gmmktime(8, 0, 5, 12, 14, 2026);
+		self::assertSame(48, $alerts->hours($first));
+		self::assertSame(48, $alerts->hours($first + 20 * 3600));
+		$alerts->digested(1, $first);
+		self::assertSame(24, $alerts->hours($first + 24 * 3600));
+		self::assertSame(24, $alerts->hours($first + 23.5 * 3600));
+		self::assertSame(25, $alerts->hours($first + 24 * 3600 + 60));
+		self::assertSame(72, $alerts->hours($first + 72 * 3600 - 1));
+		$alerts->digested(2, $first + 24 * 3600 + 7200);
+		self::assertSame(24, $alerts->hours($first + 48 * 3600 + 7200));
 	}
 
 	/** Nothing but the wall clock decides it: a start posts none, a failed post leaves the day due, and midnight is no turn of the day. */

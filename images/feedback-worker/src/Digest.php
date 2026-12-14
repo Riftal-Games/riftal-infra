@@ -42,7 +42,7 @@ final class Digest{
 	}
 
 	/** The body of the post. Mentions are off, whatever the text holds. */
-	public static function body(string $digest) : string{
+	public static function body(string $digest, int $hours) : string{
 		$digest = json_decode($digest, true);
 		$digest = is_array($digest) ? $digest : [];
 		$areas = array_values(array_filter(is_array($digest["areas"] ?? null) ? $digest["areas"] : [], is_array(...)));
@@ -66,7 +66,7 @@ final class Digest{
 			$lines[] = $line;
 		}
 		return json_encode([
-			"content" => "Riftal feedback, the last 24 hours",
+			"content" => "Riftal feedback, the last $hours hours",
 			"embeds" => [["description" => substr(implode("\n", [...$lines, ...$tail]), 0, self::LONGEST)]],
 			"allowed_mentions" => ["parse" => []],
 		], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
