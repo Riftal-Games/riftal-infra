@@ -61,6 +61,7 @@ final class WorkerRulesTest extends WorkerCase{
 		yield "broken JSON" => ['{"verdict":"accept","safety":"distress"', "end_turn", $plain, '"error":"unreadable_reply"'];
 		yield "no safety field" => ['{"verdict":"accept","kind":"bug","personal_details":false}', "end_turn", $plain, '"error":"unreadable_reply"'];
 		yield "no verdict" => [["verdict" => "maybe"], "end_turn", $plain, '"error":"unreadable_reply"'];
+		yield "personal details with a broken verdict" => [["verdict" => "maybe", "personal_details" => true], "end_turn", "ai|none|0", "a reply off its schema"];
 		yield "a broken severity" => [["severity" => "awful"], "end_turn", "ai|none|0|raw he is here", "a reply off its schema"];
 		yield "an unknown safety word" => [["safety" => "self_harm"], "end_turn", "safety|harm_by_other|1|raw he is here", "unknown safety value, kept as harm_by_other"];
 		yield "an unknown safety word and nothing else" => ['{"safety":7}', "end_turn", "safety|harm_by_other|1|raw he is here", "unknown safety value, kept as harm_by_other"];
