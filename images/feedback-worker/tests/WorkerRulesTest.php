@@ -286,13 +286,30 @@ final class WorkerRulesTest extends WorkerCase{
 		self::assertStringEndsWith("\"status\":\"stopped\"}\n", self::log());
 	}
 
-	/** The database is held up at a stop. A flag is stored once it is free again, or said to be lost before the grace of 10 seconds ends. */
+	/** The stop comes while the reservation waits for a lock, and the worker still reads what it reserved. */
+	public function testAStopDuringAReservationKeepsItsResult() : void{
+		self::says([]);
+		$this->start();
+		self::$root->query("INSERT INTO feedback_budget (kind, period_start) VALUES ('day', UTC_DATE()), ('month', UTC_DATE() - INTERVAL DAYOFMONTH(UTC_DATE()) - 1 DAY)");
+		self::$root->begin_transaction();
+		self::$root->query("SELECT 1 FROM feedback_budget FOR UPDATE");
+		self::submit("the gate is stuck");
+		self::await("blocked reservation", fn() => self::blocked() !== null);
+		proc_terminate($this->worker, SIGTERM);
+		usleep(300_000);
+		self::$root->rollback();
+		self::assertSame("ai|none|0|raw the gate is stuck", self::record());
+	}
+
+	/** The database is held up at a stop. Four flags are stored once it is free again, or said to be lost before the grace of 10 seconds ends. */
 	#[DataProvider("holds")]
 	public function testAStopKeepsAFlaggedAnswerTrying(float $held, string $record, int $lost) : void{
 		self::says(["safety" => "distress"], self::USAGE, "end_turn", 1);
 		$this->start();
-		self::submit("i cannot go on");
-		self::await("request", fn() => self::requests() !== []);
+		foreach([1, 2, 3, 4] as $n){
+			self::submit("i cannot go on", $n);
+		}
+		self::await("four requests", fn() => count(self::requests()) === 4);
 		self::$root->begin_transaction();
 		self::$root->query("SELECT 1 FROM feedback_conversation FOR UPDATE");
 		self::await("blocked answer", fn() => self::blocked() !== null);
@@ -303,15 +320,15 @@ final class WorkerRulesTest extends WorkerCase{
 		$this->end(SIGTERM);
 		self::assertLessThan(10, microtime(true) - $stopped);
 		self::sweep(130);
-		self::assertSame($record, self::record());
+		self::assertSame("4 $record", self::one("SELECT CONCAT_WS(' ', COUNT(*), GROUP_CONCAT(DISTINCT source, '|', safety)) FROM feedback_record"));
 		self::assertSame($lost, substr_count(self::log(), '"status":"a safety flag was lost at a stop"'));
 		self::assertStringEndsWith("\"status\":\"stopped\"}\n", self::log());
 	}
 
 	/** @return iterable<string, array{float, string, int}> */
 	public static function holds() : iterable{
-		yield "for 3 s" => [3, "safety|distress|1|raw i cannot go on", 0];
-		yield "past the grace" => [20, "plain|none|0|raw i cannot go on", 1];
+		yield "for 3 s" => [3, "safety|distress", 0];
+		yield "past the grace" => [20, "plain|none", 4];
 	}
 
 	/** With no key to use it still beats, sweeps and purges, and it never sends a real key to another address. */
