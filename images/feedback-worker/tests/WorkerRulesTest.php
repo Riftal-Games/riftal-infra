@@ -7,6 +7,7 @@ namespace riftal\infra\feedback\tests;
 use mysqli;
 use PHPUnit\Framework\Attributes\DataProvider;
 use riftal\infra\feedback\KeyFile;
+use riftal\infra\feedback\Webhook;
 
 /** Spec 040 sections 7, 11 and 13 and acceptance criteria 4 to 8, 20 and 25, each from the worker's side. */
 final class WorkerRulesTest extends WorkerCase{
@@ -423,13 +424,14 @@ final class WorkerRulesTest extends WorkerCase{
 	}
 
 	/**
-	 * Every timed task is stuck while a reply waits. The worker reads it after
-	 * the first of them, since after two its 12 seconds would be over.
+	 * Every timed task and the alert's read are stuck while a reply waits. The
+	 * worker reads it after the first of them, since after two its 12 seconds
+	 * would be over.
 	 */
 	public function testStuckTasksHoldUpNoReply() : void{
 		self::says([]);
 		self::hold();
-		$this->start();
+		$this->start(KeyFile::TEST_KEY, 1, Webhook::TEST_ADDRESS);
 		// The timed tasks run together every 5 seconds from the heartbeat. A request made just before the next run has most of its 12 seconds left for them to be stuck in.
 		self::await("a moment before the next run", function() : bool{
 			$into = microtime(true) - (float) self::one("SELECT UNIX_TIMESTAMP(heartbeat_at) FROM feedback_control");
@@ -438,7 +440,7 @@ final class WorkerRulesTest extends WorkerCase{
 		self::submit("the gate is stuck");
 		self::await("request", fn() => self::requests() !== []);
 		self::whileLocked("feedback_control", static function(mysqli $other) : void{
-			$other->query("LOCK TABLES feedback_conversation WRITE");
+			$other->query("LOCK TABLES feedback_conversation WRITE, feedback_record WRITE");
 			self::release();
 			self::await("read reply", fn() => str_contains(self::log(), "database busy"));
 		});

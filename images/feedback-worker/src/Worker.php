@@ -86,6 +86,8 @@ final class Worker{
 				&& $this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]))
 				&& $this->every("heartbeat", 5, $this->heartbeat(...))
 				&& $this->every("claim", 0.25, $this->claim(...));
+			// Before the alerts, whose own database call can hold the pass up for as long as a task above did.
+			$this->transport->tick();
 			$this->alerts->step($this->stopAt === null);
 			$this->calls = array_values(array_filter($this->calls, static fn(Fiber $call) : bool => !$call->isTerminated()));
 			$this->transport->tick();

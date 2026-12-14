@@ -12,7 +12,7 @@ use function is_array;
 use function json_decode;
 use function json_encode;
 use function max;
-use function microtime;
+use function hrtime;
 use const JSON_THROW_ON_ERROR;
 
 /**
@@ -45,7 +45,8 @@ final class Alerts{
 
 	/** @param float $scale divides every spacing, and only the canary webhook allows more than 1 */
 	public function __construct(private readonly Database $database, private readonly Webhook $webhook, private readonly Log $log, private readonly float $scale = 1.0, ?Closure $clock = null){
-		$this->clock = $clock ?? static fn() : float => microtime(true);
+		// Monotonic, so that a clock set back cannot put an alert off.
+		$this->clock = $clock ?? static fn() : float => hrtime(true) / 1e9;
 	}
 
 	/** One pass: reads the webhook file, starts what is due and moves the posts on. */
@@ -120,6 +121,7 @@ final class Alerts{
 		[$items] = $this->database->call("feedback_alert_next", [], 1);
 		$records = $items === null ? null : json_decode($items, true);
 		if(!is_array($records) || $records === []){
+			$this->succeed("alert");
 			$this->after("alert", 1);
 			return;
 		}
@@ -155,6 +157,7 @@ final class Alerts{
 			$this->after("probe", self::PROBE);
 			return;
 		}
+		$this->probed = false;
 		$this->fail("probe", "not read");
 		$this->after("probe", self::RETRY);
 	}

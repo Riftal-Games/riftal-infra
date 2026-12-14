@@ -29,8 +29,8 @@ final class Webhook{
 
 	private const ADDRESS = '~\Ahttps://(?:(?:canary\.|ptb\.)?discord(?:app)?\.com)(/api(?:/v\d+)?/webhooks/\d+/[\w-]+)\z~';
 
-	/** The most a rate limit's answer can put a retry off, in seconds. */
-	private const LONGEST_WAIT = 900;
+	/** The most a rate limit's answer can put a retry off, in seconds. Older versions of Discord's API name the wait in milliseconds. */
+	private const LONGEST_WAIT = 120;
 
 	private ?string $url = null;
 	private bool $test = false;
@@ -85,7 +85,8 @@ final class Webhook{
 			return [false, 0.0];
 		}
 		try{
-			$response = $this->transport->sendRequest(new Request($json === null ? "GET" : "POST", $this->url,
+			// Without wait=true a message Discord does not save still answers with success.
+			$response = $this->transport->sendRequest(new Request($json === null ? "GET" : "POST", $json === null ? $this->url : "$this->url?wait=true",
 				["Content-Type" => "application/json", "User-Agent" => "riftal-feedback-worker"], $json));
 			$status = $response->getStatusCode();
 			$wait = $status === 429 ? self::wait($response->getHeaderLine("Retry-After"), substr((string) $response->getBody(), 0, 4096)) : 0.0;
@@ -95,7 +96,8 @@ final class Webhook{
 		return [intdiv($status, 100) === 2, $wait];
 	}
 
-	private static function wait(string $header, string $body) : float{
+	/** @param string $header the Retry-After header, seconds */
+	public static function wait(string $header, string $body) : float{
 		$answer = json_decode($body, true);
 		$seconds = is_array($answer) ? $answer["retry_after"] ?? null : null;
 		$seconds = is_int($seconds) || is_float($seconds) ? $seconds : (preg_match('/\A\d+(\.\d+)?\z/', $header) === 1 ? (float) $header : 0.0);

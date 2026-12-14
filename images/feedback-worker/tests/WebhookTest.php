@@ -27,6 +27,16 @@ final class WebhookTest extends TestCase{
 		rmdir($folder);
 	}
 
+	/** Discord names the wait in seconds, or in milliseconds in older versions, and no answer puts a retry off past 2 minutes. */
+	public function testARateLimitsWait() : void{
+		self::assertSame(1.5, Webhook::wait("", '{"retry_after":1.5}'));
+		self::assertSame(3.0, Webhook::wait("3", "not json"));
+		self::assertSame(120.0, Webhook::wait("", '{"retry_after":1500}'));
+		self::assertSame(120.0, Webhook::wait("9999999", ""));
+		self::assertSame(0.0, Webhook::wait("-4", '{"retry_after":-2}'));
+		self::assertSame(0.0, Webhook::wait("x", '{"retry_after":"x"}'));
+	}
+
 	/** @return iterable<string, array{string, bool}> */
 	public static function addresses() : iterable{
 		yield "discord.com" => ["https://discord.com/api/webhooks/123/abc-DEF_9", true];

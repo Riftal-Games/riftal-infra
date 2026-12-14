@@ -38,7 +38,7 @@ final class AlertsTest extends WorkerCase{
 		self::distress(self::WORDS);
 		self::await("alert", fn() => self::alerted());
 		self::assertCount(1, self::posts());
-		self::assertSame(self::PATH, self::posts()[0]["path"]);
+		self::assertSame(self::PATH . "?wait=true", self::posts()[0]["path"]);
 		self::assertSame(self::FIXED, json_decode(self::posts()[0]["body"], true));
 		self::assertSame([], self::requests());
 		self::assertStringNotContainsString("xqzv", self::log() . self::posts()[0]["body"]);
@@ -52,7 +52,7 @@ final class AlertsTest extends WorkerCase{
 		self::distress(self::WORDS);
 		self::await("three tries", fn() => count(self::posts()) >= 3);
 		self::assertSame("1", self::one("SELECT notified_at IS NULL AND unsent_since IS NOT NULL FROM feedback_record"));
-		self::discord(204, "");
+		self::discord(200, ["id" => "1"]);
 		self::await("alert", fn() => self::alerted());
 		$at = array_column(self::posts(), "at");
 		foreach(array_keys($at) as $i){
@@ -77,7 +77,7 @@ final class AlertsTest extends WorkerCase{
 		$this->start("", 0, Webhook::TEST_ADDRESS);
 		self::distress(self::WORDS);
 		self::await("first try", fn() => count(self::posts()) === 1);
-		self::discord(204, "");
+		self::discord(200, ["id" => "1"]);
 		self::await("alert", fn() => self::alerted());
 		[$first, $second] = array_column(self::posts(), "at");
 		self::assertGreaterThan(2.9, $second - $first);
@@ -86,12 +86,12 @@ final class AlertsTest extends WorkerCase{
 
 	/** Discord has the post and the answer is lost: a second alert is better than none. */
 	public function testALostAnswerIsPostedAgain() : void{
-		self::discord(204, "", 100);
+		self::discord(200, ["id" => "1"], 100);
 		$this->start("", 0, Webhook::TEST_ADDRESS);
 		self::distress(self::WORDS);
 		self::await("two tries", fn() => count(self::posts()) >= 2);
 		self::assertSame("1", self::one("SELECT notified_at IS NULL FROM feedback_record"));
-		self::discord(204, "");
+		self::discord(200, ["id" => "1"]);
 		self::await("alert", fn() => self::alerted());
 	}
 
@@ -143,7 +143,7 @@ final class AlertsTest extends WorkerCase{
 		$beat = self::one("SELECT heartbeat_at FROM feedback_control");
 		self::await("heartbeat", fn() => self::one("SELECT heartbeat_at FROM feedback_control") !== $beat);
 		self::assertNull(self::one("SELECT alert_ok_at FROM feedback_control"));
-		self::discord(204, "");
+		self::discord(200, ["id" => "1"]);
 		self::await("stamp", fn() => self::one("SELECT alert_ok_at IS NOT NULL FROM feedback_control") === "1");
 		self::assertSame(["GET"], array_unique(array_column(self::sent(), "method")));
 		self::assertSame(self::PATH, self::sent()[0]["path"]);

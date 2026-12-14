@@ -64,7 +64,7 @@ abstract class WorkerCase extends TestCase{
 		@mkdir(self::$folder . "/key", 0700);
 		touch(self::$folder . "/requests");
 		touch(self::$folder . "/discord/requests");
-		self::discord(204, "");
+		self::discord(200, ["id" => "1"]);
 		self::$root->query("UPDATE feedback_control SET alert_ok_at = NULL, alert_unsent_since = NULL");
 	}
 
