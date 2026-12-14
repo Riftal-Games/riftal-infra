@@ -21,7 +21,8 @@ COMPOSER_SHA256=f446ea719708bb85fcbf4ef18def5d0515f1f9b4d703f6d820c9c1656e10a2f2
 # test, where it failed, and the worker's own messages and log lines.
 SHOWN='^(PHPUnit [0-9]|Runtime: |Time: |OK |Tests: |[.DEFINRSW]+( +[0-9]+ / |$)|[0-9]+\) riftal\\|/work/worker/|RuntimeException: |no [a-z0-9 -]+ in [0-9]+ s;|\{"at":")'
 
-work="$(mktemp -d)"
+# Inside the checkout, so that CI's last step removes it after a cancelled run too.
+work="$(mktemp -d -p "$(cd "$1" && pwd)")"
 trap 'rm -rf "$work"' EXIT
 
 mkdir "$work/worker"
