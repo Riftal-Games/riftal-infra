@@ -154,6 +154,7 @@ final class Worker{
 			$call = new Fiber(fn() => $this->work((string) $turn, (string) $claim, $probe));
 			$this->calls[] = $call;
 			$call->start();
+			$this->transport->tick();
 		}
 	}
 
@@ -240,6 +241,8 @@ final class Worker{
 				$failed = $this->answer($turn, $claim, $checked);
 			}catch(mysqli_sql_exception $e){
 				$failed = "mysql {$e->getCode()}";
+				// A settle the database refuses too ends this call before $refused is set after it, and a person has to read the words.
+				$refused = true;
 				$this->log->write("a safety flag was refused by the database", ["turn" => $turn, "error" => $failed]);
 			}
 			unset($this->flagged[$turn]);

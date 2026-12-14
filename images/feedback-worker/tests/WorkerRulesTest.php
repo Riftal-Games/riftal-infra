@@ -81,6 +81,7 @@ final class WorkerRulesTest extends WorkerCase{
 		$this->start();
 		self::submit("he is here");
 		self::assertSame($record, self::record());
+		self::settled();
 		self::assertSame("10990", self::one("SELECT charged FROM feedback_attempt"));
 		self::await("log line", fn() => str_contains(self::log(), $log));
 		self::assertStringNotContainsString("he is here", self::log());
@@ -389,6 +390,9 @@ final class WorkerRulesTest extends WorkerCase{
 		self::$root->rollback();
 		self::sweep(130);
 		self::assertSame("4 $record", self::one("SELECT CONCAT_WS(' ', COUNT(*), GROUP_CONCAT(DISTINCT source, '|', safety)) FROM feedback_record"));
+		if($table !== "feedback_conversation"){
+			self::assertSame("4", self::one("SELECT COUNT(*) FROM feedback_attempt WHERE settled_at IS NOT NULL AND charged = reserved"));
+		}
 		self::assertSame($lost, substr_count(self::log(), '"status":"a safety flag was lost at a stop"'));
 		self::assertStringEndsWith("\"status\":\"stopped\"}\n", self::log());
 	}
@@ -426,6 +430,11 @@ final class WorkerRulesTest extends WorkerCase{
 		self::says([]);
 		self::hold();
 		$this->start();
+		// The timed tasks run together every 5 seconds from the heartbeat. A request made just before the next run has most of its 12 seconds left for them to be stuck in.
+		self::await("a moment before the next run", function() : bool{
+			$into = microtime(true) - (float) self::one("SELECT UNIX_TIMESTAMP(heartbeat_at) FROM feedback_control");
+			return $into > 4.0 && $into < 4.6;
+		});
 		self::submit("the gate is stuck");
 		self::await("request", fn() => self::requests() !== []);
 		self::whileLocked("feedback_control", static function(mysqli $other) : void{
