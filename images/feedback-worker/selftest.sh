@@ -20,6 +20,11 @@ COMPOSER_SHA256=f446ea719708bb85fcbf4ef18def5d0515f1f9b4d703f6d820c9c1656e10a2f2
 NAME="riftal_smoke_feedback_${GITHUB_RUN_ID:-0}_$$"
 SCHEMA=riftal_smoke_feedback
 
+# riftal-game is private, this log is public, and a failed assertion prints what
+# it compared. So of PHPUnit's lines only these are shown: results, the failed
+# test, where it failed, and the worker's own messages and log lines.
+SHOWN='^(PHPUnit [0-9]|Runtime: |Time: |OK |Tests: |[.DEFINRSW]+( +[0-9]+ / |$)|[0-9]+\) riftal\\|/work/worker/|RuntimeException: |no [a-z0-9 -]+ in [0-9]+ s;|\{"at":")'
+
 work="$(mktemp -d)"
 cleanup() {
   docker rm -f -v "$NAME" >/dev/null 2>&1 || true
@@ -54,8 +59,13 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 [ -n "$ready" ] || { docker logs --tail 30 "$NAME"; printf '::error::MySQL did not answer within 90 s\n'; exit 1; }
-for migration in "$sql"/migrations/*.sql; do root <"$migration" >/dev/null; done
-root <"$sql/grants.sql"
+for file in "$sql"/migrations/*.sql "$sql/grants.sql"; do
+  # MySQL's message quotes the statement, so only its number and line are shown.
+  root <"$file" >/dev/null 2>"$work/error" || {
+    printf '::error::%s: %s\n' "${file##*/}" "$(grep -oE 'ERROR [0-9]+ \(\w+\) at line [0-9]+' "$work/error")"
+    exit 1
+  }
+done
 for login in feedback feedback_worker; do
   root -e "CREATE USER '$login'@'%' IDENTIFIED BY '$login'; GRANT riftal_role_$login TO '$login'@'%'; SET DEFAULT ROLE ALL TO '$login'@'%'"
 done
@@ -63,4 +73,5 @@ done
 docker run --rm -m 1g --cpus 2 --network "container:$NAME" -v "$work:/work:ro" -w /work/worker \
   -e GAME_PHAR=/work/RiftalFeedback.phar -e MYSQL_HOST=127.0.0.1 -e MYSQL_DATABASE="$SCHEMA" \
   -e RIFTAL_DB_PASSWORD_FEEDBACK_WORKER=feedback_worker --entrypoint php "$CORE_IMAGE" \
-  vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result --fail-on-all-issues --display-all-issues tests
+  vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result --fail-on-all-issues --display-all-issues tests 2>&1 |
+  grep -E "$SHOWN"

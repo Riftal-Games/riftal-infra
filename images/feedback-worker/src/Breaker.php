@@ -10,6 +10,7 @@ use function array_slice;
 use function count;
 use function gmdate;
 use function microtime;
+use function min;
 use const INF;
 
 /**
@@ -24,9 +25,15 @@ final class Breaker{
 	private const FAILURES = 5;
 	private const OF_LAST = 10;
 
+	/** Seconds after failed calls. Each failed probe doubles the wait, since each costs its whole reservation. */
+	private const FIRST_WAIT = 120;
+	private const LONGEST_WAIT = 1800;
+
 	public ?string $reason = null;
 
 	private float $until = 0.0;
+
+	private int $wait = self::FIRST_WAIT;
 
 	/** @var list<bool> whether each of the last calls succeeded */
 	private array $recent = [];
@@ -72,7 +79,8 @@ final class Breaker{
 	public function failed(bool $probe) : void{
 		$this->note(false);
 		if($probe || count($this->recent) - count(array_filter($this->recent)) >= self::FAILURES){
-			$this->open("api_errors", 120);
+			$this->open("api_errors", $this->wait);
+			$this->wait = min(2 * $this->wait, self::LONGEST_WAIT);
 			$this->recent = [];
 		}
 	}
@@ -94,6 +102,7 @@ final class Breaker{
 	private function close() : void{
 		$this->reason = null;
 		$this->until = 0.0;
+		$this->wait = self::FIRST_WAIT;
 		$this->recent = [];
 	}
 }
