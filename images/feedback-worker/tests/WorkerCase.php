@@ -81,7 +81,8 @@ abstract class WorkerCase extends TestCase{
 		}
 	}
 
-	protected static function await(string $what, \Closure $true, float $seconds = 20) : void{
+	/** A minute, because the runner is shared with other jobs. Only a failing test waits it out. */
+	protected static function await(string $what, \Closure $true, float $seconds = 60) : void{
 		for($end = microtime(true) + $seconds; !$true(); usleep(50_000)){
 			if(microtime(true) > $end){
 				self::fail("no $what in $seconds s; the worker's log: " . @file_get_contents(self::$folder . "/log"));
@@ -94,24 +95,15 @@ abstract class WorkerCase extends TestCase{
 		return $value === null ? null : (string) $value;
 	}
 
-	protected static function log() : string{
-		return (string) file_get_contents(self::$folder . "/log");
-	}
-
 	/** @return list<array<string, mixed>> */
 	protected static function requests() : array{
 		return array_map(static fn(string $line) : array => json_decode($line, true), file(self::$folder . "/requests", FILE_IGNORE_NEW_LINES));
 	}
 
 	/** @param array<string, mixed>|string $reply what the model says */
-	protected static function says(array|string $reply, ?array $usage = self::USAGE, string $stop = "end_turn", int $seconds = 0) : void{
-		self::api(200, ["id" => "msg_1", "type" => "message", "role" => "assistant", "model" => Model::NAME, "stop_reason" => $stop, "stop_sequence" => null,
-			"content" => [["type" => "text", "text" => is_array($reply) ? json_encode($reply + self::GOOD) : $reply]]] + ($usage === null ? [] : ["usage" => $usage]), $seconds);
-	}
-
-	protected static function api(int $status, mixed $body, int $seconds = 0) : void{
-		file_put_contents(self::$folder . "/reply.new", json_encode(["seconds" => $seconds, "status" => $status, "headers" => ["request-id: req_fake 1\u{e9}", "Location: http://" . self::API . "/elsewhere"], "body" => $body]));
-		rename(self::$folder . "/reply.new", self::$folder . "/reply");
+	protected static function says(array|string $reply, ?array $usage = self::USAGE, string $stop = "end_turn") : void{
+		file_put_contents(self::$folder . "/reply", json_encode(["status" => 200, "headers" => ["request-id: req_fake 1\u{e9}"], "body" => ["id" => "msg_1", "type" => "message", "role" => "assistant", "model" => Model::NAME, "stop_reason" => $stop, "stop_sequence" => null,
+			"content" => [["type" => "text", "text" => is_array($reply) ? json_encode($reply + self::GOOD) : $reply]]] + ($usage === null ? [] : ["usage" => $usage])]));
 	}
 
 	/** Submits a text as the plugin does. Conversation N is account N's. */

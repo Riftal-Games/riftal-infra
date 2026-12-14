@@ -3,8 +3,7 @@
 /*
  * A stand-in for the Messages API: php api.php <address> <folder>. The core
  * image's PHP has no `php -S`. <folder>/reply holds the next answer as JSON:
- * seconds to wait, status, headers and body. <folder>/requests gains a line
- * for each request.
+ * status, headers and body. <folder>/requests gains a line for each request.
  */
 
 declare(strict_types=1);
@@ -33,7 +32,6 @@ while(true){
 	$reply = json_decode((string) file_get_contents("$folder/reply"), true);
 	$body = (string) stream_get_contents($socket, (int) $length[1]);
 	file_put_contents("$folder/requests", json_encode(["path" => $path[1], "key" => $key[1], "body" => $body]) . "\n", FILE_APPEND | LOCK_EX);
-	sleep($reply["seconds"]);
 	$text = is_string($reply["body"]) ? $reply["body"] : (string) json_encode($reply["body"]);
 	$lines = ["HTTP/1.1 {$reply["status"]} Fake", "Content-Type: application/json", "Content-Length: " . strlen($text), "Connection: close", ...$reply["headers"]];
 	fwrite($socket, implode("\r\n", $lines) . "\r\n\r\n$text");

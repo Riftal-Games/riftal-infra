@@ -23,7 +23,6 @@ use function implode;
 use function in_array;
 use function intdiv;
 use function microtime;
-use function pcntl_signal_dispatch;
 use function preg_replace;
 use function rtrim;
 use function strrchr;
@@ -70,26 +69,28 @@ final class Worker{
 		$this->breaker = new Breaker();
 	}
 
-	/** Counted from the last statement's start, since a stop that comes during one is seen only at its end. */
+	/** Counted from before the statement it came during, or from now when none was running. */
 	public function stop() : void{
-		$this->stopAt ??= $this->database->began + $this->stopSeconds;
+		$this->stopAt ??= $this->database->listened + $this->stopSeconds;
 		$this->database->hurry($this->stopAt);
 	}
 
 	public function run() : void{
 		$this->log->write("started");
 		while($this->stopAt === null || $this->calls !== [] && microtime(true) < $this->stopAt){
-			pcntl_signal_dispatch();
+			$this->database->listen();
 			$this->every("key", 60, $this->readKey(...));
-			$this->every("sweep", 5, fn() => $this->database->call("feedback_sweep", [$this->model->number("seconds", "turn_sweep"), $this->model->number("seconds", "question_sweep")]));
-			$this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]));
-			$this->every("heartbeat", 5, $this->heartbeat(...));
-			$this->every("claim", 0.25, $this->claim(...));
+			// The first one a stuck database holds up ends them for this pass, or the replies that wait would time out.
+			$this->every("sweep", 5, fn() => $this->database->call("feedback_sweep", [$this->model->number("seconds", "turn_sweep"), $this->model->number("seconds", "question_sweep")]))
+				&& $this->every("purge", 3600, fn() => $this->database->call("feedback_purge", [$this->model->number("purge_days")]))
+				&& $this->every("heartbeat", 5, $this->heartbeat(...))
+				&& $this->every("claim", 0.25, $this->claim(...));
 			$this->calls = array_values(array_filter($this->calls, static fn(Fiber $call) : bool => !$call->isTerminated()));
+			$this->transport->tick();
 			foreach($this->calls as $call){
 				$call->resume();
+				$this->transport->tick();
 			}
-			$this->transport->tick();
 			usleep(20_000);
 		}
 		foreach($this->flagged as $turn => $_){
@@ -100,11 +101,11 @@ final class Worker{
 		$this->log->write("stopped");
 	}
 
-	/** Runs $task when it is due. One the database refused runs again after 5 seconds. */
-	private function every(string $name, float $seconds, Closure $task) : void{
+	/** Runs $task when it is due, again after 5 seconds when it failed. False when the database was stuck or away. */
+	private function every(string $name, float $seconds, Closure $task) : bool{
 		$now = microtime(true);
 		if($now < ($this->due[$name] ?? 0)){
-			return;
+			return true;
 		}
 		$this->due[$name] = $now + $seconds;
 		try{
@@ -112,7 +113,9 @@ final class Worker{
 		}catch(DatabaseBusy | mysqli_sql_exception $e){
 			$this->due[$name] = $now + 5;
 			$this->log->write("$name failed", ["error" => "mysql {$e->getCode()}"]);
+			return !$e instanceof DatabaseBusy;
 		}
+		return true;
 	}
 
 	private function readKey() : void{
@@ -221,29 +224,44 @@ final class Worker{
 			$this->trip($e, $probe);
 		}
 		$ms = intdiv(hrtime(true) - $started, 1_000_000);
-		$request = $request === null ? null : substr((string) preg_replace('/[^\w-]/', "", $request), 0, 64);
 		$cost = $tokens === null ? null : Model::cost(...$tokens);
-		[$settled] = $this->persist($turn, fn() => $this->database->call("feedback_settle", [$attempt, $cost, ...($tokens ?? [null, null, null, null]), $request, $error], 1));
 		if($cost > $reserved){
 			$this->breaker->openUntilRestart("over_reserve");
 		}
+		// Before the content, which a refusal or a cut-off reply leaves unfinished.
+		$stop = $reply->stopReason ?? null;
+		$checked = $stop !== "end_turn" ? null : Reply::read(implode("", array_map(static fn(object $block) : string => $block->text ?? "", $reply->content ?? [])), $this->model->schema);
+		$flagged = ($checked->fields["safety"] ?? "none") !== "none";
+		$failed = null;
+		if($flagged){
+			// Before the settle, whose rows every other call locks too.
+			$this->flagged[$turn] = true;
+			try{
+				$failed = $this->answer($turn, $claim, $checked);
+			}catch(mysqli_sql_exception $e){
+				$failed = "mysql {$e->getCode()}";
+				$this->log->write("a safety flag was refused by the database", ["turn" => $turn, "error" => $failed]);
+			}
+			unset($this->flagged[$turn]);
+		}
+		$request = $request === null ? null : substr((string) preg_replace('/[^\w-]/', "", $request), 0, 64);
+		[$settled] = $this->persist($turn, fn() => $this->database->call("feedback_settle", [$attempt, $cost, ...($tokens ?? [null, null, null, null]), $request, $error], 1));
 		[$input, $write, $read, $output] = $tokens ?? [null, null, null, null];
 		$this->log->write("call $settled", ["turn" => $turn, "error" => $error, "request" => $request, "ms" => $ms,
 			"input" => $input, "cache_write" => $write, "cache_read" => $read, "output" => $output]);
-		if($reply === null){
-			return $error;
+		if($reply === null || $flagged){
+			// A person has to read the words of a flag the database refused.
+			$refused = $failed !== null;
+			return $failed ?? $error;
 		}
-		// Before the content, which a refusal or a cut-off reply leaves unfinished.
-		$stop = $reply->stopReason ?? null;
 		if($stop !== "end_turn"){
 			$refused = $stop === "refusal";
 			return $refused || $stop === "max_tokens" ? $stop : "stop_reason";
 		}
-		return $this->answer($turn, $claim, implode("", array_map(static fn(object $block) : string => $block->text ?? "", $reply->content)));
+		return $this->answer($turn, $claim, $checked);
 	}
 
-	private function answer(string $turn, string $claim, string $text) : ?string{
-		$reply = Reply::read($text, $this->model->schema);
+	private function answer(string $turn, string $claim, ?Reply $reply) : ?string{
 		if($reply === null){
 			return "unreadable_reply";
 		}
@@ -255,14 +273,10 @@ final class Worker{
 		if($f["safety"] === "none" && $personal !== 1 && ($personal === null || $f["verdict"] === null)){
 			return "unreadable_reply";
 		}
-		if($f["safety"] !== "none"){
-			$this->flagged[$turn] = true;
-		}
 		// Sent again until the database takes it: a plain record would lose a flag.
 		[$outcome] = $this->persist($turn, fn() => $this->database->call("feedback_answer", [$turn, $claim, $f["verdict"], $f["kind"], $f["ask"], $f["summary"],
 			$f["severity"], $f["area"], $f["language"], (int) $personal, $f["safety"], (int) $f["injection"],
 			$this->model->number("calls", "questions"), $this->model->number("seconds", "abuse_block")], 1));
-		unset($this->flagged[$turn]);
 		$this->log->write("answered, $outcome", ["turn" => $turn]);
 		return null;
 	}

@@ -19,6 +19,7 @@ use function file_get_contents;
 use function file_put_contents;
 use function fopen;
 use function getenv;
+use function intdiv;
 use function json_encode;
 use function mkdir;
 use function str_repeat;
@@ -58,7 +59,8 @@ final class PartsTest extends TestCase{
 		self::assertSame(1, Model::cost(0, 0, 1, 0));
 		$model = self::model();
 		$empty = $model->reservation("");
-		self::assertGreaterThan(20_480 + 2_500, $empty);
+		$bytes = strlen($model->system) + strlen((string) file_get_contents("phar://" . getenv("GAME_PHAR") . "/resources/schema.json"));
+		self::assertSame(intdiv(($bytes + 1_000) * 25 + 9, 10) + 20_480, $empty);
 		self::assertSame($empty + 5_000, $model->reservation(str_repeat("\u{1f600}", 500)));
 	}
 
