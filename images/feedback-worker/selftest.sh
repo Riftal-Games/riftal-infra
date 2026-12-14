@@ -76,3 +76,5 @@ docker run --rm -m 1g --cpus 2 --network "container:$NAME" -v "$work:/work:ro" -
   -e RIFTAL_DB_PASSWORD_FEEDBACK_WORKER=feedback_worker --entrypoint php "$CORE_IMAGE" \
   vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result --fail-on-all-issues --display-all-issues tests 2>&1 |
   grep -E "$SHOWN"
+
+bash "$here/report-selftest.sh" "$NAME" "$SCHEMA" "$here/../../deploy/feedback-report.sh"

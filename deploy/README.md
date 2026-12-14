@@ -511,6 +511,19 @@ MYSQL_PASSWORD="$RIFTAL_DB_PASSWORD_CENSUS" docker run --rm -m 1g --cpus 1 --net
 `rare-census-fixture.sql`, a copy of the tables, and item bytes the pinned core
 wrote.
 
+## Feedback report
+
+`feedback-report.sh [days]` prints the feedback records of the last `days` days
+(7 by default), as the root login of the `migrate` service:
+`dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7`.
+Safety records come first, one line for each account with its count and the
+name it writes under, then its texts with whether each was alerted, how it was
+flagged and the names it mentions. A safety record that no alert covers is
+listed whatever its age. Every text and name is cleaned again before it is
+printed, so a line holds one record and no control, format or separator
+character. `images/feedback-worker/report-selftest.sh` runs it against the
+migrations' own schema inside `images/feedback-worker/selftest.sh`.
+
 ## Grants REVOKE check
 
 `grants-revoke-check.sh <new-grants.sql> <release-tag> [<tag>=<grants.sql> ...]`
@@ -1142,12 +1155,12 @@ container on it never runs without an explicit command, which replaces that
 default. All of it is owned by root,
 scripts 0555, other files 0444, directories 0755.
 
-- `/opt/riftal/ops/`, which mirrors this repository's paths: the 15 scripts of
+- `/opt/riftal/ops/`, which mirrors this repository's paths: the 16 scripts of
   `HOST_SCRIPTS` (`deploy/backup.sh`, `backup-loop.sh`, `restore.sh`, `wipe.sh`,
   `wipe-volumes.sh`, `wipe-check.sh`, `wipe-lib.sh`, `binlog-check.sh`,
   `custody-alert-check.sh`, `grants-revoke-check.sh`, `write-latency-probe.sh`,
-  `write-latency-check.sh`, `rare-census.sh`, `migrations/run-migrations.sh`
-  and `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
+  `write-latency-check.sh`, `rare-census.sh`, `feedback-report.sh`,
+  `migrations/run-migrations.sh` and `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
   `deploy/*.md` that git tracks at the commit (an untracked file is never
   carried), `migrations/README.md`, `images/README.md` and
   `designer/levels/<zone>.lock.json` for every lock.
