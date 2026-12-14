@@ -203,8 +203,11 @@ Before it:
    <n> world volume(s) rebuilt` (`restore.sh:208`), `<n>` the count in the
    manifest's `world_volumes:`.
 3. Run `../migrations/run-migrations.sh`, which every restore needs for its
-   grants and logins (`README.md`, Restore). The directories it is given
-   decide where the window goes:
+   grants and logins (`README.md`, Restore). For a release whose ops image was
+   built before the feedback logins were skipped when their roles are absent,
+   run it from that release's own tree: this tree's compose gives `migrate`
+   two passwords that the older script refuses (`../migrations/README.md`).
+   The directories it is given decide where the window goes:
    - To retry, the `MIGRATIONS_DIR` and `GRANTS_FILE` of the riftal-game
      commit the release tag's plugins were built from, once the cause of the
      failure is found and fixed. That run is the entry's step 3 again, its

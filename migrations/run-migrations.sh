@@ -346,9 +346,16 @@ if [[ " ${logins[*]-} " == *" census "* ]]; then
 fi
 
 # The production compose hands every migrate the feedback logins' passwords. A
-# release whose grants.sql does not yet create their roles is deployed and
-# rolled back with the same compose, so for these two a missing role is skipped
-# with a notice. Any other login without a role stops the run.
+# release whose grants.sql does not create their roles is deployed with the
+# same compose, so for these two, and only when no account of the role's name
+# exists at all, the login is skipped with a notice. Any other login without a
+# role stops the run, and so does an account of that name that is not a locked
+# role.
+#
+# This is the script of the ops image it runs from. An image built before this
+# check still stops at the missing role, so a release built earlier has its
+# `migrate` run from that release's own tree (deploy/ROLLOUT.md, "When a
+# restore is a rollback", step 3).
 optional_logins=" feedback feedback_worker "
 provisioned=()
 for login in "${logins[@]+"${logins[@]}"}"; do
@@ -356,7 +363,8 @@ for login in "${logins[@]+"${logins[@]}"}"; do
   # CREATE ROLE makes a locked account with no password, which is what tells
   # a role apart from a login that merely carries the role's name.
   if [ "$(run_sql -e "SELECT COUNT(*) FROM mysql.user WHERE User='$role' AND Host='%' AND account_locked='Y' AND authentication_string=''")" != "1" ]; then
-    if [[ "$optional_logins" == *" $login "* ]]; then
+    if [[ "$optional_logins" == *" $login "* ]] \
+       && [ "$(run_sql -e "SELECT COUNT(*) FROM mysql.user WHERE User='$role'")" = "0" ]; then
       echo "skipped login $login: this release's grants.sql creates no role $role"
       continue
     fi

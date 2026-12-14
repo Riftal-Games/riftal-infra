@@ -56,6 +56,8 @@ For each instance:
   - in `deploy/alpha/compose.yaml` and `deploy/production/compose.yaml`, the `image:`
     of each service whose `env_file:` is this instance's `instance.env`, to the
     record's line. An instance that neither file names has no such line.
+  - in `deploy/production/feedback.compose.yaml`, the `image:` of the feedback worker,
+    to the same tag as the instance's, which the lint holds it to.
   - `backup` and `migrate` in `deploy/alpha/compose.yaml`, where needed: both name one
     tag, some `instances/<id>/image` names it, and the records name at most one other
     tag. While only one instance is defined, they move with it.

@@ -1325,8 +1325,12 @@ on the instance. `secrets-check.sh` treats `WEBHOOK` names as credentials with t
 same exception and refuses a webhook address written in a compose file. The overlay
 has its own `feedback.secrets.env.example`, and `migrate` takes
 `RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER`, the instance
-only the first. A release whose `grants.sql` has no role for either login has it
-skipped, with a line saying so, instead of refused.
+only the first. When no account of a feedback login's role name exists, that login
+is skipped with a line saying so, instead of refused; an account of that name that
+is not a locked role is refused. The skip is in `run-migrations.sh`, which runs from
+the ops image, so a release built before it still stops at the missing role. For
+such a release `migrate` runs with that release's own tree, which is also what
+`ROLLOUT.md`, "When a restore is a rollback", step 3, asks for.
 
 ## Secrets outside the repository
 

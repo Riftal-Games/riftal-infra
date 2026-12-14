@@ -91,7 +91,7 @@ docker exec "$CONTAINER" mysql -uroot -pselftest -e \
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=83
+EXPECTED_ASSERTIONS=84
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 # The closing summary lists these titles, so a new section cannot be left out of it.
@@ -571,6 +571,18 @@ if [ "$feedback_ghost_rc" -ne 0 ] && grep -q 'riftal_role_ghost does not exist' 
 else
   fail "expected a refusal naming riftal_role_ghost, got exit $feedback_ghost_rc"
   cat "$LOGS"/out-prov-feedback-ghost.log
+fi
+query riftal_selftest "CREATE USER 'riftal_role_feedback'@'%'"
+feedback_decoy_rc=0
+provision -e RIFTAL_DB_PASSWORD_FEEDBACK="$PW_A" >"$LOGS"/out-prov-feedback-decoy.log 2>&1 || feedback_decoy_rc=$?
+feedback_users="$(query riftal_selftest "SELECT COUNT(*) FROM mysql.user WHERE User = 'feedback'")"
+query riftal_selftest "DROP USER 'riftal_role_feedback'@'%'"
+if [ "$feedback_decoy_rc" -ne 0 ] && [ "$feedback_users" = "0" ] \
+   && grep -q 'riftal_role_feedback does not exist' "$LOGS"/out-prov-feedback-decoy.log; then
+  pass "an account that merely carries the role's name is refused for a feedback login, not skipped"
+else
+  fail "expected a refusal for a plain account named riftal_role_feedback, got exit $feedback_decoy_rc, users=$feedback_users"
+  cat "$LOGS"/out-prov-feedback-decoy.log
 fi
 query riftal_selftest "CREATE ROLE riftal_role_feedback"
 provision -e RIFTAL_DB_PASSWORD_FEEDBACK="$PW_A" >"$LOGS"/out-prov-feedback-role.log 2>&1 || true

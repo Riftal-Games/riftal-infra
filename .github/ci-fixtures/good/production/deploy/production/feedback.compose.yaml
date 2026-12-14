@@ -13,6 +13,7 @@ services:
       MYSQL_PORT: "3306"
       MYSQL_DATABASE: riftal_alpha
       MYSQL_USER: feedback_worker
+      FEEDBACK_STOP_GRACE_SECONDS: "30"
       RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it in the env file}
     volumes:
       # create_host_path is off so a missing folder stops `up` and is not made,
@@ -34,5 +35,6 @@ services:
     healthcheck:
       disable: true
     restart: unless-stopped
+    stop_grace_period: 30s
     mem_limit: 512M
     cpus: 1

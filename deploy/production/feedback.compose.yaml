@@ -11,6 +11,9 @@
 # shared database. The folder's variable lets a self-test point at a throwaway
 # folder; production leaves it unset.
 #
+# The image named here carries the worker's source but not yet the plugin it
+# reads, so started in production the worker would exit and restart in a loop.
+#
 # CI holds this file to the overlay rule of
 # .github/scripts/check_production_compose.py.
 services:
@@ -23,6 +26,7 @@ services:
       MYSQL_PORT: "3306"
       MYSQL_DATABASE: riftal_alpha
       MYSQL_USER: feedback_worker
+      FEEDBACK_STOP_GRACE_SECONDS: "30"
       RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it in the env file}
     volumes:
       # create_host_path is off so a missing folder stops `up` and is not made,
@@ -44,5 +48,8 @@ services:
     healthcheck:
       disable: true
     restart: unless-stopped
+    # The worker ends its own loop four seconds before this, from
+    # FEEDBACK_STOP_GRACE_SECONDS, so the two name the same 30 seconds.
+    stop_grace_period: 30s
     mem_limit: 512M
     cpus: 1

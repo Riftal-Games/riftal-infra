@@ -9,7 +9,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=56
+EXPECTED_ASSERTIONS=57
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -135,6 +135,7 @@ worker_json='[{"Config":{"User":"1000:1000","Healthcheck":{"Test":["NONE"]},"Env
 worker_with() { jq -c "$1" <<<"$worker_json"; }
 accepts "one read-only bind, two tmpfs, 1000:1000, no port, no healthcheck, no foreign name" worker_check "$worker_json"
 refuses "a writable secrets bind" "mounts" worker_check "$(worker_with '.[0].Mounts[0].RW = true')"
+refuses "a second bind, the stand-in phar a test mounts" "mounts" worker_check "$(worker_with '.[0].Mounts += [{"Type":"bind","Destination":"/opt/riftal/plugins/RiftalFeedback.phar","RW":false}]')"
 refuses "a volume at /data" "mounts" worker_check "$(worker_with '.[0].Mounts += [{"Type":"volume","Destination":"/data","RW":true}]')"
 refuses "a published port" "publishes a port" worker_check "$(worker_with '.[0].HostConfig.PortBindings = {"19132/udp":[{"HostPort":"19132"}]}')"
 refuses "the image's healthcheck" "keeps the image's healthcheck" worker_check "$(worker_with 'del(.[0].Config.Healthcheck)')"

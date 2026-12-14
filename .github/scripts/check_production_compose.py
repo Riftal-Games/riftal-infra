@@ -72,6 +72,13 @@ which address and with which flags is check_port_policy.py --production's.
                                   reference, or in the instance's definition,
                                   except RIFTAL_CUSTODY_WEBHOOK_URL on the
                                   instance (ADR 055)
+  PRODUCTION_MOUNT_BIND           a mount on any of the four whose source is a host
+                                  path
+  PRODUCTION_KEY_UNLISTED         a key outside what that service uses, such as
+                                  extends, secrets, configs or volumes_from
+  PRODUCTION_TOP_LEVEL            a top-level key other than services and volumes
+  PRODUCTION_VOLUME_DRIVER        a declared volume with driver_opts or a driver
+                                  other than local
   PRODUCTION_WORKER_PASSWORD      the feedback worker's password on the instance
 
 The file feedback.compose.yaml is judged by its own closed rule instead of the
@@ -82,17 +89,20 @@ four-service rule above. It defines the feedback worker and nothing else
   FEEDBACK_SERVICES               a service other than feedback, or no feedback
   FEEDBACK_KEY                    a key of the service outside the closed list:
                                   image, command, user, environment, volumes,
-                                  healthcheck, restart, mem_limit, cpus
+                                  healthcheck, restart, stop_grace_period,
+                                  mem_limit, cpus
   FEEDBACK_IMAGE                  not the literal image of the instance in
                                   compose.yaml
   FEEDBACK_COMMAND                not the worker's script
   FEEDBACK_USER                   not 1000:1000
   FEEDBACK_RESTART                not unless-stopped
+  FEEDBACK_STOP_GRACE             stop_grace_period not 30s
   FEEDBACK_LIMITS                 no literal memory or CPU limit
   FEEDBACK_HEALTHCHECK            not disabled
   FEEDBACK_ENVIRONMENT            a name or value other than the database's
-                                  host, port, schema and login and the login's
-                                  password as a required variable
+                                  host, port, schema and login, a stop grace of
+                                  30 and the login's password as a required
+                                  variable
   FEEDBACK_VOLUMES                anything but the read-only bind of the secrets
                                   folder, with create_host_path off, and tmpfs
                                   at /data and /plugins
@@ -165,6 +175,7 @@ WORKER_LITERALS = {
     "MYSQL_PORT": "3306",
     "MYSQL_DATABASE": "riftal_alpha",
     "MYSQL_USER": "feedback_worker",
+    "FEEDBACK_STOP_GRACE_SECONDS": "30",
 }
 WORKER_KEYS = (
     "image",
@@ -174,6 +185,7 @@ WORKER_KEYS = (
     "volumes",
     "healthcheck",
     "restart",
+    "stop_grace_period",
     "mem_limit",
     "cpus",
 )
@@ -190,8 +202,21 @@ WORKER_VOLUMES = (
 )
 WORKER_SECRET_ENTRY_RE = re.compile(r"^\$\{" + WORKER_SECRET + r":\?[^}]+\}$")
 CREDENTIAL_NAME_RE = re.compile(r"[A-Za-z0-9_]*(?:API_KEY|WEBHOOK)[A-Za-z0-9_]*")
-REFERENCE_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
+REFERENCE_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 CUSTODY_WEBHOOK = "RIFTAL_CUSTODY_WEBHOOK_URL"
+# Every key a base service may set. Anything else, extends, secrets, configs
+# and volumes_from among them, could bring the secrets folder in.
+SERVICE_KEYS = {
+    "mysql": ("image", "build", "command", "entrypoint", "healthcheck", "environment",
+              "ports", "volumes", "restart", "mem_limit", "cpus"),
+    "instance": ("image", "build", "command", "entrypoint", "healthcheck", "volumes_from",
+                 "env_file", "environment", "ports", "volumes", "depends_on", "stdin_open",
+                 "restart", "stop_grace_period", "mem_limit", "cpus"),
+    "backup": ("image", "build", "environment", "ports", "volumes", "depends_on",
+               "restart", "mem_limit", "cpus"),
+    "migrate": ("image", "build", "command", "environment", "ports", "profiles",
+                "depends_on", "mem_limit", "cpus"),
+}
 
 
 def read_text(path):
@@ -350,11 +375,9 @@ def mount_source(entry):
     return parts[0] if len(parts) > 1 else None
 
 
-def reaches_secrets_folder(source, compose_dir):
-    """Whether a mount source is the folder, one above it or one inside it."""
-    if not source.startswith(("/", ".")):
-        return False
-    absolute = canonical_source(source, compose_dir)
+def reaches_secrets_folder(source):
+    """Whether an absolute mount source is the folder, one above it or one inside it."""
+    absolute = posixpath.normpath(source)
     return (
         absolute == SECRETS_FOLDER
         or SECRETS_FOLDER.startswith(absolute.rstrip("/") + "/")
@@ -362,17 +385,12 @@ def reaches_secrets_folder(source, compose_dir):
     )
 
 
-def canonical_source(source, compose_dir):
-    if not source.startswith("/"):
-        source = posixpath.join(compose_dir.as_posix(), source)
-    path = posixpath.normpath(source)
-    return "/" + path.lstrip("/") if path.startswith("//") else path
-
-
-def lint_credentials(name, service, definition_file, compose_dir, add):
+def lint_credentials(name, service, definition_file, add):
     """What no base service may mount or name, since the secrets folder belongs
     to the feedback worker alone (ADR 067 item 5)."""
     where = f"services.{name}"
+    for key in sorted(set(service) - set(SERVICE_KEYS.get(name, service))):
+        add("PRODUCTION_KEY_UNLISTED", where, f"sets {key}, which this service does not use.")
     for entry in service.get("volumes") or []:
         source = mount_source(entry)
         if source is None:
@@ -383,16 +401,23 @@ def lint_credentials(name, service, definition_file, compose_dir, add):
                 where,
                 f"mounts {source!r}, a source this lint cannot read.",
             )
-        elif reaches_secrets_folder(source, compose_dir):
+        elif source.startswith("/") and reaches_secrets_folder(source):
             add(
                 "PRODUCTION_FEEDBACK_FOLDER",
                 where,
                 f"mounts {source}, which is or holds the feedback secrets folder.",
             )
+        elif "/" in source or source.startswith(("~", ".")):
+            add(
+                "PRODUCTION_MOUNT_BIND",
+                where,
+                f"mounts the host path {source}; only declared volumes are mounted.",
+            )
 
     names = environment_keys(service) | set(REFERENCE_RE.findall(str(service)))
     if name == "instance" and definition_file is not None:
         names |= env_file_keys(definition_file)
+        names |= set(REFERENCE_RE.findall(read_text(definition_file)))
     for found in sorted(n for n in names if CREDENTIAL_NAME_RE.fullmatch(n)):
         if name == "instance" and found == CUSTODY_WEBHOOK:
             continue
@@ -403,9 +428,7 @@ def lint_credentials(name, service, definition_file, compose_dir, add):
             "secrets folder, never an environment variable.",
         )
 
-    if name == "instance" and WORKER_SECRET in set(
-        SECRET_REF_RE.findall(str(service.get("environment") or ""))
-    ) | environment_keys(service):
+    if name == "instance" and WORKER_SECRET in names:
         add(
             "PRODUCTION_WORKER_PASSWORD",
             where,
@@ -475,6 +498,10 @@ def lint_overlay(path, document, findings):
         add("FEEDBACK_USER", where, f"user is not {WORKER_USER}.")
     if worker.get("restart") != "unless-stopped":
         add("FEEDBACK_RESTART", where, "restart is not unless-stopped.")
+    # The worker stops itself four seconds before its grace ends, from
+    # FEEDBACK_STOP_GRACE_SECONDS, so the two must name the same 30 seconds.
+    if worker.get("stop_grace_period") != "30s":
+        add("FEEDBACK_STOP_GRACE", where, "stop_grace_period is not 30s.")
     if not (literal_limit(worker.get("mem_limit")) and literal_limit(worker.get("cpus"))):
         add("FEEDBACK_LIMITS", where, "mem_limit and cpus are not both literal and above zero.")
     if worker.get("healthcheck") != {"disable": True}:
@@ -531,6 +558,18 @@ def lint(path, root, document, findings):
         )
     for name in sorted(SERVICES - set(services)):
         add("PRODUCTION_SERVICE_MISSING", "services", f"no {name} service.")
+
+    for key in sorted(set(document) - {"services", "volumes"}):
+        add("PRODUCTION_TOP_LEVEL", "file", f"has {key}, and the file has services: and volumes: only.")
+    for volume, settings in declared.items():
+        if isinstance(settings, dict) and (
+            settings.get("driver_opts") or settings.get("driver") not in (None, "local")
+        ):
+            add(
+                "PRODUCTION_VOLUME_DRIVER",
+                f"volumes.{volume}",
+                "sets a driver other than local or driver_opts, which could mount a host path.",
+            )
 
     not_external = set()
     for name, service in services.items():
@@ -660,7 +699,7 @@ def lint(path, root, document, findings):
     )
     lint_ops(services, recorded, add)
     for name, service in services.items():
-        lint_credentials(name, service, definition_file, compose_dir, add)
+        lint_credentials(name, service, definition_file, add)
 
     text = read_text(path)
     if definition_file is not None:

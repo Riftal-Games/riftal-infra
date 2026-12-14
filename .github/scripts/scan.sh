@@ -69,7 +69,7 @@ check_ports() {
       python3 "$scripts/check_port_policy.py" --production "$1" || status=1
     python3 "$scripts/check_production_compose.py" --root "$root" "$1" || status=1
     # The overlay is always run with the compose.yaml beside it, so the port
-    # policy and the limits judge the two as one model too.
+    # policy judges the two as one model too.
     base="$(dirname "$1")/compose.yaml"
     if [ "$(basename "$1")" = feedback.compose.yaml ] && [ -f "$base" ]; then
       PLACEHOLDER_FILES=("$base")

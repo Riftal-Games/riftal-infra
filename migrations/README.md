@@ -86,7 +86,11 @@ After the migrations, every run:
 It fails loudly, before touching anything, on a password under 24 characters
 or with a character outside `[A-Za-z0-9]`, and, before creating any login, on
 a login whose `riftal_role_<name>` does not exist as a role. No password is ever
-printed. It is not a `/docker-entrypoint-initdb.d` script: it runs wherever
+printed. The one exception is the `feedback` and `feedback_worker` logins: when no
+account named `riftal_role_<name>` exists at all, that login is skipped with a line
+saying so. An ops image built before that exception stops at the missing role, so
+a release built earlier runs this script from its own tree.
+It is not a `/docker-entrypoint-initdb.d` script: it runs wherever
 migrations run, including after every `../deploy/restore.sh`.
 
 ## Stored procedures and their definer

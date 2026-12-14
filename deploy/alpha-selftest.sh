@@ -467,7 +467,11 @@ if [ "$STACK" = production ]; then
   grep -qF '"status":"started"' "$work/worker-a.log" || die "the worker logged no started line: $(tail -5 "$work/worker-a.log")"
   ! grep -qF '"status":"died"' "$work/worker-a.log" || die "the worker died: $(tail -5 "$work/worker-a.log")"
   ok "the worker started from the overlay and logged that it holds no key: $(grep -F '"status":"no key"' "$work/worker-a.log" | head -1)"
-  check "the worker has one read-only bind, two tmpfs, no port and no foreign name" worker_check "$(docker inspect "$worker")"
+  # Only the stand-in phar this self-test mounted is taken out; worker_check
+  # stays strict about every other mount.
+  check "the worker has one read-only bind, two tmpfs, no port and no foreign name" worker_check \
+    "$(docker inspect "$worker" | jq -c --arg stand_in /opt/riftal/plugins/RiftalFeedback.phar \
+      'map(.Mounts |= map(select(.Destination != $stand_in)))')"
   check "the worker runs the instance's image" id_matches "the worker" "$(docker inspect --format '{{.Image}}' "$worker")" "$R_ID"
   worker_environment="$(env_of "$worker")"
   grep -qF "$RIFTAL_DB_PASSWORD_FEEDBACK_WORKER" <<<"$worker_environment" || die "the worker lacks its own password"
@@ -497,11 +501,15 @@ if [ "$STACK" = production ]; then
   docker restart -t 10 "$worker" >/dev/null
   await_log "$worker" '"status":"no key"' 2 "$work/worker-c.log"
   ok "with the owner set as ADR 067 item 6 sets it the worker reads the folder again"
-  docker stop -t 10 "$worker" >/dev/null
+  # A stop with no -t uses the container's own timeout, so a stop_grace_period
+  # that did nothing would show here as 10, not 30.
+  [ "$(docker inspect --format '{{.Config.StopTimeout}}' "$worker")" = "30" ] || die "the worker's stop timeout is not 30: $(docker inspect --format '{{.Config.StopTimeout}}' "$worker")"
+  ok "the worker's stop timeout is 30 seconds, from the overlay"
+  docker stop "$worker" >/dev/null
   [ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$worker")" = "exited 0" ] || die "the worker did not exit 0 on SIGTERM"
   docker logs "$worker" >"$work/worker-d.log" 2>&1
   grep -qF '"status":"stopped"' "$work/worker-d.log" || die "the worker logged no stopped line: $(tail -5 "$work/worker-d.log")"
-  ok "the worker stopped on SIGTERM within docker's default grace, logged stopped and exited 0"
+  ok "the worker stopped on SIGTERM within its own 30 seconds, logged stopped and exited 0"
 fi
 
 # The loop's first run starts with the container and races the instance's boot.
