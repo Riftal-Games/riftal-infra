@@ -60,6 +60,7 @@ $files = [
   'RiftalRares.phar' => ['RiftalRares', 'RiftalContracts, RiftalAccounts, RiftalItems'],
   'RiftalWelcome.phar' => ['RiftalWelcome', 'RiftalContracts, RiftalAccounts'],
   'RiftalEnchants.phar' => ['RiftalEnchants', 'RiftalContracts, RiftalItems'],
+  'RiftalFeedback.phar' => ['RiftalFeedback', 'RiftalContracts, RiftalAccounts'],
 ];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");

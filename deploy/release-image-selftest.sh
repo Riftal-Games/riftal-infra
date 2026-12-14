@@ -20,8 +20,9 @@
 # /opt/riftal/boot with the dev stack's timings. The
 # committed resource packs, their yml and the staging script are held in
 # /opt/riftal/resource_packs read-only, and each pack's sha256 is in a label.
-# The twelve configs in /opt/riftal/plugin_data equal their sources but for
-# whole-line comments and the database host and schema, which are blank, and
+# The thirteen configs in /opt/riftal/plugin_data equal their sources but for
+# whole-line comments, the database host and schema, which are blank, and
+# RiftalFeedback's build line, which is the release tag, and
 # none holds a comment line, riftal_dev or "mysql". bake_config keeps a # inside
 # a quoted value, and refuses, writing nothing, a host or schema line that is
 # missing or repeated, a riftal_dev left over and a password other than "",
@@ -65,7 +66,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=131
+EXPECTED_ASSERTIONS=132
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -97,7 +98,7 @@ copy_release_files() {
     "$DIR/../images/plugins/RiftalHeartbeat.php" "$DIR/../images/plugins/RiftalNetherNetTimeout.php" \
     "$DIR/../images/plugins/RiftalDifficulty.php" "$DIR/../images/plugins/RiftalPitTime.php" "$1/images/plugins/"
   cp -R "$DIR/../images/plugins/resource_packs" "$1/images/plugins/"
-  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalItems.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$DIR/../images/plugins/instance-only/RiftalRares.config.yml"     "$DIR/../images/plugins/instance-only/RiftalWelcome.config.yml"     "$1/images/plugins/instance-only/"
+  cp "$DIR/../images/plugins/instance-only/RiftalMines.config.yml.template"     "$DIR/../images/plugins/instance-only/RiftalRanks.config.yml"     "$DIR/../images/plugins/instance-only/RiftalCells.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEffects.config.yml"     "$DIR/../images/plugins/instance-only/RiftalItems.config.yml"     "$DIR/../images/plugins/instance-only/RiftalEconomy.config.yml"     "$DIR/../images/plugins/instance-only/RiftalGangs.config.yml"     "$DIR/../images/plugins/instance-only/RiftalPlots.config.yml"     "$DIR/../images/plugins/instance-only/RiftalRares.config.yml"     "$DIR/../images/plugins/instance-only/RiftalWelcome.config.yml" "$DIR/../images/plugins/instance-only/RiftalFeedback.config.yml"     "$1/images/plugins/instance-only/"
   cp -R "$DIR/../images/release/config" "$1/images/release/"
 }
 # $1 a new repository root holding one commit of the release files.
@@ -653,7 +654,7 @@ else
   else
     fail "the image's world index is $got_index, not $want_index"
   fi
-  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalGangs RiftalItems RiftalMines RiftalPlots RiftalRanks RiftalRares RiftalRiots RiftalWelcome)
+  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalGangs RiftalItems RiftalMines RiftalPlots RiftalRanks RiftalRares RiftalRiots RiftalWelcome RiftalFeedback)
   got_files="$(in_image find /opt/riftal/plugin_data -type f | LC_ALL=C sort || true)"
   differs=""
   all_configs=""
@@ -661,13 +662,20 @@ else
     src="$(plugin_config "$name")"
     baked="$(in_image cat "/opt/riftal/plugin_data/$name/config.yml" || true)"
     all_configs+="$baked"$'\n'
-    [ "$(grep -v '^[[:space:]]*#' "$src" | grep -vE '^  (host|schema): ')" = "$(grep -vE '^  (host|schema): ' <<<"$baked")" ] \
+    [ "$(grep -v '^[[:space:]]*#' "$src" | grep -vE '^  (host|schema): |^build: ')" = "$(grep -vE '^  (host|schema): |^build: ' <<<"$baked")" ] \
       && [ "$(grep -E '^  (host|schema): ' <<<"$baked")" = $'  host: ""\n  schema: ""' ] || differs+=" $name"
   done
   if [ "$got_files" = "$(printf '/opt/riftal/plugin_data/%s/config.yml\n' "${config_names[@]}")" ] && [ -z "$differs" ]; then
-    pass "the twelve baked configs equal their sources but for comments and a blank host and schema"
+    pass "the thirteen baked configs equal their sources but for comments, a blank host and schema and the feedback build line"
   else
     fail "the baked configs differ:$differs, files: $got_files"
+  fi
+  feedback_config="$(in_image cat /opt/riftal/plugin_data/RiftalFeedback/config.yml || true)"
+  if [ "$(grep -c '^build: ' <<<"$feedback_config")" = 1 ] && grep -qx "build: \"$tag\"" <<<"$feedback_config" \
+    && grep -qx 'ai: true' <<<"$feedback_config" && grep -qx 'safety_reader: true' <<<"$feedback_config"; then
+    pass "RiftalFeedback's baked config names this release's tag as its build, with ai and safety_reader on"
+  else
+    fail "RiftalFeedback's baked config is: $feedback_config"
   fi
   if grep -q '^database:$' <<<"$all_configs" && ! grep -qE '^[[:space:]]*#|riftal_dev|"mysql"' <<<"$all_configs"; then
     pass "no baked config holds a comment line, riftal_dev or \"mysql\""

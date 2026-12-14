@@ -95,7 +95,7 @@ REQUIRED_PHARS=(
   RiftalMines.phar RiftalRanks.phar RiftalCells.phar RiftalEconomy.phar
   RiftalGangs.phar RiftalRiots.phar RiftalPlots.phar RiftalAnvil.phar
   RiftalLogo.phar RiftalItems.phar RiftalRares.phar RiftalWelcome.phar
-  RiftalEnchants.phar
+  RiftalEnchants.phar RiftalFeedback.phar
 )
 
 # Script plugins read from images/plugins in this repository. The phars come
@@ -727,9 +727,17 @@ main() {
   for name in "$ctx/resource_packs"/*.mcpack; do
     packs+="${packs:+,}${name##*/}=$(sha256sum "$name" | cut -d' ' -f1)"
   done
-  for name in RiftalAccounts RiftalEffects RiftalItems RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalRares RiftalWelcome; do
+  for name in RiftalAccounts RiftalEffects RiftalItems RiftalMines RiftalRanks RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalRares RiftalWelcome RiftalFeedback; do
     mkdir -p "$ctx/plugin_data/$name"
     bake_config "$(plugin_config "$name")" "$ctx/plugin_data/$name/config.yml" || return 1
+    if [ "$name" = RiftalFeedback ]; then
+      # The plugin reports the build it runs in each record it stores.
+      if ! sed -i "s/^build: .*/build: \"$tag\"/" "$ctx/plugin_data/$name/config.yml" \
+        || [ "$(grep -c "^build: \"$tag\"\$" "$ctx/plugin_data/$name/config.yml")" != 1 ]; then
+        printf '::error::%s holds no single "build:" line to set to the release tag\n' "$(plugin_config "$name")"
+        return 1
+      fi
+    fi
     chmod 0444 "$ctx/plugin_data/$name/config.yml"
   done
 
