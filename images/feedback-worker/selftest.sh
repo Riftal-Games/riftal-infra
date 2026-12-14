@@ -41,11 +41,18 @@ printf '%s  %s\n' "$COMPOSER_SHA256" "$work/composer.phar" | sha256sum -c -
 
 # As the runner's own user, which has to remove what this writes.
 build() {
-  docker run --rm -m 1g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work/worker \
+  docker run --rm -m 1g --cpus 2 -e COMPOSER_MAX_PARALLEL_HTTP=3 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work/worker \
     --entrypoint php "$CORE_IMAGE" "$@"
 }
 build /work/composer.phar validate --strict
-build /work/composer.phar install --no-interaction --no-progress --no-plugins --no-scripts
+# A download from GitHub that times out is tried again, and a try fetches only
+# the packages still missing. A lasting failure ends the run.
+for try in 1 2 3 4 5; do
+  build /work/composer.phar install --no-interaction --no-progress --no-plugins --no-scripts && break
+  [ "$try" -lt 5 ] || exit 1
+  printf 'composer install failed, try %s of 5\n' "$try"
+  sleep $((try * 10))
+done
 build -d phar.readonly=0 tests/phar.php /work/feedback /work/RiftalFeedback.phar
 # The tests run as the image's user, the worker's own in production.
 chmod -R a+rX "$work"
