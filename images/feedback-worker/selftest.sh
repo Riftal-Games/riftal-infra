@@ -25,7 +25,8 @@ SCHEMA=riftal_smoke_feedback
 # test, where it failed, and the worker's own messages and log lines.
 SHOWN='^(PHPUnit [0-9]|Runtime: |Time: |OK |Tests: |[.DEFINRSW]+( +[0-9]+ / |$)|[0-9]+\) riftal\\|/work/worker/|RuntimeException: |no [a-z0-9 -]+ in [0-9]+ s;|\{"at":")'
 
-work="$(mktemp -d)"
+# Inside the checkout, so that CI's last step removes it after a cancelled run too.
+work="$(mktemp -d -p "$(cd "$1" && pwd)")"
 cleanup() {
   docker rm -f -v "$NAME" >/dev/null 2>&1 || true
   rm -rf "$work"

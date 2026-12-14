@@ -642,9 +642,9 @@ jobs:
         run: bash images/feedback-worker/selftest.sh .game-sql .game-texts
 
       # These files are private, and the runner keeps its workspace.
-      - name: Remove the riftal-game checkout
+      - name: Remove the riftal-game files
         if: always()
-        run: rm -rf .game-texts
+        run: rm -rf .game-*
 
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
