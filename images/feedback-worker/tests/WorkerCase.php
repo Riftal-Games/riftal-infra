@@ -117,10 +117,6 @@ abstract class WorkerCase extends TestCase{
 		return sprintf("00000000-0000-4000-8000-%012d", $n);
 	}
 
-	protected static function settled(int $count = 1) : void{
-		self::await("$count settled", fn() => self::one("SELECT COUNT(*) FROM feedback_attempt WHERE settled_at IS NOT NULL") === (string) $count);
-	}
-
 	/** The one record: its source, flag, whether a person must read it, and its text. */
 	protected static function record() : string{
 		self::await("record", fn() => self::one("SELECT COUNT(*) FROM feedback_record") === "1");

@@ -41,7 +41,6 @@ final class WorkerTest extends WorkerCase{
 		$this->start();
 		foreach(["first", "second", "third"] as $i => $text){
 			self::submit($text, 1, $i + 1);
-			self::settled($i + 1);
 			self::await("answer", fn() => self::one("SELECT COUNT(*) FROM feedback_turn WHERE state = 'answered'") === (string) ($i + 1));
 			if($i === 0){
 				self::assertSame("MORE server", self::one("SELECT CONCAT_WS(' ', next_question, picked_by) FROM feedback_turn"));

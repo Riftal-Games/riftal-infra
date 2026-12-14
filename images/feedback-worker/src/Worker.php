@@ -111,7 +111,7 @@ final class Worker{
 		try{
 			$task();
 		}catch(DatabaseBusy | mysqli_sql_exception $e){
-			$this->due[$name] = $now + 5;
+			$this->due[$name] = microtime(true) + 5;
 			$this->log->write("$name failed", ["error" => "mysql {$e->getCode()}"]);
 			return !$e instanceof DatabaseBusy;
 		}
