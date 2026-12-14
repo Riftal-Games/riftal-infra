@@ -212,7 +212,7 @@ every line that is there as it is, prints no value, and changes nothing when bot
 are present:
 
 ```sh
-for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
+test -s "$SECRETS" && for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
   grep -q "^$name=" "$SECRETS" || {
     [ -z "$(tail -c1 "$SECRETS")" ] || echo >>"$SECRETS"
     printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)" >>"$SECRETS"
@@ -223,7 +223,7 @@ dc config --quiet && echo secrets placed
 
 The launch roster in `instances/alpha/instance.env` is `RiftalMines RiftalRanks
 RiftalCells RiftalEconomy RiftalGangs RiftalRiots RiftalPlots RiftalAnvil
-RiftalLogo RiftalRares RiftalWelcome RiftalEnchants`, over the levels
+RiftalLogo RiftalRares RiftalWelcome RiftalEnchants RiftalFeedback`, over the levels
 `pit lumber quarry plots`. Every plugin in it but `RiftalAnvil`,
 `RiftalLogo` and `RiftalEnchants` has a login, and the start command refuses
 the boot while one of those logins' secrets is missing. The file above holds
@@ -244,6 +244,54 @@ names the example lists:
   ok    migrate checked the binlog, applied 55 migration(s) and provisioned the logins
   ok    neither the instance nor backup holds a password that is not its own
 ```
+
+## The feedback agent
+
+The roster carries `RiftalFeedback`, and the release image carries its phar and the
+worker (`/opt/riftal/feedback-worker`). The worker is the one service of
+`deploy/production/feedback.compose.yaml` (ADR 067). Both compose files run together
+every time, never one of them, and never with `--remove-orphans`, which would stop
+the worker. In every new shell, after `dc`:
+
+```sh
+dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
+```
+
+1. The two passwords are in `$SECRETS`, by the step in "Place the secrets" above.
+   Without them every command here stops and names the missing one.
+2. Once, the secrets folder, as ADR 067 item 6 sets it. It belongs to uid 1000 as
+   the container sees it, and the service user cannot open it afterwards:
+
+   ```sh
+   F=/etc/riftal/production/feedback
+   install -d -m 0700 "$F"
+   docker run --rm -m 256m --cpus 1 --network none -v "$F":/f "riftal/backup:$TAG" chown 1000:1000 /f
+   ```
+
+3. The owner places the API key and the alert webhook himself, one command each, on
+   the host, with the value typed so it is in no command line, history or
+   `docker inspect`. No agent places either, and neither is ever written in the
+   repository, the secrets file or a ticket. The files are `anthropic_api_key` and
+   `alert_webhook`:
+
+   ```sh
+   read -rsp 'value: ' V; printf %s "$V" | docker run --rm -i -m 256m --cpus 1 --network none \
+     --user 1000:1000 -v "$F":/f "riftal/backup:$TAG" \
+     bash -c 'umask 077; cat >/f/.new && mv -f /f/.new /f/anthropic_api_key'; unset V
+   ```
+
+4. The worker starts last, once the instance is healthy: `dcf up -d feedback`. Its log
+   holds `started`, and `no key` while the key file is absent or empty, or the line that
+   says the folder must be owned by 1000:1000: `dcf logs --no-color feedback`.
+5. The proof it works is one real `/feedback` from a joined player with a question
+   and its answer, and the post seen in Discord. A boot that reaches LOADS proves
+   neither.
+6. `dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7` prints the
+   last seven days of records, safety records first.
+7. The AI is turned off by removing the key file: the command of step 3 with
+   `bash -c 'rm -f /f/anthropic_api_key'` in place of its `bash -c`, and no value
+   typed. Texts are then saved plain, and alerts and the digest still go out.
+   Stopping the worker is the off switch for everything it does.
 
 ## Check and load the images
 
@@ -1067,14 +1115,14 @@ criterion 4), and is not a step here.
 
 ### Step 1. Place the secrets
 
-The alpha compose reads fourteen secrets, each a `${NAME:?NAME is not set}`
+The alpha compose reads fifteen secrets, each a `${NAME:?NAME is not set}`
 (`alpha/compose.yaml`): `MYSQL_ROOT_PASSWORD`, `RIFTAL_DB_PASSWORD_ACCOUNTS`,
 `RIFTAL_DB_PASSWORD_MINES`, `RIFTAL_DB_PASSWORD_RANKS`,
 `RIFTAL_DB_PASSWORD_ECONOMY`, `RIFTAL_DB_PASSWORD_CELLS`,
 `RIFTAL_DB_PASSWORD_EFFECTS`, `RIFTAL_DB_PASSWORD_ITEMS`,
 `RIFTAL_DB_PASSWORD_GANGS`, `RIFTAL_DB_PASSWORD_RIOTS`,
 `RIFTAL_DB_PASSWORD_PLOTS`, `RIFTAL_DB_PASSWORD_RARES`,
-`RIFTAL_DB_PASSWORD_WELCOME` and
+`RIFTAL_DB_PASSWORD_WELCOME`, `RIFTAL_DB_PASSWORD_FEEDBACK` and
 `RIFTAL_DB_PASSWORD_BACKUP`. The launch roster in `instances/alpha/instance.env`
 needs every login of them but backup's, and the start command refuses the boot
 while one is unset. They live only in
@@ -1091,7 +1139,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_ECONOMY RIFTAL_DB_PASSWORD_CELLS RIFTAL_DB_PASSWORD_EFFECTS \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
   RIFTAL_DB_PASSWORD_ITEMS RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
-  RIFTAL_DB_PASSWORD_BACKUP; do
+  RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_BACKUP; do
   printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
 done >"$SECRETS")
 dc config --quiet && echo secrets placed
@@ -1149,9 +1197,10 @@ the migrations and `grants.sql` at `/opt/riftal/sql` (ADR 045 items 3 and 5).
 The pass is exit 0 with `binlog-check: PASS`, `applied <n> pending
 migration(s)` and one `provisioned login <name> with role <role>` line for each
 of `accounts`, `mines`, `ranks`, `economy`, `cells`, `effects`, `items`,
-`gangs`, `riots`, `plots`, `rares`, `welcome` and `backup`, and for `feedback`
-and `feedback_worker` a `provisioned login` line, or a `skipped login` line when
-the release's `grants.sql` has no role for it.
+`gangs`, `riots`, `plots`, `rares`, `welcome`, `feedback` and `backup`. The alpha
+compose gives `migrate` no password for `feedback_worker`, so that login prints no
+line here, and a release whose `grants.sql` has no `feedback` role prints a
+`skipped login feedback` line in place of its `provisioned` one.
 A `binlog-check` failure stops the migrations, and no instance starts.
 
 ### Step 5. Start the stack

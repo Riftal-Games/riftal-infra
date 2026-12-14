@@ -141,7 +141,7 @@ expect 0 SKIP "docker without the compose plugin" "$fakedocker" FAKE_NO_COMPOSE=
 # The step of GO-LIVE.md that adds the two feedback passwords to a secrets file
 # already placed. GO_LIVE names another copy of the runbook to test.
 GO_LIVE="${GO_LIVE:-$SCRIPT_DIR/GO-LIVE.md}"
-step="$(awk '/^for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do$/{p=1} p{print} p&&/^done$/{exit}' "$GO_LIVE")"
+step="$(awk 'index($0, "test -s \"$SECRETS\" && for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do") == 1 {p=1} p{print} p&&/^done$/{exit}' "$GO_LIVE")"
 value_re='^[A-Za-z0-9]{32}$'
 
 # step_case <label> <file content before>: the old bytes stay, each missing name

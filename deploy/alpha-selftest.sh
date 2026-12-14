@@ -220,16 +220,9 @@ set_secrets_owner() {
     "$B_COMMITTED" -c 'chown "$0" /f && chmod 0700 /f' "$1"
 }
 
-# Production only. An empty secrets folder in a throwaway place, a stand-in
-# for the feedback phar, which the release lists do not carry yet, mounted over
-# the path the worker reads, and canaries in this shell that no container may
-# receive. The stand-in holds the files and numbers the worker reads before it
-# touches the database or a key.
-setup_feedback_worker() {
-  SECRETS_DIR="$work/feedback-secrets"
-  mkdir "$SECRETS_DIR"
-  set_secrets_owner 1000:1000
-  export FEEDBACK_SECRETS_DIR="$SECRETS_DIR"
+# A release built from stub plugins has no worker resources in its feedback
+# phar, so the worker reads this stand-in over it. A real release keeps its own.
+stand_in_feedback_phar() {
   cat >"$work/feedback-stub.php" <<'PHP'
 <?php
 $phar = new Phar($argv[1]);
@@ -249,6 +242,18 @@ services:
       - $work/RiftalFeedback.phar:/opt/riftal/plugins/RiftalFeedback.phar:ro
 YAML
   COMPOSE_FILES+=(-f "$work/feedback-test.yaml")
+}
+
+# Production only. An empty secrets folder in a throwaway place, a stand-in
+# for the feedback phar when the release is built from stubs, and canaries in
+# this shell that no container may receive. The stand-in holds the files and
+# numbers the worker reads before it touches the database or a key.
+setup_feedback_worker() {
+  SECRETS_DIR="$work/feedback-secrets"
+  mkdir "$SECRETS_DIR"
+  set_secrets_owner 1000:1000
+  export FEEDBACK_SECRETS_DIR="$SECRETS_DIR"
+  [ -n "$REAL" ] || stand_in_feedback_phar
   canary_key="sk-ant-canary-$(rand)"
   canary_webhook="https://example.invalid/hooks/canary-$(rand)"
   export ANTHROPIC_API_KEY="$canary_key" ALERT_WEBHOOK="$canary_webhook"
@@ -386,8 +391,8 @@ export "${VAR_PREFIX}_SETS_VOLUME=$SETS_VOL"
 name_volumes a
 export MYSQL_ROOT_PASSWORD
 MYSQL_ROOT_PASSWORD="$(rand)"
-logins=(ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS ITEMS GANGS RIOTS PLOTS RARES WELCOME BACKUP)
-[ "$STACK" != production ] || logins+=(FEEDBACK FEEDBACK_WORKER)
+logins=(ACCOUNTS MINES RANKS ECONOMY CELLS EFFECTS ITEMS GANGS RIOTS PLOTS RARES WELCOME FEEDBACK BACKUP)
+[ "$STACK" != production ] || logins+=(FEEDBACK_WORKER)
 for name in "${logins[@]}"; do
   export "RIFTAL_DB_PASSWORD_$name=$(rand)"
 done

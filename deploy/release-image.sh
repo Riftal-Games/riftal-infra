@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release image (spec 016, acceptance criterion 3): the core image
-# pinned by images/core-image.sha plus the seventeen production phars in
+# pinned by images/core-image.sha plus the eighteen production phars in
 # /opt/riftal/plugins, under an immutable tag on the local daemon. Nothing is
 # pushed anywhere. The script plugins of SHIPPED_PLUGINS and CAPTURE_SCRIPT go
 # in the same place, and a build without the latter is refused.

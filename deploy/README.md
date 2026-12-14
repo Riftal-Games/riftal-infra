@@ -647,11 +647,11 @@ built on top of the pinned core image, `../images/core-image.sha`, which is
 builds or pulls it. The ops image is built from `../images/backup/Dockerfile`,
 which pulls `ubuntu:24.04` and its MySQL client packages, so that build needs the
 network or a warm cache. The release image adds
-seventeen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
+eighteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 `RiftalAccounts.phar`, `contracts.phar`, `RiftalEffects.phar`, `RiftalItems.phar`, `RiftalMines.phar`, `RiftalRanks.phar`,
 `RiftalCells.phar`, `RiftalEconomy.phar`, `RiftalGangs.phar`, `RiftalRiots.phar`,
 `RiftalPlots.phar`, `RiftalAnvil.phar`, `RiftalLogo.phar`, `RiftalRares.phar`, `RiftalWelcome.phar` and
-`RiftalEnchants.phar`, from `../images/release/Dockerfile`, and the script
+`RiftalEnchants.phar` and `RiftalFeedback.phar`, from `../images/release/Dockerfile`, and the script
 plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`,
 `RiftalDifficulty.php`, `RiftalPitTime.php` and
 `RiftalCapture.php` from `../images/plugins`. A
@@ -710,8 +710,8 @@ RiftalAccounts, contracts, RiftalEffects, RiftalItems, `RiftalDownstreamLimit.ph
 `RiftalPitTime.php` load everywhere, and a missing one stops the boot. `RIFTAL_PLUGINS` adds
 `RiftalMines`, `RiftalRanks`, `RiftalCells`, `RiftalEconomy`, `RiftalGangs`,
 `RiftalRiots`, `RiftalPlots`, `RiftalAnvil`, `RiftalLogo`, `RiftalRares`,
-`RiftalWelcome` and `RiftalEnchants`, space or comma
-separated, and a name outside those twelve stops the boot. The instance sets `RIFTAL_DB_HOST`
+`RiftalWelcome`, `RiftalEnchants` and `RiftalFeedback`, space or comma
+separated, and a name outside those thirteen stops the boot. The instance sets `RIFTAL_DB_HOST`
 and `RIFTAL_DB_SCHEMA`, which the script writes, for each loaded plugin with a database login, into its
 `/data/plugin_data/<Plugin>/config.yml` on every boot, from the configs in
 `/opt/riftal/plugin_data`. `release-image.sh` bakes those from the configs the
@@ -904,7 +904,7 @@ GAME=../riftal-game
     effects:RiftalEffects mines:RiftalMines ranks:RiftalRanks cells:RiftalCells
     economy:RiftalEconomy gangs:RiftalGangs riots:RiftalRiots plots:RiftalPlots
     anvil:RiftalAnvil logo:RiftalLogo items:RiftalItems rares:RiftalRares
-    welcome:RiftalWelcome enchants:RiftalEnchants)
+    welcome:RiftalWelcome enchants:RiftalEnchants feedback:RiftalFeedback)
   git -C "$GAME" archive "$GAME_COMMIT" lib .github/scripts/packages.sh "${pairs[@]%%:*}" |
     tar -x -C "$BUILD"
   curl -fsSLo "$BUILD/pharynx.phar" \
@@ -1330,7 +1330,7 @@ login's password as its only environment, and one read-only bind of the secrets
 folder with tmpfs at `/data` and `/plugins`. Beside it, the same lint refuses on
 `mysql`, `instance`, `backup` and `migrate` a key outside that service's closed
 list (so `extends`, `secrets`, `configs` and `volumes_from`), a top-level key other
-than `services` and `volumes`, a volume with a driver or `driver_opts`, any host
+than `services` and `volumes`, a volume with `driver_opts` or a driver other than `local`, any host
 path as a mount source, `~` and relative paths and a `type: bind` source without
 a slash included, that folder, any folder above it, a mount whose source holds a
 `$`, any name holding `API_KEY` or `WEBHOOK` (the instance's

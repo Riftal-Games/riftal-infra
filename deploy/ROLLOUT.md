@@ -1008,3 +1008,17 @@ new tree, `ps`, `logs` and `stop` included, and a repair release is no exception
 The step that adds the two to a file already there is in `GO-LIVE.md`, "Place the
 secrets". Run it before the first compose command of the new tree. The old tree
 does not read the names, so it can be run while the old stack is up.
+
+## The feedback worker in a rollout
+
+Both compose files run together every time, and `--remove-orphans` is never used.
+The worker stops before `migrate`, with `dcf stop feedback` (`GO-LIVE.md`, "The
+feedback agent"), and starts last, straight after the rollout, with `dcf up -d
+feedback`, since it shares the database whose migrations `migrate` runs. A worker
+left stopped sends no alerts or digest, and a safety record written meanwhile waits
+unsent until it runs again.
+
+An image tag built before `RiftalFeedback` joined the roster stops the boot on a
+`RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
+of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its login
+and tables stay in the database.

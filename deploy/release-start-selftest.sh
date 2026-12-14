@@ -25,7 +25,7 @@
 # the first four a world_index.json equal to the image's own, with nothing
 # mounted at or below /etc/riftal, remove the config.yml the volume holds for
 # Anvil and Enchants, keeping the other file beside each, and write nothing into
-# Logo's data folder. All twelve rendered configs then carry the given host and schema and no comment
+# Logo's data folder. All thirteen rendered configs then carry the given host and schema and no comment
 # line, riftal_dev or "mysql".
 #
 # The tags carry two zones, built from one level the core image generates into
