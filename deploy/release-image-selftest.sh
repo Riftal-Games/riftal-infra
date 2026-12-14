@@ -66,7 +66,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=132
+EXPECTED_ASSERTIONS=133
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -654,7 +654,7 @@ else
   else
     fail "the image's world index is $got_index, not $want_index"
   fi
-  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalGangs RiftalItems RiftalMines RiftalPlots RiftalRanks RiftalRares RiftalRiots RiftalWelcome RiftalFeedback)
+  config_names=(RiftalAccounts RiftalCells RiftalEconomy RiftalEffects RiftalFeedback RiftalGangs RiftalItems RiftalMines RiftalPlots RiftalRanks RiftalRares RiftalRiots RiftalWelcome)
   got_files="$(in_image find /opt/riftal/plugin_data -type f | LC_ALL=C sort || true)"
   differs=""
   all_configs=""

@@ -77,9 +77,13 @@ This is the order:
 1. The release reaches the host (next section).
 2. Place the secrets.
 3. Check and load the images, and pull MySQL.
+   3a. The feedback agent, steps 1 to 3 of its section: the secrets folder and the
+   two keys. They need the loaded images, so they come after step 3.
 4. Section 3: read the wipe notice in the image.
 5. Section 6, Bring-up, with section 4's binlog read before `migrate`.
 6. The packs and the item registry, once the instance is healthy.
+   6a. The feedback agent, step 4 onward: the worker starts, straight after the
+   rollout, and the proof follows.
 7. Section 2: read the operator gate line.
 8. Section 1: the write-latency probe.
 9. The join check.
@@ -175,6 +179,8 @@ cd <the directory the tarball was extracted into>
 SECRETS=/etc/riftal/production/secrets.env
 TAG=2026-12-14-corecc65a7f-gameb3d9501-infra0346da6
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
+dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
+F=/etc/riftal/production/feedback
 ```
 
 `cat instances/alpha/image` must print `riftal/pocketmine-mp:$TAG`. The secrets
@@ -251,11 +257,10 @@ The roster carries `RiftalFeedback`, and the release image carries its phar and 
 worker (`/opt/riftal/feedback-worker`). The worker is the one service of
 `deploy/production/feedback.compose.yaml` (ADR 067). Both compose files run together
 every time, never one of them, and never with `--remove-orphans`, which would stop
-the worker. In every new shell, after `dc`:
-
-```sh
-dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
-```
+the worker. `dcf` and `F` are set in the every-new-shell block of "Place the
+secrets"; every command below needs both. Steps 2 and 3 run `riftal/backup:$TAG`,
+so they come after "Check and load the images", where it is loaded. Step 4 comes
+after the instance is healthy (step 5 of "Order on the host").
 
 1. The two passwords are in `$SECRETS`, by the step in "Place the secrets" above.
    Without them every command here stops and names the missing one.
@@ -263,35 +268,61 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    the container sees it, and the service user cannot open it afterwards:
 
    ```sh
-   F=/etc/riftal/production/feedback
    install -d -m 0700 "$F"
    docker run --rm -m 256m --cpus 1 --network none -v "$F":/f "riftal/backup:$TAG" chown 1000:1000 /f
    ```
 
-3. The owner places the API key and the alert webhook himself, one command each, on
-   the host, with the value typed so it is in no command line, history or
-   `docker inspect`. No agent places either, and neither is ever written in the
-   repository, the secrets file or a ticket. The files are `anthropic_api_key` and
-   `alert_webhook`:
+3. The owner places the API key and the alert webhook himself, on the host, each
+   with its own command. The value is typed, so it is in no command line, history
+   or `docker inspect`. No agent places either, and neither is ever written in the
+   repository, the secrets file or a ticket. Run the first command and paste the
+   API key when it asks `value:`; nothing shows as you type. Then run the second
+   and paste the webhook address. Each command ends in the name of its own file,
+   and the two must not be swapped:
 
    ```sh
-   read -rsp 'value: ' V; printf %s "$V" | docker run --rm -i -m 256m --cpus 1 --network none \
-     --user 1000:1000 -v "$F":/f "riftal/backup:$TAG" \
-     bash -c 'umask 077; cat >/f/.new && mv -f /f/.new /f/anthropic_api_key'; unset V
+   read -rsp 'value: ' V; printf %s "$V" | docker run --rm -i -m 256m --cpus 1 --network none --user 1000:1000 -v "$F":/f "riftal/backup:$TAG" bash -c 'umask 077; cat >/f/.new && mv -f /f/.new /f/anthropic_api_key'; unset V
    ```
 
-4. The worker starts last, once the instance is healthy: `dcf up -d feedback`. Its log
-   holds `started`, and `no key` while the key file is absent or empty, or the line that
-   says the folder must be owned by 1000:1000: `dcf logs --no-color feedback`.
-5. The proof it works is one real `/feedback` from a joined player with a question
-   and its answer, and the post seen in Discord. A boot that reaches LOADS proves
-   neither.
-6. `dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7` prints the
-   last seven days of records, safety records first.
-7. The AI is turned off by removing the key file: the command of step 3 with
-   `bash -c 'rm -f /f/anthropic_api_key'` in place of its `bash -c`, and no value
-   typed. Texts are then saved plain, and alerts and the digest still go out.
-   Stopping the worker is the off switch for everything it does.
+   ```sh
+   read -rsp 'value: ' V; printf %s "$V" | docker run --rm -i -m 256m --cpus 1 --network none --user 1000:1000 -v "$F":/f "riftal/backup:$TAG" bash -c 'umask 077; cat >/f/.new && mv -f /f/.new /f/alert_webhook'; unset V
+   ```
+
+4. The worker starts last, once the instance is healthy, and straight after a
+   rollout: `dcf up -d feedback`. Read its log:
+
+   ```sh
+   dcf logs --no-color feedback
+   ```
+
+   It holds `started`, then `key read` and `webhook read`, each within about a
+   minute of its file holding a value. `no key` or `no webhook` means that file is absent or empty, and a line
+   saying the folder must be owned by 1000:1000 means step 2 was not done.
+5. The proof it works is one real question and its answer, and Discord:
+   - Join with an account that is at least 10 minutes old; a newer one is not asked
+     a question. Type `/feedback`, write one ordinary text, and answer the question
+     the server asks.
+   - The answer to the question reaches you in the game.
+   - An ordinary text is not posted to Discord when it is sent. It appears in the
+     daily digest at 08:00 UTC, and starting the worker posts nothing. Only a
+     safety report is posted within about a minute. So the Discord post is seen
+     the morning after, at 08:00 UTC, unless a safety report is made.
+   - A boot that reaches LOADS proves none of this.
+6. The last seven days of records, safety records first:
+
+   ```sh
+   dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7
+   ```
+
+7. The AI is turned off by removing the key file. No value is typed:
+
+   ```sh
+   docker run --rm -m 256m --cpus 1 --network none --user 1000:1000 -v "$F":/f "riftal/backup:$TAG" bash -c 'rm -f /f/anthropic_api_key'
+   ```
+
+   The worker notices within a minute and logs `no key`. Texts are then saved
+   plain, and alerts and the digest still go out. Stopping the worker is the off
+   switch for everything it does: `dcf stop feedback`.
 
 ## Check and load the images
 
