@@ -160,8 +160,10 @@ COMPOSER_VERSION=2.8.12
 COMPOSER_SHA256=f446ea719708bb85fcbf4ef18def5d0515f1f9b4d703f6d820c9c1656e10a2f2
 
 # Shell for the build container. A download from GitHub that times out is the
-# one failure a second try fixes, and a try fetches only the packages still
-# missing. RETRY_STEP is the first wait in seconds, and each wait is that much
+# one failure a second try fixes. Composer deletes the downloads of a failed
+# try, so a try fetches only the packages still missing through its cache, which
+# sits under /tmp of this throwaway container and is shared with no other build.
+# RETRY_STEP is the first wait in seconds, and each wait is that much
 # longer than the last; three downloads at once keep a slow link from timing out.
 COMPOSER_RETRY='
 export COMPOSER_MAX_PARALLEL_HTTP=3
@@ -504,7 +506,7 @@ install_worker_vendor() {
     cd /tmp/w
     export HOME=/tmp
     php composer.phar validate --strict --no-interaction >&2
-    retry php composer.phar install --no-dev --no-interaction --no-progress --no-plugins --no-scripts --classmap-authoritative --no-cache >&2
+    retry php composer.phar install --no-dev --no-interaction --no-progress --no-plugins --no-scripts --classmap-authoritative >&2
     find vendor -type d \( -iname test -o -iname tests -o -iname spec -o -iname "*.Tests" \) -prune -exec rm -r {} +
     find vendor -type f \( -name "*Test.php" -o -name "phpunit*" \) -delete
     tar -cf - vendor
