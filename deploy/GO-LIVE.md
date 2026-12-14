@@ -198,7 +198,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
   RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER \
   RIFTAL_DB_PASSWORD_BACKUP; do
-  printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
+  printf '%s=%s\n' "$name" "$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-32)"
 done >"$SECRETS")
 dc config --quiet && echo secrets placed
 ```
@@ -221,7 +221,7 @@ are present:
 test -s "$SECRETS" && for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
   grep -q "^$name=" "$SECRETS" || {
     [ -z "$(tail -c1 "$SECRETS")" ] || echo >>"$SECRETS"
-    printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)" >>"$SECRETS"
+    printf '%s=%s\n' "$name" "$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-32)" >>"$SECRETS"
   }
 done
 dc config --quiet && echo secrets placed
@@ -300,9 +300,15 @@ after the instance is healthy (step 5 of "Order on the host").
    saying the folder must be owned by 1000:1000 means step 2 was not done.
 5. The proof it works is one real question and its answer, and Discord:
    - Join with an account that is at least 10 minutes old; a newer one is not asked
-     a question. Type `/feedback`, write one ordinary text, and answer the question
-     the server asks.
-   - The answer to the question reaches you in the game.
+     a question. Type `/feedback` and send a first text of four words or fewer, such
+     as `the shop is confusing`. A short first text is always met with a question,
+     while a full clear text may get none. Answer the question with a sentence.
+   - The answer to your question is the text the AI reads. Its sign is an
+     `answered` line in the worker's log (step 4). The first text alone is never
+     read by the AI.
+   - A second new `/feedback` from the same account within 10 minutes is saved
+     without the AI, and so is any once the account has had 3 AI conversations in a
+     day. Do not read that as a fault; wait 10 minutes before trying again.
    - An ordinary text is not posted to Discord when it is sent. It appears in the
      daily digest at 08:00 UTC, and starting the worker posts nothing. Only a
      safety report is posted within about a minute. So the Discord post is seen
@@ -1171,7 +1177,7 @@ test ! -e "$SECRETS" && (umask 077 && for name in MYSQL_ROOT_PASSWORD \
   RIFTAL_DB_PASSWORD_GANGS RIFTAL_DB_PASSWORD_RIOTS RIFTAL_DB_PASSWORD_PLOTS \
   RIFTAL_DB_PASSWORD_ITEMS RIFTAL_DB_PASSWORD_RARES RIFTAL_DB_PASSWORD_WELCOME \
   RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_BACKUP; do
-  printf '%s=%s\n' "$name" "$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
+  printf '%s=%s\n' "$name" "$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-32)"
 done >"$SECRETS")
 dc config --quiet && echo secrets placed
 ```
