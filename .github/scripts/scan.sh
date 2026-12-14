@@ -45,12 +45,13 @@ docker_compose() {
   shift
   if [ -n "$(alpha_root "$file")$(production_root "$file")" ]; then
     mapfile -t placeholders < <(
-      grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*:?\?' "$file" |
-        sed -E 's/^\$\{([A-Za-z0-9_]+).*/\1=placeholder-not-a-secret/' | sort -u
+      grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*:?\?' "$file" "${PLACEHOLDER_FILES[@]}" |
+        sed -E 's/^[^$]*\$\{([A-Za-z0-9_]+).*/\1=placeholder-not-a-secret/' | sort -u
     )
   fi
   env ${placeholders[@]+"${placeholders[@]}"} docker compose "$@"
 }
+PLACEHOLDER_FILES=()
 
 check_compose() { docker_compose "$1" -f "$1" config --quiet; }
 
@@ -61,12 +62,21 @@ check_compose() { docker_compose "$1" -f "$1" config --quiet; }
 # A file under deploy/production/ gets the port policy's production rules and the
 # production lint the same way.
 check_ports() {
-  local root status=0
+  local root status=0 base
   root="$(production_root "$1")"
   if [ -n "$root" ]; then
     docker_compose "$1" --profile '*' -f "$1" config --format json |
       python3 "$scripts/check_port_policy.py" --production "$1" || status=1
     python3 "$scripts/check_production_compose.py" --root "$root" "$1" || status=1
+    # The overlay is always run with the compose.yaml beside it, so the port
+    # policy and the limits judge the two as one model too.
+    base="$(dirname "$1")/compose.yaml"
+    if [ "$(basename "$1")" = feedback.compose.yaml ] && [ -f "$base" ]; then
+      PLACEHOLDER_FILES=("$base")
+      docker_compose "$1" --profile '*' -f "$base" -f "$1" config --format json |
+        python3 "$scripts/check_port_policy.py" --production "$1" || status=1
+      PLACEHOLDER_FILES=()
+    fi
     return "$status"
   fi
   root="$(alpha_root "$1")"

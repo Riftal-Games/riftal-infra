@@ -208,6 +208,7 @@ runs them, are:
 - a second provisioning run is idempotent
 - a changed password in the environment rotates the login
 - provisioning refuses bad input loudly and changes nothing
+- the feedback logins are skipped, not refused, when this release has no role for them
 - a restore onto a fresh server, then the step, rebuilds the login
 - a DEFINER procedure runs on its definer's privileges and survives a restore
 - a migration failing after one that recreates a procedure still applies grants

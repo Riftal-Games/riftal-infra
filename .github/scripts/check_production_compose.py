@@ -62,6 +62,40 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots or
                                   DevTools in the compose file or in the
                                   instance's definition
+  PRODUCTION_FEEDBACK_FOLDER      a mount on any of the four whose source is the
+                                  feedback secrets folder, a folder above it or
+                                  a path inside it
+  PRODUCTION_MOUNT_INTERPOLATED   a mount on any of the four whose source holds
+                                  a $, which this lint cannot read
+  PRODUCTION_CREDENTIAL_NAME      a name holding API_KEY or WEBHOOK on any of
+                                  the four, as an environment key or a ${NAME}
+                                  reference, or in the instance's definition,
+                                  except RIFTAL_CUSTODY_WEBHOOK_URL on the
+                                  instance (ADR 055)
+  PRODUCTION_WORKER_PASSWORD      the feedback worker's password on the instance
+
+The file feedback.compose.yaml is judged by its own closed rule instead of the
+four-service rule above. It defines the feedback worker and nothing else
+(ADR 067 item 4), and is compared with the compose.yaml beside it:
+
+  FEEDBACK_TOP_LEVEL              a top-level key other than services
+  FEEDBACK_SERVICES               a service other than feedback, or no feedback
+  FEEDBACK_KEY                    a key of the service outside the closed list:
+                                  image, command, user, environment, volumes,
+                                  healthcheck, restart, mem_limit, cpus
+  FEEDBACK_IMAGE                  not the literal image of the instance in
+                                  compose.yaml
+  FEEDBACK_COMMAND                not the worker's script
+  FEEDBACK_USER                   not 1000:1000
+  FEEDBACK_RESTART                not unless-stopped
+  FEEDBACK_LIMITS                 no literal memory or CPU limit
+  FEEDBACK_HEALTHCHECK            not disabled
+  FEEDBACK_ENVIRONMENT            a name or value other than the database's
+                                  host, port, schema and login and the login's
+                                  password as a required variable
+  FEEDBACK_VOLUMES                anything but the read-only bind of the secrets
+                                  folder, with create_host_path off, and tmpfs
+                                  at /data and /plugins
 
 Usage: check_production_compose.py --root DIR FILE
 DIR is the tree that holds deploy/production/ and instances/.
@@ -70,6 +104,7 @@ Exit 0 when clean, 1 when there are findings, 2 when the input is unreadable.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 import sys
@@ -117,6 +152,46 @@ OWNED_ENVIRONMENT = (
 )
 ADVERTISE_KEY = "RIFTAL_NETHERNET_ADVERTISE"
 ADVERTISE_ENTRY = "${INSTANCE_ADVERTISE:-127.0.0.1}"
+
+OVERLAY_NAME = "feedback.compose.yaml"
+SECRETS_FOLDER = "/etc/riftal/production/feedback"
+SECRETS_TARGET = "/run/secrets/feedback"
+SECRETS_SOURCE = "${FEEDBACK_SECRETS_DIR:-" + SECRETS_FOLDER + "}"
+WORKER_SECRET = "RIFTAL_DB_PASSWORD_FEEDBACK_WORKER"
+WORKER_COMMAND = ["php", "/opt/riftal/feedback-worker/worker.php"]
+WORKER_USER = "1000:1000"
+WORKER_LITERALS = {
+    "MYSQL_HOST": "mysql",
+    "MYSQL_PORT": "3306",
+    "MYSQL_DATABASE": "riftal_alpha",
+    "MYSQL_USER": "feedback_worker",
+}
+WORKER_KEYS = (
+    "image",
+    "command",
+    "user",
+    "environment",
+    "volumes",
+    "healthcheck",
+    "restart",
+    "mem_limit",
+    "cpus",
+)
+WORKER_VOLUMES = (
+    {
+        "type": "bind",
+        "source": SECRETS_SOURCE,
+        "target": SECRETS_TARGET,
+        "read_only": True,
+        "bind": {"create_host_path": False},
+    },
+    {"type": "tmpfs", "target": "/data"},
+    {"type": "tmpfs", "target": "/plugins"},
+)
+WORKER_SECRET_ENTRY_RE = re.compile(r"^\$\{" + WORKER_SECRET + r":\?[^}]+\}$")
+CREDENTIAL_NAME_RE = re.compile(r"[A-Za-z0-9_]*(?:API_KEY|WEBHOOK)[A-Za-z0-9_]*")
+REFERENCE_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
+CUSTODY_WEBHOOK = "RIFTAL_CUSTODY_WEBHOOK_URL"
 
 
 def read_text(path):
@@ -266,6 +341,179 @@ def lint_ops(services, recorded, add):
         wired("restart is not unless-stopped, so a reboot ends the schedule.")
 
 
+def mount_source(entry):
+    """The source of one volumes: entry in either syntax, or None."""
+    if isinstance(entry, dict):
+        source = entry.get("source")
+        return None if source is None else str(source)
+    parts = str(entry).split(":")
+    return parts[0] if len(parts) > 1 else None
+
+
+def reaches_secrets_folder(source, compose_dir):
+    """Whether a mount source is the folder, one above it or one inside it."""
+    if not source.startswith(("/", ".")):
+        return False
+    absolute = canonical_source(source, compose_dir)
+    return (
+        absolute == SECRETS_FOLDER
+        or SECRETS_FOLDER.startswith(absolute.rstrip("/") + "/")
+        or absolute.startswith(SECRETS_FOLDER + "/")
+    )
+
+
+def canonical_source(source, compose_dir):
+    if not source.startswith("/"):
+        source = posixpath.join(compose_dir.as_posix(), source)
+    path = posixpath.normpath(source)
+    return "/" + path.lstrip("/") if path.startswith("//") else path
+
+
+def lint_credentials(name, service, definition_file, compose_dir, add):
+    """What no base service may mount or name, since the secrets folder belongs
+    to the feedback worker alone (ADR 067 item 5)."""
+    where = f"services.{name}"
+    for entry in service.get("volumes") or []:
+        source = mount_source(entry)
+        if source is None:
+            continue
+        if "$" in source:
+            add(
+                "PRODUCTION_MOUNT_INTERPOLATED",
+                where,
+                f"mounts {source!r}, a source this lint cannot read.",
+            )
+        elif reaches_secrets_folder(source, compose_dir):
+            add(
+                "PRODUCTION_FEEDBACK_FOLDER",
+                where,
+                f"mounts {source}, which is or holds the feedback secrets folder.",
+            )
+
+    names = environment_keys(service) | set(REFERENCE_RE.findall(str(service)))
+    if name == "instance" and definition_file is not None:
+        names |= env_file_keys(definition_file)
+    for found in sorted(n for n in names if CREDENTIAL_NAME_RE.fullmatch(n)):
+        if name == "instance" and found == CUSTODY_WEBHOOK:
+            continue
+        add(
+            "PRODUCTION_CREDENTIAL_NAME",
+            where,
+            f"names {found}. A key or a webhook is a file in the feedback "
+            "secrets folder, never an environment variable.",
+        )
+
+    if name == "instance" and WORKER_SECRET in set(
+        SECRET_REF_RE.findall(str(service.get("environment") or ""))
+    ) | environment_keys(service):
+        add(
+            "PRODUCTION_WORKER_PASSWORD",
+            where,
+            f"reads {WORKER_SECRET}, the feedback worker's own password.",
+        )
+
+
+def environment_map(service):
+    """name -> value of environment: in either syntax, or None when unreadable."""
+    environment = service.get("environment")
+    if isinstance(environment, dict):
+        return {str(k): "" if v is None else str(v) for k, v in environment.items()}
+    if isinstance(environment, list):
+        pairs = [str(item).partition("=") for item in environment]
+        return {key: value for key, _, value in pairs}
+    return None
+
+
+def literal_limit(value):
+    try:
+        return "$" not in str(value) and float(str(value).rstrip("MmGg")) > 0
+    except ValueError:
+        return False
+
+
+def lint_overlay(path, document, findings):
+    """feedback.compose.yaml: the feedback worker, as ADR 067 item 4 lists it."""
+
+    def add(code, where, detail):
+        findings.append(Finding(code, path, where, detail))
+
+    extra = sorted(set(document) - {"services"})
+    if extra:
+        add("FEEDBACK_TOP_LEVEL", "file", f"has {', '.join(extra)}; the overlay has services: and nothing else.")
+    services = document.get("services")
+    services = services if isinstance(services, dict) else {}
+    extra = sorted(set(services) - {"feedback"})
+    if extra or "feedback" not in services:
+        add("FEEDBACK_SERVICES", "services", f"has {extra or 'no feedback'}; the overlay defines feedback alone.")
+    worker = services.get("feedback")
+    if not isinstance(worker, dict):
+        return
+    where = "services.feedback"
+
+    extra = sorted(set(worker) - set(WORKER_KEYS))
+    if extra:
+        add("FEEDBACK_KEY", where, f"sets {', '.join(extra)}, which the closed rule does not list.")
+
+    expected = None
+    try:
+        base = yaml.safe_load(Path(path).with_name("compose.yaml").read_text(encoding="utf-8"))
+        expected = base["services"]["instance"]["image"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError):
+        pass
+    image = worker.get("image")
+    if image_tag(image) is None or image != expected:
+        add(
+            "FEEDBACK_IMAGE",
+            where,
+            f"image {image!r} is not the literal {expected!r} of the instance "
+            "in the compose.yaml beside it.",
+        )
+
+    if worker.get("command") != WORKER_COMMAND:
+        add("FEEDBACK_COMMAND", where, f"command is not {WORKER_COMMAND}.")
+    if str(worker.get("user")) != WORKER_USER:
+        add("FEEDBACK_USER", where, f"user is not {WORKER_USER}.")
+    if worker.get("restart") != "unless-stopped":
+        add("FEEDBACK_RESTART", where, "restart is not unless-stopped.")
+    if not (literal_limit(worker.get("mem_limit")) and literal_limit(worker.get("cpus"))):
+        add("FEEDBACK_LIMITS", where, "mem_limit and cpus are not both literal and above zero.")
+    if worker.get("healthcheck") != {"disable": True}:
+        add(
+            "FEEDBACK_HEALTHCHECK",
+            where,
+            "healthcheck is not disable: true. The image's check pings the game.",
+        )
+
+    environment = environment_map(worker)
+    if environment is None:
+        add("FEEDBACK_ENVIRONMENT", where, "environment: is not a mapping or a list.")
+    else:
+        problems = [
+            f"sets {name}, which the worker does not take"
+            for name in sorted(set(environment) - set(WORKER_LITERALS) - {WORKER_SECRET})
+        ]
+        problems += [
+            f"{name} is not {value}"
+            for name, value in WORKER_LITERALS.items()
+            if environment.get(name) != value
+        ]
+        if not WORKER_SECRET_ENTRY_RE.match(environment.get(WORKER_SECRET, "")):
+            problems.append(f"{WORKER_SECRET} is not a required ${{{WORKER_SECRET}:?...}}")
+        if problems:
+            add("FEEDBACK_ENVIRONMENT", where, "; ".join(problems) + ".")
+
+    volumes = worker.get("volumes")
+    entries = volumes if isinstance(volumes, list) else []
+    problems = [f"mounts {entry!r}" for entry in entries if entry not in WORKER_VOLUMES]
+    problems += [
+        f"does not mount {wanted['target']} as the closed rule has it, once"
+        for wanted in WORKER_VOLUMES
+        if entries.count(wanted) != 1
+    ]
+    if problems:
+        add("FEEDBACK_VOLUMES", where, "; ".join(problems) + ".")
+
+
 def lint(path, root, document, findings):
     compose_dir = Path(path).resolve().parent
     definitions = (Path(root) / "instances").resolve()
@@ -411,6 +659,8 @@ def lint(path, root, document, findings):
         else None
     )
     lint_ops(services, recorded, add)
+    for name, service in services.items():
+        lint_credentials(name, service, definition_file, compose_dir, add)
 
     text = read_text(path)
     if definition_file is not None:
@@ -440,7 +690,10 @@ def main(argv):
         return 2
 
     findings = []
-    lint(path, root, document, findings)
+    if Path(path).name == OVERLAY_NAME:
+        lint_overlay(path, document, findings)
+    else:
+        lint(path, root, document, findings)
     for finding in findings:
         print(f"::error file={finding.path}::{finding}")
     print(f"{len(findings)} production lint finding(s) in {path}")

@@ -91,7 +91,7 @@ docker exec "$CONTAINER" mysql -uroot -pselftest -e \
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=80
+EXPECTED_ASSERTIONS=83
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 # The closing summary lists these titles, so a new section cannot be left out of it.
@@ -548,6 +548,40 @@ if [ "$(as_login mines 'SELECT 1' "$PW_B" 2>&1)" = "1" ]; then
   pass "the refused runs left the rotated password in place"
 else
   fail "a refused run changed the mines login"
+fi
+
+section "the feedback logins are skipped, not refused, when this release has no role for them"
+feedback_rc=0
+provision -e RIFTAL_DB_PASSWORD_FEEDBACK="$PW_A" -e RIFTAL_DB_PASSWORD_FEEDBACK_WORKER="$PW_A" \
+  >"$LOGS"/out-prov-feedback.log 2>&1 || feedback_rc=$?
+feedback_users="$(query riftal_selftest "SELECT COUNT(*) FROM mysql.user WHERE User IN ('feedback', 'feedback_worker')")"
+if [ "$feedback_rc" -eq 0 ] && [ "$feedback_users" = "0" ] \
+   && grep -q 'skipped login feedback: this release' "$LOGS"/out-prov-feedback.log \
+   && grep -q 'skipped login feedback_worker: this release' "$LOGS"/out-prov-feedback.log; then
+  pass "feedback and feedback_worker without roles are skipped by name and not created"
+else
+  fail "expected both feedback logins skipped and exit 0, got exit $feedback_rc, users=$feedback_users"
+  cat "$LOGS"/out-prov-feedback.log
+fi
+feedback_ghost_rc=0
+provision -e RIFTAL_DB_PASSWORD_FEEDBACK="$PW_A" -e RIFTAL_DB_PASSWORD_GHOST="$PW_A" \
+  >"$LOGS"/out-prov-feedback-ghost.log 2>&1 || feedback_ghost_rc=$?
+if [ "$feedback_ghost_rc" -ne 0 ] && grep -q 'riftal_role_ghost does not exist' "$LOGS"/out-prov-feedback-ghost.log; then
+  pass "a login that is not one of the two is still refused beside a skipped feedback login"
+else
+  fail "expected a refusal naming riftal_role_ghost, got exit $feedback_ghost_rc"
+  cat "$LOGS"/out-prov-feedback-ghost.log
+fi
+query riftal_selftest "CREATE ROLE riftal_role_feedback"
+provision -e RIFTAL_DB_PASSWORD_FEEDBACK="$PW_A" >"$LOGS"/out-prov-feedback-role.log 2>&1 || true
+feedback_users="$(query riftal_selftest "SELECT COUNT(*) FROM mysql.user WHERE User = 'feedback' AND Host = '%'")"
+query riftal_selftest "DROP USER IF EXISTS 'feedback'@'%'"
+query riftal_selftest "DROP ROLE riftal_role_feedback"
+if [ "$feedback_users" = "1" ] && grep -q 'provisioned login feedback with role riftal_role_feedback' "$LOGS"/out-prov-feedback-role.log; then
+  pass "a feedback login whose role exists is provisioned"
+else
+  fail "expected the feedback login provisioned once its role exists, users=$feedback_users"
+  cat "$LOGS"/out-prov-feedback-role.log
 fi
 
 section "a restore onto a fresh server, then the step, rebuilds the login"

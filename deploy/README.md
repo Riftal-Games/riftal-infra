@@ -1311,6 +1311,23 @@ flags set on the instance, a data volume that is not external, and any dev-only
 name. `selftest.sh` runs each rule against
 the fixture tree `.github/ci-fixtures/good/production/` with one mutation.
 
+The feedback worker is the one service of `deploy/production/feedback.compose.yaml`
+(ADR 067), always run together with `compose.yaml`: `-f compose.yaml -f
+feedback.compose.yaml`. `check_production_compose.py` picks its closed rule by that
+file name: one service on the instance's image, `1000:1000`, the worker's command,
+limits, the image's healthcheck off, the database's host, port, schema and login
+and the login's password as its only environment, and one read-only bind of the
+secrets folder with tmpfs at `/data` and `/plugins`. Beside it, the same lint refuses
+on `mysql`, `instance`, `backup` and `migrate` that folder, any folder above it, a
+mount whose source holds a `$`, any name holding `API_KEY` or `WEBHOOK` (the
+instance's `RIFTAL_CUSTODY_WEBHOOK_URL` excepted, ADR 055) and the worker's password
+on the instance. `secrets-check.sh` treats `WEBHOOK` names as credentials with the
+same exception and refuses a webhook address written in a compose file. The overlay
+has its own `feedback.secrets.env.example`, and `migrate` takes
+`RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER`, the instance
+only the first. A release whose `grants.sql` has no role for either login has it
+skipped, with a line saying so, instead of refused.
+
 ## Secrets outside the repository
 
 `deploy/alpha/secrets.env.example` and `deploy/production/secrets.env.example`

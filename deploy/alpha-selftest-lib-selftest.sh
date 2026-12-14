@@ -9,7 +9,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=44
+EXPECTED_ASSERTIONS=56
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -128,6 +128,23 @@ accepts "a held volume and a fence for one request" manifest_check "$good" "$vol
 refuses "a stopped volume" "capture_mode.$vol: held" manifest_check "${good/held req-1/stopped}" "$vol"
 refuses "a set with no fence line" "no capture_fence line" manifest_check "$(grep -v '^capture_fence' <<<"$good")" "$vol"
 refuses "a fence of another request" "fence is request req-2" manifest_check "${good/capture_fence: req-1/capture_fence: req-2}" "$vol"
+
+printf '== feedback worker\n'
+worker_json='[{"Config":{"User":"1000:1000","Healthcheck":{"Test":["NONE"]},"Env":["PATH=/usr/bin","MYSQL_HOST=mysql","RIFTAL_DB_PASSWORD_FEEDBACK_WORKER=x"]},"HostConfig":{"Privileged":false,"NetworkMode":"p_default","PortBindings":{},"RestartPolicy":{"Name":"unless-stopped"},"Memory":536870912,"NanoCpus":1000000000},"NetworkSettings":{"Ports":{}},"Mounts":[{"Type":"bind","Destination":"/run/secrets/feedback","RW":false},{"Type":"tmpfs","Destination":"/data","RW":true},{"Type":"tmpfs","Destination":"/plugins","RW":true}]}]'
+# $1 a jq filter applied to the good inspect output.
+worker_with() { jq -c "$1" <<<"$worker_json"; }
+accepts "one read-only bind, two tmpfs, 1000:1000, no port, no healthcheck, no foreign name" worker_check "$worker_json"
+refuses "a writable secrets bind" "mounts" worker_check "$(worker_with '.[0].Mounts[0].RW = true')"
+refuses "a volume at /data" "mounts" worker_check "$(worker_with '.[0].Mounts += [{"Type":"volume","Destination":"/data","RW":true}]')"
+refuses "a published port" "publishes a port" worker_check "$(worker_with '.[0].HostConfig.PortBindings = {"19132/udp":[{"HostPort":"19132"}]}')"
+refuses "the image's healthcheck" "keeps the image's healthcheck" worker_check "$(worker_with 'del(.[0].Config.Healthcheck)')"
+refuses "root" "not 1000:1000" worker_check "$(worker_with '.[0].Config.User = "0:0"')"
+refuses "a privileged container" "not 1000:1000" worker_check "$(worker_with '.[0].HostConfig.Privileged = true')"
+refuses "no memory limit" "limited in memory" worker_check "$(worker_with '.[0].HostConfig.Memory = 0')"
+refuses "an API key name" "names ANTHROPIC_API_KEY" worker_check "$(worker_with '.[0].Config.Env += ["ANTHROPIC_API_KEY=x"]')"
+refuses "a webhook name" "names ALERT_WEBHOOK" worker_check "$(worker_with '.[0].Config.Env += ["ALERT_WEBHOOK=x"]')"
+refuses "another login's password" "names RIFTAL_DB_PASSWORD_ACCOUNTS" worker_check "$(worker_with '.[0].Config.Env += ["RIFTAL_DB_PASSWORD_ACCOUNTS=x"]')"
+refuses "output that is not JSON" "cannot be read as JSON" worker_check "not json"
 
 printf '\n%s passed, %s failed\n' "$PASSES" "$FAILURES"
 if [ "$FAILURES" -ne 0 ]; then exit 1; fi

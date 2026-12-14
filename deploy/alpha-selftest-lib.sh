@@ -207,3 +207,38 @@ manifest_check() {
     return 1
   fi
 }
+
+# $1 the JSON of `docker inspect` of the feedback worker's container, ADR 067
+# proof 2: the one read-only bind of the secrets folder and two tmpfs and no
+# volume, no published port, the image's healthcheck off, 1000:1000 with no
+# privilege, no host network, a memory and a CPU limit, and an environment with
+# no key or webhook name and no password but its own.
+worker_check() {
+  local json="$1" bad=0 got
+  got="$(jq -r '.[0] | [.Mounts[] | "\(.Type) \(.Destination) \(.RW)"] | sort | join(", ")' <<<"$json")" || {
+    printf '::error::the worker'"'"'s inspect output cannot be read as JSON\n'
+    return 1
+  }
+  if [ "$got" != "bind /run/secrets/feedback false, tmpfs /data true, tmpfs /plugins true" ]; then
+    printf '::error::the worker mounts "%s", not one read-only bind of the secrets folder and tmpfs at /data and /plugins\n' "$got"
+    bad=1
+  fi
+  if ! jq -e '.[0] | (.HostConfig.PortBindings // {}) == {} and ((.NetworkSettings.Ports // {}) | map(select(. != null)) | length) == 0' <<<"$json" >/dev/null; then
+    printf '::error::the worker publishes a port\n'
+    bad=1
+  fi
+  if ! jq -e '.[0].Config.Healthcheck.Test == ["NONE"]' <<<"$json" >/dev/null; then
+    printf '::error::the worker keeps the image'"'"'s healthcheck\n'
+    bad=1
+  fi
+  if ! jq -e '.[0] | .Config.User == "1000:1000" and .HostConfig.Privileged == false and (.HostConfig.CapAdd // []) == [] and (.HostConfig.Devices // []) == [] and .HostConfig.NetworkMode != "host" and .HostConfig.RestartPolicy.Name == "unless-stopped" and .HostConfig.Memory > 0 and .HostConfig.NanoCpus > 0' <<<"$json" >/dev/null; then
+    printf '::error::the worker is not 1000:1000, unprivileged, off the host network, restarted unless stopped and limited in memory and CPU\n'
+    bad=1
+  fi
+  got="$(jq -r '.[0].Config.Env[] | split("=")[0] | select(test("API_KEY|WEBHOOK") or (test("^RIFTAL_DB_PASSWORD_") and . != "RIFTAL_DB_PASSWORD_FEEDBACK_WORKER"))' <<<"$json" | tr '\n' ' ')"
+  if [ -n "$got" ]; then
+    printf '::error::the worker'"'"'s environment names %s\n' "$got"
+    bad=1
+  fi
+  return "$bad"
+}
