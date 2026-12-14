@@ -35,6 +35,9 @@ abstract class WorkerCase extends TestCase{
 	/** @var ?resource */
 	protected $worker = null;
 
+	/** What FEEDBACK_ALERT_SCALE is for the next start(). The digest's day is 86400 seconds over it. */
+	protected int $scale = self::SCALE;
+
 	public static function setUpBeforeClass() : void{
 		self::$folder = sys_get_temp_dir() . "/" . uniqid("fake");
 		mkdir(self::$folder);
@@ -83,7 +86,7 @@ abstract class WorkerCase extends TestCase{
 		$webhook === null || file_put_contents(self::$folder . "/key/alert_webhook", $webhook);
 		$this->worker = proc_open([PHP_BINARY, __DIR__ . "/../worker.php", (string) getenv("GAME_PHAR"), self::$folder . "/key"],
 			[1 => ["file", self::$folder . "/log", "a"], 2 => ["file", self::$folder . "/log", "a"]], $pipes, null, getenv() + ["ANTHROPIC_BASE_URL" => "http://" . self::API,
-				"DISCORD_BASE_URL" => "http://" . self::HOOK, "FEEDBACK_ALERT_SCALE" => (string) self::SCALE]);
+				"DISCORD_BASE_URL" => "http://" . self::HOOK, "FEEDBACK_ALERT_SCALE" => (string) $this->scale]);
 		self::await("stand-in API", fn() => @fsockopen("tcp://" . self::API) !== false);
 		self::await("stand-in Discord", fn() => @fsockopen("tcp://" . self::HOOK) !== false);
 		self::await("heartbeat", fn() => self::one("SELECT heartbeat_at IS NOT NULL AND ai_ready = $ready FROM feedback_control") === "1");
