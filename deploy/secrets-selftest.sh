@@ -138,6 +138,43 @@ expect 1 "accepted" "docker accepting a missing secret" "$fakedocker" FAKE_MODE=
 expect 1 "does not name" "docker refusing without the name" "$fakedocker" FAKE_MODE=unnamed -- "$DIR/compose.yaml" "$DIR/example"
 expect 0 SKIP "docker without the compose plugin" "$fakedocker" FAKE_NO_COMPOSE=1 -- "$DIR/compose.yaml" "$DIR/example"
 
+# The step of GO-LIVE.md that adds the two feedback passwords to a secrets file
+# already placed. GO_LIVE names another copy of the runbook to test.
+GO_LIVE="${GO_LIVE:-$SCRIPT_DIR/GO-LIVE.md}"
+step="$(awk '/^for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do$/{p=1} p{print} p&&/^done$/{exit}' "$GO_LIVE")"
+value_re='^[A-Za-z0-9]{32}$'
+
+# step_case <label> <file content before>: the old bytes stay, each missing name
+# gets one 32-character value, nothing is printed and a second run changes nothing.
+step_case() {
+  local label="$1" before="$2" f="$DIR/step.env" out size problems=""
+  printf '%s' "$before" >"$f"
+  cp "$f" "$DIR/step.before"
+  size="$(wc -c <"$f")"
+  out="$(SECRETS="$f" bash -c "$step" 2>&1)" || problems="$problems the step failed;"
+  [ -z "$out" ] || problems="$problems it printed output;"
+  head -c "$size" "$f" | cmp -s - "$DIR/step.before" || problems="$problems an old byte changed;"
+  for name in RIFTAL_DB_PASSWORD_FEEDBACK RIFTAL_DB_PASSWORD_FEEDBACK_WORKER; do
+    [ "$(grep -c "^$name=" "$f")" = 1 ] || problems="$problems $name is not there once;"
+    [[ "$(grep "^$name=" "$f" | cut -d= -f2-)" =~ $value_re ]] || [[ "$before" == *"$name=OLDVALUE"* ]] \
+      || problems="$problems $name has no 32-character value;"
+  done
+  cp "$f" "$DIR/step.once"
+  SECRETS="$f" bash -c "$step" >/dev/null 2>&1 || true
+  cmp -s "$f" "$DIR/step.once" || problems="$problems a second run changed the file;"
+  if [ -n "$problems" ]; then
+    printf 'FAIL: %s:%s\n' "$label" "$problems" >&2
+    failures=$((failures + 1))
+  else
+    printf 'ok: %s\n' "$label"
+  fi
+}
+
+step_case "the step adds both names to a file that lacks them" $'MYSQL_ROOT_PASSWORD=OLDVALUE\nRIFTAL_DB_PASSWORD_MINES=OLDVALUE\n'
+step_case "the step adds both names after a last line with no newline" $'MYSQL_ROOT_PASSWORD=OLDVALUE'
+step_case "the step adds only the missing name and keeps the one there" $'MYSQL_ROOT_PASSWORD=OLDVALUE\nRIFTAL_DB_PASSWORD_FEEDBACK=OLDVALUE\n'
+step_case "the step changes nothing when both are there" $'RIFTAL_DB_PASSWORD_FEEDBACK=OLDVALUE\nRIFTAL_DB_PASSWORD_FEEDBACK_WORKER=OLDVALUE\n'
+
 if [ "$failures" -ne 0 ]; then
   printf '%d self-test case(s) failed\n' "$failures" >&2
   exit 1

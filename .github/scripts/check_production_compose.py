@@ -79,7 +79,8 @@ which address and with which flags is check_port_policy.py --production's.
   PRODUCTION_TOP_LEVEL            a top-level key other than services and volumes
   PRODUCTION_VOLUME_DRIVER        a declared volume with driver_opts or a driver
                                   other than local
-  PRODUCTION_WORKER_PASSWORD      the feedback worker's password on the instance
+  PRODUCTION_WORKER_PASSWORD      the feedback worker's password named anywhere in
+                                  a service but migrate, by name or by reference
 
 The file feedback.compose.yaml is judged by its own closed rule instead of the
 four-service rule above. It defines the feedback worker and nothing else
@@ -407,7 +408,11 @@ def lint_credentials(name, service, definition_file, add):
                 where,
                 f"mounts {source}, which is or holds the feedback secrets folder.",
             )
-        elif "/" in source or source.startswith(("~", ".")):
+        elif (
+            "/" in source
+            or source.startswith(("~", "."))
+            or (isinstance(entry, dict) and entry.get("type") == "bind")
+        ):
             add(
                 "PRODUCTION_MOUNT_BIND",
                 where,
@@ -428,11 +433,12 @@ def lint_credentials(name, service, definition_file, add):
             "secrets folder, never an environment variable.",
         )
 
-    if name == "instance" and WORKER_SECRET in names:
+    if name != "migrate" and (WORKER_SECRET in names or WORKER_SECRET in str(service)):
         add(
             "PRODUCTION_WORKER_PASSWORD",
             where,
-            f"reads {WORKER_SECRET}, the feedback worker's own password.",
+            f"names {WORKER_SECRET}, the feedback worker's own password, which "
+            "only migrate and the worker may read.",
         )
 
 

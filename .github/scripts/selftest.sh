@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=539
+EXPECTED_ASSERTIONS=544
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1266,7 +1266,13 @@ production_case PRODUCTION_WORKER_PASSWORD add_after "$PIT_ENV" "" '^POCKETMINE_
 production_case PRODUCTION_WORKER_PASSWORD add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'RIFTAL_DB_PASSWORD_FEEDBACK_WORKER'
 production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it}'
 production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER: literal'
-production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" backup '^    environment:' '      OTHER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it}'
+production_case "PRODUCTION_SECRET_SCOPE PRODUCTION_WORKER_PASSWORD" add_after "$PRODUCTION_COMPOSE" backup '^    environment:' '      OTHER: ${RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:?set it}'
+for service in mysql backup; do
+  production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" "$service" '^    environment:' '      RIFTAL_DB_PASSWORD_FEEDBACK_WORKER:'
+done
+production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" mysql '^      - --binlog-format=ROW' '      - RIFTAL_DB_PASSWORD_FEEDBACK_WORKER'
+production_case PRODUCTION_WORKER_PASSWORD add_after "$PRODUCTION_COMPOSE" mysql '^    image:' '    healthcheck:\n      test: ["CMD", "RIFTAL_DB_PASSWORD_FEEDBACK_WORKER"]'
+production_case PRODUCTION_MOUNT_BIND add_after "$PRODUCTION_COMPOSE" instance '^    volumes:' '      - type: bind\n        source: feedback\n        target: /x'
 for key in 'extends:\n      file: feedback.compose.yaml\n      service: feedback' 'secrets: [key]' 'configs: [key]'; do
   production_case PRODUCTION_KEY_UNLISTED add_after "$PRODUCTION_COMPOSE" instance '^    image:' "    $key"
 done

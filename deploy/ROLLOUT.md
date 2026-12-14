@@ -998,3 +998,13 @@ combination refuses the wipe, `RIFTAL_DEV_ENV=1` against another database
 included. A stack outside the shared dev stack carrying either value is one
 key away from the dev path, and both would make the wipe treat it as dev. The
 ruling reverses if one does.
+
+## A release built from main needs the two feedback passwords in the secrets file first
+
+The production compose of every release built from riftal-infra#1795 on reads
+`RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER` as required
+variables, so a secrets file placed before them stops every compose command of the
+new tree, `ps`, `logs` and `stop` included, and a repair release is no exception.
+The step that adds the two to a file already there is in `GO-LIVE.md`, "Place the
+secrets". Run it before the first compose command of the new tree. The old tree
+does not read the names, so it can be run while the old stack is up.
