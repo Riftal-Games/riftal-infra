@@ -467,7 +467,8 @@ bake_levels() {
 # stderr.
 install_worker_vendor() {
   local dir="$1" tmp="$2"
-  if ! curl -fsSLo "$tmp/composer.phar" "https://getcomposer.org/download/$COMPOSER_VERSION/composer.phar"; then
+  if ! curl -fsSL --connect-timeout 20 --max-time 120 --retry 3 --retry-delay 2 -o "$tmp/composer.phar" \
+    "https://getcomposer.org/download/$COMPOSER_VERSION/composer.phar"; then
     printf '::error::composer %s cannot be downloaded\n' "$COMPOSER_VERSION"
     return 1
   fi
