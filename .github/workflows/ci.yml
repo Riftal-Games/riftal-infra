@@ -607,24 +607,15 @@ jobs:
           persist-credentials: false
 
       # riftal-game is private and this job's token cannot read it, so the
-      # clones use a read-only deploy key, as level-venue.yml does. Each ref is
-      # a full commit. This one is riftal-game#2383, migrations 0058 and 0059.
-      - name: riftal-game migrations and grants
+      # clone uses a read-only deploy key, as level-venue.yml does. The ref is a
+      # full commit, riftal-game main's head with the feedback plugin, whose
+      # migrations, grants, texts and numbers the tests read.
+      - name: riftal-game migrations, grants, texts and numbers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Riftal-Games/riftal-game
-          ref: 485513492fa5e6f8724ede45bcd152381d9ee11b
-          path: .game-sql
-          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
-          persist-credentials: false
-
-      # riftal-game#2389. One checkout serves both once they are on its main.
-      - name: riftal-game feedback texts and numbers
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: Riftal-Games/riftal-game
-          ref: d135da0a2b3890e8162b6b849abb8b78045a20ea
-          path: .game-texts
+          ref: 2f538506d181ac0aa26ec98ef57aa3991ae8af01
+          path: .game-src
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
@@ -640,7 +631,7 @@ jobs:
 
       - name: Feedback worker tests
         timeout-minutes: 20
-        run: bash images/feedback-worker/selftest.sh .game-sql .game-texts
+        run: bash images/feedback-worker/selftest.sh .game-src .game-src
 
       # These files are private, and the runner keeps its workspace.
       - name: Remove the riftal-game files
