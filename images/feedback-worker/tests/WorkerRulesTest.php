@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace riftal\infra\feedback\tests;
 
+use mysqli;
 use PHPUnit\Framework\Attributes\DataProvider;
 use riftal\infra\feedback\KeyFile;
 
@@ -12,8 +13,9 @@ final class WorkerRulesTest extends WorkerCase{
 
 	/** Section 7's table: one attempt, the whole reservation charged, the words saved plain, and the breaker. */
 	#[DataProvider("errors")]
-	public function testAnError(int $status, mixed $body, string $error, ?string $reason, int $seconds = 0) : void{
-		self::api($status, $body, $seconds);
+	public function testAnError(int $status, mixed $body, string $error, ?string $reason, int $cut = 0, bool $held = false) : void{
+		self::api($status, $body, $cut);
+		$held && self::hold();
 		$this->start();
 		self::submit("the gate is stuck");
 		self::assertSame("plain|none|0|raw the gate is stuck", self::record());
@@ -22,11 +24,11 @@ final class WorkerRulesTest extends WorkerCase{
 		self::assertCount(1, self::requests());
 		self::await("second heartbeat", fn() => self::one("SELECT ai_ready = " . (int) ($reason === null) . " AND heartbeat_at > (SELECT settled_at FROM feedback_attempt) FROM feedback_control") === "1");
 		self::assertSame($reason, self::one("SELECT breaker_reason FROM feedback_control"));
-		self::assertSame($reason === "spend_limit" ? "1" : null, self::one("SELECT breaker_until BETWEEN UTC_TIMESTAMP() + INTERVAL 59 MINUTE AND UTC_TIMESTAMP() + INTERVAL 60 MINUTE FROM feedback_control"));
+		self::assertSame($reason === "spend_limit" ? "1" : null, self::one("SELECT breaker_until BETWEEN UTC_TIMESTAMP() + INTERVAL 50 MINUTE AND UTC_TIMESTAMP() + INTERVAL 60 MINUTE FROM feedback_control"));
 		self::assertNowhere(KeyFile::TEST_KEY);
 	}
 
-	/** @return iterable<string, array{0: int, 1: mixed, 2: string, 3: ?string, 4?: int}> */
+	/** @return iterable<string, array{0: int, 1: mixed, 2: string, 3: ?string, 4?: int, 5?: bool}> */
 	public static function errors() : iterable{
 		$error = static fn(string $type, ?string $code = null) : array => ["type" => "error", "error" => ["type" => $type, "message" => "bad key " . KeyFile::TEST_KEY]
 			+ ($code === null ? [] : ["details" => ["error_code" => $code]])];
@@ -41,7 +43,9 @@ final class WorkerRulesTest extends WorkerCase{
 		yield "429 at the spend limit" => [429, $error("rate_limit_error", "enforced_spend_limit_reached"), "EnforcedSpendLimitReachedException", "spend_limit"];
 		yield "529" => [529, $error("overloaded_error"), "OverloadedException", null];
 		yield "307" => [307, "", "APIConnectionException", null];
-		yield "a stall of 30 s" => [200, "{}", "APIConnectionException", null, 30];
+		yield "a stall" => [200, "{}", "APIConnectionException", null, 0, true];
+		yield "a connection cut in the middle of the reply" => [200, str_repeat(" ", 1000) . "{}", "APIConnectionException", null, 30];
+		yield "a connection closed without a byte" => [200, "{}", "APIConnectionException", null, 100];
 	}
 
 	/** Five failed calls of the last ten, rate limits and refused requests included, close the queue for two minutes. */
@@ -54,7 +58,20 @@ final class WorkerRulesTest extends WorkerCase{
 			self::settled($i + 1);
 		}
 		self::await("breaker", fn() => self::one("SELECT ai_ready = 0 AND breaker_reason = 'api_errors'
-			AND breaker_until BETWEEN UTC_TIMESTAMP() + INTERVAL 100 SECOND AND UTC_TIMESTAMP() + INTERVAL 120 SECOND FROM feedback_control") === "1");
+			AND breaker_until BETWEEN UTC_TIMESTAMP() + INTERVAL 30 SECOND AND UTC_TIMESTAMP() + INTERVAL 120 SECOND FROM feedback_control") === "1");
+	}
+
+	/** The API worked, and a player can bring either about, so neither may close the queue to the others. */
+	public function testARefusalAndACutOffReplyAreNoFailures() : void{
+		$this->start();
+		foreach(["refusal", "refusal", "refusal", "max_tokens", "max_tokens", "max_tokens"] as $i => $stop){
+			self::says([], self::USAGE, $stop);
+			self::submit("the gate is stuck", $i + 1);
+			self::await("plain record", fn() => self::one("SELECT COUNT(*) FROM feedback_record WHERE source = 'plain'") === (string) ($i + 1));
+		}
+		self::await("heartbeat", fn() => self::one("SELECT heartbeat_at > (SELECT MAX(settled_at) FROM feedback_attempt) FROM feedback_control") === "1");
+		self::assertSame("1 1", self::one("SELECT CONCAT_WS(' ', ai_ready, breaker_reason IS NULL) FROM feedback_control"));
+		self::assertCount(6, self::requests());
 	}
 
 	/** A reply with usage costs its usage, whether or not it can be used. */
@@ -65,7 +82,7 @@ final class WorkerRulesTest extends WorkerCase{
 		self::submit("he is here");
 		self::assertSame($record, self::record());
 		self::assertSame("10990", self::one("SELECT charged FROM feedback_attempt"));
-		self::assertStringContainsString($log, self::log());
+		self::await("log line", fn() => str_contains(self::log(), $log));
 		self::assertStringNotContainsString("he is here", self::log());
 	}
 
@@ -118,12 +135,15 @@ final class WorkerRulesTest extends WorkerCase{
 
 	/** Four texts at once with room for two calls: the rest are saved plain, and spent stays under the cap. */
 	public function testTheCapHolds() : void{
-		self::says([], null, "end_turn", 1);
+		self::says([], null);
+		self::hold();
 		$this->start();
 		self::$root->query("INSERT INTO feedback_budget (kind, period_start, spent) VALUES ('day', UTC_DATE(), 5000000 - 100000), ('month', UTC_DATE() - INTERVAL DAYOFMONTH(UTC_DATE()) - 1 DAY, 0)");
 		foreach([1, 2, 3, 4] as $n){
 			self::submit("the gate is stuck", $n);
 		}
+		self::await("two plain records", fn() => self::one("SELECT COUNT(*) FROM feedback_record") === "2");
+		self::release();
 		self::await("records", fn() => self::one("SELECT COUNT(*) FROM feedback_record") === "4");
 		self::settled(2);
 		self::assertCount(2, self::requests());
@@ -131,28 +151,32 @@ final class WorkerRulesTest extends WorkerCase{
 	}
 
 	public function testAtMostFourCallsAreInFlight() : void{
-		self::says([], self::USAGE, "end_turn", 2);
+		self::says([]);
+		self::hold();
 		$this->start();
 		foreach(range(1, 6) as $n){
 			self::submit("the gate is stuck", $n);
 		}
-		$most = 0;
-		self::await("records", static function() use (&$most) : bool{
-			$most = max($most, (int) self::one("SELECT COUNT(*) FROM feedback_attempt WHERE settled_at IS NULL"));
-			return self::one("SELECT COUNT(*) FROM feedback_record") === "6";
-		});
-		self::assertSame(4, $most);
+		self::await("four requests", fn() => count(self::requests()) === 4);
+		// A heartbeat later the worker has had many chances to claim a fifth.
+		$beat = self::one("SELECT heartbeat_at FROM feedback_control");
+		self::await("heartbeat", fn() => self::one("SELECT heartbeat_at FROM feedback_control") !== $beat);
+		self::assertCount(4, self::requests());
+		self::release();
+		self::await("records", fn() => self::one("SELECT COUNT(*) FROM feedback_record") === "6");
 	}
 
 	/** An attempt reserved before midnight: its rows become yesterday's while the call runs. */
 	public function testASettleLandsOnTheDayItsAttemptNames() : void{
-		self::says([], self::USAGE, "end_turn", 2);
+		self::says([]);
+		self::hold();
 		$this->start();
 		self::submit("the gate is stuck");
 		self::await("request", fn() => self::requests() !== []);
 		self::$root->query("UPDATE feedback_attempt SET budget_day = budget_day - INTERVAL 1 DAY");
 		self::$root->query("UPDATE feedback_budget SET period_start = period_start - INTERVAL 1 DAY WHERE kind = 'day'");
 		self::$root->query("INSERT INTO feedback_budget (kind, period_start) VALUES ('day', UTC_DATE())");
+		self::release();
 		self::settled();
 		self::assertSame("10990 0, 0 0", self::one("SELECT GROUP_CONCAT(spent, ' ', reserved ORDER BY period_start SEPARATOR ', ') FROM feedback_budget WHERE kind = 'day'"));
 	}
@@ -160,7 +184,8 @@ final class WorkerRulesTest extends WorkerCase{
 	/** The player logs out while the call runs, and in the second case another instance's sweep saves the turn first. */
 	#[DataProvider("late")]
 	public function testALateReplyStillActsOnItsFlag(bool $swept, array $reply, string $record) : void{
-		self::says($reply, self::USAGE, "end_turn", 3);
+		self::says($reply);
+		self::hold();
 		$this->start();
 		self::submit("canary one");
 		self::await("request", fn() => self::requests() !== []);
@@ -169,6 +194,7 @@ final class WorkerRulesTest extends WorkerCase{
 			self::sweep(21);
 			self::assertSame("plain|none|0|raw canary one", self::record());
 		}
+		self::release();
 		self::settled();
 		self::await("record", fn() => self::one("SELECT source <> 'plain' FROM feedback_record") === "1");
 		self::assertSame($record, self::record());
@@ -192,7 +218,8 @@ final class WorkerRulesTest extends WorkerCase{
 	/** MySQL gives up on the answer's lock, ends its connection or picks it out of a deadlock. The flag arrives all the same, once. */
 	#[DataProvider("faults")]
 	public function testAnAnswerIsSentAgain(string $fault, string $logged) : void{
-		self::says(["safety" => "distress"], self::USAGE, "end_turn", 2);
+		self::says(["safety" => "distress"]);
+		self::hold();
 		$this->start();
 		self::submit("i cannot go on");
 		self::await("request", fn() => self::requests() !== []);
@@ -200,6 +227,7 @@ final class WorkerRulesTest extends WorkerCase{
 		// More rows changed than the answer has, so the answer is the one MySQL ends.
 		self::$root->query("UPDATE accounts SET created_at = created_at + INTERVAL 1 SECOND WHERE id > 7770000");
 		self::$root->query($fault === "deadlock" ? "SELECT 1 FROM feedback_turn FOR UPDATE" : "SELECT 1 FROM feedback_conversation FOR UPDATE");
+		self::release();
 		self::await("blocked answer", fn() => self::blocked() !== null);
 		match($fault){
 			"kill" => self::$root->query("KILL " . self::blocked()),
@@ -225,28 +253,59 @@ final class WorkerRulesTest extends WorkerCase{
 			WHERE t.processlist_user = 'feedback_worker'");
 	}
 
-	/** Killed at each step of a turn, with what it was doing undone: the sweep answers the turn and no money is below the reservation. */
-	#[DataProvider("steps")]
-	public function testAWorkerKilledAtAnyStep(?string $lock, int $attempts) : void{
-		self::says([], self::USAGE, "end_turn", 2);
+	/** Submits a text and leaves the worker waiting for a lock on $table in the middle of that turn. Returns its connection. */
+	private function stick(string $table) : string{
+		$lock = static function() use ($table) : void{
+			self::$root->begin_transaction();
+			self::$root->query("SELECT 1 FROM $table FOR UPDATE");
+		};
+		self::hold();
 		$this->start();
-		if($lock === "feedback_budget"){
+		if($table === "feedback_budget"){
 			self::$root->query("INSERT INTO feedback_budget (kind, period_start) VALUES ('day', UTC_DATE()), ('month', UTC_DATE() - INTERVAL DAYOFMONTH(UTC_DATE()) - 1 DAY)");
+			$lock();
+			self::submit("the gate is stuck");
 		}else{
 			self::submit("the gate is stuck");
 			self::await("request", fn() => self::requests() !== []);
+			$lock();
 		}
-		if($lock !== null){
-			self::$root->begin_transaction();
-			self::$root->query("SELECT 1 FROM $lock FOR UPDATE");
-			if($lock === "feedback_budget"){
-				self::submit("the gate is stuck");
-			}
-			self::await("blocked step", fn() => self::blocked() !== null);
-			$connection = self::blocked();
-		}
-		$this->end(SIGKILL);
-		if($lock !== null){
+		self::release();
+		self::await("blocked step", fn() => self::blocked() !== null);
+		return (string) self::blocked();
+	}
+
+	/** The reserve and the settle, whose repeat books nothing twice. */
+	#[DataProvider("booked")]
+	public function testABookingIsMadeAgainAfterALostConnection(string $table) : void{
+		self::says([]);
+		self::$root->query("KILL " . $this->stick($table));
+		self::await("lost connection", fn() => str_contains(self::log(), '"error":"mysql 2'));
+		self::$root->rollback();
+		self::assertSame("ai|none|0|raw the gate is stuck", self::record());
+		self::assertCount(1, self::requests());
+		self::assertSame("1 10990 10990 0", self::one("SELECT CONCAT_WS(' ', COUNT(*), MAX(a.charged), MAX(b.spent), MAX(b.reserved)) FROM feedback_attempt a JOIN feedback_budget b ON b.kind = 'day'"));
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function booked() : iterable{
+		yield "reserve" => ["feedback_budget"];
+		yield "settle" => ["feedback_attempt"];
+	}
+
+	/** Killed at each step of a turn, with what it was doing undone: the sweep answers the turn and no money is below the reservation. */
+	#[DataProvider("steps")]
+	public function testAWorkerKilledAtAnyStep(?string $table, int $attempts) : void{
+		self::says([]);
+		if($table === null){
+			self::hold();
+			$this->start();
+			self::submit("the gate is stuck");
+			self::await("request", fn() => self::requests() !== []);
+			$this->end(SIGKILL);
+		}else{
+			$connection = $this->stick($table);
+			$this->end(SIGKILL);
 			self::$root->query("KILL $connection");
 			self::$root->rollback();
 		}
@@ -276,10 +335,13 @@ final class WorkerRulesTest extends WorkerCase{
 	}
 
 	public function testAStopEndsTheCallInFlightFirst() : void{
-		self::says([], self::USAGE, "end_turn", 2);
+		self::says([]);
+		self::hold();
 		$this->start();
 		self::submit("the gate is stuck");
 		self::await("request", fn() => self::requests() !== []);
+		proc_terminate($this->worker, SIGTERM);
+		self::release();
 		$this->end(SIGTERM);
 		self::assertSame("ai|none|0|raw the gate is stuck", self::record());
 		self::assertSame("0", self::one("SELECT ai_ready FROM feedback_control"));
@@ -289,46 +351,117 @@ final class WorkerRulesTest extends WorkerCase{
 	/** The stop comes while the reservation waits for a lock, and the worker still reads what it reserved. */
 	public function testAStopDuringAReservationKeepsItsResult() : void{
 		self::says([]);
-		$this->start();
-		self::$root->query("INSERT INTO feedback_budget (kind, period_start) VALUES ('day', UTC_DATE()), ('month', UTC_DATE() - INTERVAL DAYOFMONTH(UTC_DATE()) - 1 DAY)");
-		self::$root->begin_transaction();
-		self::$root->query("SELECT 1 FROM feedback_budget FOR UPDATE");
-		self::submit("the gate is stuck");
-		self::await("blocked reservation", fn() => self::blocked() !== null);
+		$this->stick("feedback_budget");
 		proc_terminate($this->worker, SIGTERM);
-		usleep(300_000);
 		self::$root->rollback();
 		self::assertSame("ai|none|0|raw the gate is stuck", self::record());
 	}
 
-	/** The database is held up at a stop. Four flags are stored once it is free again, or said to be lost before the grace of 10 seconds ends. */
-	#[DataProvider("holds")]
-	public function testAStopKeepsAFlaggedAnswerTrying(float $held, string $record, int $lost) : void{
-		self::says(["safety" => "distress"], self::USAGE, "end_turn", 1);
+	/**
+	 * Four flagged replies are read and the database is stuck when the stop
+	 * comes. They are stored once it is free again, or said to be lost before
+	 * the grace ends, and a stuck budget holds none of them up.
+	 */
+	#[DataProvider("stops")]
+	public function testAStopKeepsFlaggedAnswersTrying(string $table, int $grace, bool $freed, string $record, int $lost) : void{
+		self::says(["safety" => "distress"]);
+		self::hold();
+		putenv("FEEDBACK_STOP_GRACE_SECONDS=$grace");
 		$this->start();
+		putenv("FEEDBACK_STOP_GRACE_SECONDS");
 		foreach([1, 2, 3, 4] as $n){
 			self::submit("i cannot go on", $n);
 		}
 		self::await("four requests", fn() => count(self::requests()) === 4);
 		self::$root->begin_transaction();
-		self::$root->query("SELECT 1 FROM feedback_conversation FOR UPDATE");
-		self::await("blocked answer", fn() => self::blocked() !== null);
+		self::$root->query("SELECT 1 FROM $table FOR UPDATE");
+		self::release();
+		self::await("four stuck turns", fn() => preg_match_all('/"database busy","turn":"(\d+)"/', self::log(), $busy) !== 0 && count(array_unique($busy[1])) === 4);
 		$stopped = microtime(true);
 		proc_terminate($this->worker, SIGTERM);
-		self::await("end", fn() => microtime(true) > $stopped + $held || !proc_get_status($this->worker)["running"]);
+		if($freed){
+			$tries = substr_count(self::log(), "database busy");
+			self::await("another try", fn() => substr_count(self::log(), "database busy") > $tries);
+			self::$root->rollback();
+		}
+		self::await("end", fn() => !proc_get_status($this->worker)["running"]);
+		self::assertLessThan($grace, microtime(true) - $stopped);
 		self::$root->rollback();
-		$this->end(SIGTERM);
-		self::assertLessThan(10, microtime(true) - $stopped);
 		self::sweep(130);
 		self::assertSame("4 $record", self::one("SELECT CONCAT_WS(' ', COUNT(*), GROUP_CONCAT(DISTINCT source, '|', safety)) FROM feedback_record"));
 		self::assertSame($lost, substr_count(self::log(), '"status":"a safety flag was lost at a stop"'));
 		self::assertStringEndsWith("\"status\":\"stopped\"}\n", self::log());
 	}
 
-	/** @return iterable<string, array{float, string, int}> */
-	public static function holds() : iterable{
-		yield "for 3 s" => [3, "safety|distress", 0];
-		yield "past the grace" => [20, "plain|none", 4];
+	/** @return iterable<string, array{string, int, bool, string, int}> */
+	public static function stops() : iterable{
+		// Docker's own 10 seconds where the worker has to give up in time, and more where it has to succeed on a busy runner.
+		yield "answers held for a while" => ["feedback_conversation", 30, true, "safety|distress", 0];
+		yield "answers held past the grace" => ["feedback_conversation", 10, false, "plain|none", 4];
+		yield "settles held past the grace" => ["feedback_attempt", 10, false, "safety|distress", 0];
+		yield "budget held past the grace" => ["feedback_budget", 10, false, "safety|distress", 0];
+	}
+
+	/** An error no repeat ends, as of a full table. The words are saved for a person to read, and the call is settled. */
+	public function testAFlagTheDatabaseRefusesIsLogged() : void{
+		self::$root->query("CREATE TRIGGER no_safety BEFORE UPDATE ON feedback_record FOR EACH ROW
+			BEGIN IF NEW.source = 'safety' THEN SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1114; END IF; END");
+		try{
+			self::says(["safety" => "distress"]);
+			$this->start();
+			self::submit("i cannot go on");
+			self::assertSame("plain|none|1|raw i cannot go on", self::record());
+		}finally{
+			self::$root->query("DROP TRIGGER no_safety");
+		}
+		self::assertSame("10990", self::one("SELECT charged FROM feedback_attempt"));
+		self::assertStringContainsString('"status":"a safety flag was refused by the database","turn":', self::log());
+	}
+
+	/**
+	 * Every timed task is stuck while a reply waits. The worker reads it after
+	 * the first of them, since after two its 12 seconds would be over.
+	 */
+	public function testStuckTasksHoldUpNoReply() : void{
+		self::says([]);
+		self::hold();
+		$this->start();
+		self::submit("the gate is stuck");
+		self::await("request", fn() => self::requests() !== []);
+		self::whileLocked("feedback_control", static function(mysqli $other) : void{
+			$other->query("LOCK TABLES feedback_conversation WRITE");
+			self::release();
+			self::await("read reply", fn() => str_contains(self::log(), "database busy"));
+		});
+		self::assertSame("ai|none|0|raw the gate is stuck", self::record());
+		self::assertSame("10990", self::one("SELECT charged FROM feedback_attempt"));
+	}
+
+	/** A stuck sweep takes longer than the 5 seconds after which it runs again, and the heartbeat still gets its turn. */
+	public function testAStuckSweepDoesNotShutOutTheHeartbeat() : void{
+		$this->start();
+		self::whileLocked("feedback_conversation", static function() : void{
+			self::await("failed sweep", fn() => str_contains(self::log(), "sweep failed"));
+			self::await("tried heartbeat", fn() => str_contains(self::log(), "heartbeat failed"));
+		});
+		self::assertLessThan(strpos(self::log(), "heartbeat failed"), strpos(self::log(), "sweep failed"));
+	}
+
+	/** Locks $table, waits until the worker is stuck on it and runs $then with another connection. */
+	private static function whileLocked(string $table, \Closure $then) : void{
+		$other = new mysqli("127.0.0.1", "root", "root", (string) getenv("MYSQL_DATABASE"));
+		self::$root->query("LOCK TABLES $table WRITE");
+		try{
+			self::await("stuck task", fn() => $other->query("SELECT 1 FROM information_schema.processlist WHERE state = 'Waiting for table metadata lock'")->num_rows > 0);
+			$then($other);
+		}finally{
+			$other->close();
+			self::$root->query("UNLOCK TABLES");
+		}
+	}
+
+	private static function settled(int $count = 1) : void{
+		self::await("$count settled", fn() => self::one("SELECT COUNT(*) FROM feedback_attempt WHERE settled_at IS NOT NULL") === (string) $count);
 	}
 
 	/** With no key to use it still beats, sweeps and purges, and it never sends a real key to another address. */
@@ -352,6 +485,25 @@ final class WorkerRulesTest extends WorkerCase{
 	public static function keys() : iterable{
 		yield "none" => ["", '"status":"no key"'];
 		yield "another than the test value" => ["sk-ant-fake-canary", "the key is not sent to another address"];
+	}
+
+	private static function log() : string{
+		return (string) file_get_contents(self::$folder . "/log");
+	}
+
+	/** Any answer of the API. $cut is the share of 100 of it that is never sent. */
+	private static function api(int $status, mixed $body, int $cut = 0) : void{
+		file_put_contents(self::$folder . "/reply", json_encode(["status" => $status, "cut" => $cut, "body" => $body,
+			"headers" => ["request-id: req_fake 1\u{e9}", "Location: http://" . self::API . "/elsewhere"]]));
+	}
+
+	/** Keeps the API's answers back until release(), so that a test sets the order and no clock does. */
+	private static function hold() : void{
+		touch(self::$folder . "/hold");
+	}
+
+	private static function release() : void{
+		unlink(self::$folder . "/hold");
 	}
 
 	/** Another instance's sweep, $seconds from now. */

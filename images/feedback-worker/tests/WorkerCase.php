@@ -50,7 +50,7 @@ abstract class WorkerCase extends TestCase{
 			self::$root->query("DELETE FROM feedback_$table");
 		}
 		self::$root->query("UPDATE feedback_control SET heartbeat_at = NULL, ai_ready = 0, breaker_reason = NULL, breaker_until = NULL");
-		foreach(["requests", "log", "key/anthropic_api_key"] as $file){
+		foreach(["requests", "hold", "log", "key/anthropic_api_key"] as $file){
 			@unlink(self::$folder . "/$file");
 		}
 		@mkdir(self::$folder . "/key", 0700);
