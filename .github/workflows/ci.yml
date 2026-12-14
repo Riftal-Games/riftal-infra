@@ -588,6 +588,48 @@ jobs:
         if: always()
         run: bash .github/scripts/ci-container-sweep.sh
 
+  # The feedback worker against riftal-game's own texts. The tests have no
+  # network.
+  feedback-worker:
+    name: feedback worker tests
+    runs-on: [self-hosted, linux, riftal]
+    timeout-minutes: 30
+
+    steps:
+      # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
+      # what runs with this job's token. No step here pushes, so no token stays
+      # in .git/config.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      # riftal-game is private and this job's token cannot read it, so the
+      # clone uses a read-only deploy key, as level-venue.yml does. The ref is
+      # a full commit of riftal-game#2389.
+      - name: riftal-game feedback texts and numbers
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: d135da0a2b3890e8162b6b849abb8b78045a20ea
+          path: .game-texts
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      # Before any step that starts a container, so every one of them carries
+      # this job's label for the sweep at the end.
+      - name: Label this job's containers
+        run: bash .github/scripts/ci-docker-label.sh
+
+      - name: Feedback worker tests
+        timeout-minutes: 20
+        run: bash images/feedback-worker/selftest.sh .game-texts
+
+      # always() rather than failure(): a cancelled run is the case that leaks,
+      # because the runner kills a self-test before its EXIT trap fires.
+      - name: Remove this job's containers
+        if: always()
+        run: bash .github/scripts/ci-container-sweep.sh
+
   # Decides whether bot-proofs has a bot to stop. It starts nothing. While
   # bot-proofs is switched off its output gates nothing. riftal-infra#1595
   # gates bot-proofs on this job's serves output.
