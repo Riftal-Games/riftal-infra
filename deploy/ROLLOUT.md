@@ -1110,8 +1110,8 @@ The live host runs `2026-12-14-corecc65a7f-game2f53850-infrad9407d2` from the tr
 that tag, extracted beside `OLD`, with its `release` directory of images inside it. The
 core is unchanged. It ships riftal-game `6c30591dd0ad200173db0c88e56063be0cc58140`:
 migration 0060 (every saved item in full, riftal-game#2418), the one-box form and
-`/privacy` (riftal-game#2424), the whole text kept up to 10240 characters
-(riftal-game#2428), `/help` answered from the prewritten book with no AI
+`/privacy` (riftal-game#2424), the whole text kept, within what the core lets
+a form answer hold (riftal-game#2428), `/help` answered from the prewritten book with no AI
 (riftal-game#2421, #2422 and #2429) and one join line, and the worker that posts each
 item, with a long one carrying `feedback.txt` (riftal-infra#1815 and #1816). The steps run after Nasir's typed yes,
 over ssh as the service user of rootless Docker, and nothing here uses
@@ -1257,9 +1257,10 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
      comes. Within about 10 seconds the item stands in the owner's channel with its
      words complete, a typed `https://example.com` is not clickable, and nobody is
      pinged.
-   - One long `/feedback`: paste more than 4,000 characters into the box, answering
-     the question if one comes. Its message in the channel has `feedback.txt`
-     attached, and the file holds every word that was pasted, to the last one.
+   - One long `/feedback`: paste between 4,000 and 9,000 characters of plain English
+     into the box, never more, since the core disconnects a client whose answer is
+     over 10 KiB. Answer the question if one comes. Its message in the channel has
+     `feedback.txt` attached, and the file holds every word that was pasted, to the last one.
    - `/privacy`: three lines.
 
    A posted item writes no log line: the worker logs only `digest posted`, and a
@@ -1288,11 +1289,24 @@ dcf stop feedback
 A="$(dcf ps -q instance)"
 printf 'stop\n' | docker attach --sig-proxy=false "$A"
 docker wait "$A"
+dcf logs --no-color --tail 3 backup
+```
+
+Read the `backup` log again until its last run ended at its `pruning` lines or a
+`backup-loop: run at <time> failed` line with no `dumping database` after it, since
+the new tag's `backup` starts a run as soon as step 4 brings it up. Then, with
+nothing running, replace it:
+
+```sh
+dcf stop -t 10 backup
 cd "$OLD"
 dcf up -d mysql backup instance feedback
 ```
 
-Skip the `stop` lines where the instance never started on the new tag. The old plugin
+A `backup` replaced in the middle of a run is killed after its 10 seconds, its cleanup
+never runs, the capture fence stays up and refuses stash and vault withdrawals and
+auction collects, and its lock fails the old tag's first run. Skip the `stop` lines of
+the instance where it never started on the new tag. The old plugin
 and worker then run on the new tables, the trigger and the two new columns, which they
 never read. Records the new tag saved, longer than 500 or 2000 characters, are read by
 neither: the old plugin selects no text, and the old worker sends a long turn whole and
