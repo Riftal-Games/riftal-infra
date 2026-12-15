@@ -418,9 +418,11 @@ Not coupled:
   0058 created in the same run. No build from before them reads or writes any of it. The one `ALTER` and
   the one `DROP` touch only what 0058 made, so a run that applies both has no
   caller to stop first.
-- 0060 (the full Discord posts, riftal-game `a363ea0e`, PR #2418): the `feedback`
-  plugin and the worker of the tag before it run correctly on the migrated
-  schema, checked against riftal-game `2f53850` and riftal-infra `d9407d2`.
+- 0060 (the full Discord posts, riftal-game PR #2418): the `feedback` plugin and
+  the worker of the tag before it run correctly on the migrated schema, checked
+  against riftal-game `2f53850` and riftal-infra `d9407d2`. It is the only
+  migration between that tag and riftal-game `6c30591d`, unchanged since
+  `a363ea0e`, and its `grants.sql` change is the same at `6c30591d`.
   - It adds `revision` and `posted_revision` to `feedback_record`, both
     `NOT NULL` with a default (`0060:8-10`). Every statement of the older build
     that writes the table names its columns (`0058:181`, `0059:127`), so its
@@ -430,7 +432,7 @@ Not coupled:
     `_sent`, `_stale`, `_gone` and `feedback_forget`. It replaces and drops no
     routine, so every procedure the older build calls keeps its body and its
     parameters, and no caller is stopped first.
-  - Its one trigger, `feedback_record_revision` (`0060:26-32`), is a BEFORE
+  - Its one trigger, `feedback_record_revision` (`0060:26-33`), is a BEFORE
     UPDATE that adds 1 to `revision` when a column Discord shows has changed. It
     reads only `OLD` and `NEW`, calls nothing and signals nothing, so an
     older build's `UPDATE` of the record cannot fail or wait on it. It runs as
@@ -447,6 +449,29 @@ Not coupled:
     older form carried, which the migration's own `UPDATE` (`0060:13`) kept off
     Discord for what was saved before it. Marking such records posted first is
     in This update, The way back.
+  - Records longer than the older build wrote (riftal-game PR #2428 keeps the
+    whole text, up to 10240 characters, where the older plugin cut at 500 and
+    wrote a safety text of at most 2000) fit every column the older build
+    uses: `feedback_turn.text_raw` and `text_api` are `TEXT` (`0058:46`),
+    `feedback_record.text` is `MEDIUMTEXT` (`0058:98`), 10240 characters are at most
+    40960 bytes, and `feedback_finish` joins turns under a
+    `group_concat_max_len` of 1000000 (`0058:171`). The older plugin reads no
+    text back: its `SELECT`s name no text column (`grants.sql`, spec 040
+    "Logins"). The older worker reads `text_api` whatever its length and sends
+    it whole (`Worker.php:189-199` at `d9407d2`), its `bytes.turn` number is read
+    by no code of the worker, and the model call's reserved cost is sized from
+    the message itself, so a long turn costs more of the daily cap and is not
+    refused. Its alerts carry no words (`feedback_alert_next`, `0059:217`), and
+    its digest carries none. A record of any length therefore runs through the
+    older build as it does through the newer one, except that it is not posted.
+  - The settings of `6c30591d` (`text_characters`, `safety_write_characters`,
+    the help and join-line keys) are not set by hand: the baked
+    `RiftalFeedback` config holds only the database section, `ai`, `safety_reader`
+    and `build`, is written over `/data/plugin_data` on every boot, and the
+    plugin fills every other key from its own `config.yml`. The commands
+    `/privacy` and `/help`, their two permissions and `help/book.yml` live in
+    the plugin's own phar. No secret, mount, network, login or grant is added
+    beyond 0060's.
 
 ## An unaudited migration or `grants.sql` change
 
@@ -1083,15 +1108,19 @@ The live host runs `2026-12-14-corecc65a7f-game2f53850-infrad9407d2` from the tr
 `OLD`, with the feedback plugin on and the worker running. This update moves it to
 `<new tag>` from a tree `NEW`: a tarball of this repository at the commit that pinned
 that tag, extracted beside `OLD`, with its `release` directory of images inside it. The
-core is unchanged. It ships riftal-game `a363ea0e`: migration 0060 (every saved item in
-full, riftal-game#2418), the one-box form and `/privacy` (riftal-game#2424), and the
-worker that posts each item (riftal-infra#1813). The steps run after Nasir's typed yes,
+core is unchanged. It ships riftal-game `6c30591dd0ad200173db0c88e56063be0cc58140`:
+migration 0060 (every saved item in full, riftal-game#2418), the one-box form and
+`/privacy` (riftal-game#2424), the whole text kept up to 10240 characters
+(riftal-game#2428), `/help` answered from the prewritten book with no AI
+(riftal-game#2421, #2422 and #2429) and one join line, and the worker that posts each
+item, with a long one carrying `feedback.txt` (riftal-infra#1815 and #1816). The steps run after Nasir's typed yes,
 over ssh as the service user of rootless Docker, and nothing here uses
 `--remove-orphans` or restarts Docker. The instance is stopped only by `stop` on its
 stdin, and never killed.
 
 Nothing is added to what the live steps need: no secret, setting, mount, network or
-login. `migrate` applies four more `EXECUTE` grants to the worker's own role, and the
+login, and one pending migration, 0060 (audited at `2f53850`, `d9407d2` and
+`6c30591d`). `migrate` applies four more `EXECUTE` grants to the worker's own role, and the
 alert webhook now also receives every item's words, so it must lead to the owner's
 private channel and the privacy note must be public first.
 
@@ -1218,22 +1247,35 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    webhook` line means the folder lost a file: it is not part of this update, and Nasir
    places it as `GO-LIVE.md`, "The feedback agent", step 3, says.
 
-6. **Prove it with one real `/feedback`.** Join and send `/feedback` with a first
-   sentence, and answer the question if one comes. A posted item writes no log line:
-   the worker logs only `digest posted`, and a failure shows as `post failed`, `an item
-   was refused by Discord and goes out as a fixed line` or `the answer to a post held
-   no message id`. So read the channel and the counts. Within about 10 seconds the item
-   stands in the owner's channel with its words complete, a typed `https://example.com`
-   is not clickable, and nobody is pinged. The counts hold no words:
+6. **Prove it with real commands.** Join, and read the chat: one line that names
+   `/help` and `/feedback` comes a few seconds after the player stands in their cell.
+   Then send these, in this order:
+
+   - `/help how do I sell`. A short answer from the help book comes back in chat at
+     once, with no AI and no wait.
+   - `/feedback` with a first sentence of a few words, answering the question if one
+     comes. Within about 10 seconds the item stands in the owner's channel with its
+     words complete, a typed `https://example.com` is not clickable, and nobody is
+     pinged.
+   - One long `/feedback`: paste more than 4,000 characters into the box, answering
+     the question if one comes. Its message in the channel has `feedback.txt`
+     attached, and the file holds every word that was pasted, to the last one.
+   - `/privacy`: three lines.
+
+   A posted item writes no log line: the worker logs only `digest posted`, and a
+   failure shows as `post failed`, `an item was refused by Discord and goes out as a
+   fixed line` or `the answer to a post held no message id`. So read the channel and
+   the counts. The counts hold no words:
 
    ```sh
    dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "SELECT (SELECT COUNT(*) FROM feedback_record WHERE posted_revision < revision) AS due, (SELECT COUNT(*) FROM feedback_message) AS messages"'
    ```
 
-   Before the `/feedback` it prints `0` and `0`: the migration marked every record
-   already there as posted. After it, `due` is `0` and `messages` is `1`. Open `/privacy`
-   too: three lines. No item in the channel, or `due` not falling to `0` within a
-   minute, is a stop: `dcf stop feedback`, and tell Nasir.
+   Before the first `/feedback` it prints `0` and `0`: the migration marked every record
+   already there as posted. After both, `due` is `0` and `messages` is `2`. No item in
+   the channel, a long one with no file or a file that stops short, no help answer or no
+   join line, or `due` not falling to `0` within a minute, is a stop:
+   `dcf stop feedback`, and tell Nasir.
 
 ### The way back
 
@@ -1252,7 +1294,10 @@ dcf up -d mysql backup instance feedback
 
 Skip the `stop` lines where the instance never started on the new tag. The old plugin
 and worker then run on the new tables, the trigger and the two new columns, which they
-never read.
+never read. Records the new tag saved, longer than 500 or 2000 characters, are read by
+neither: the old plugin selects no text, and the old worker sends a long turn whole and
+costs it by its size (0060's entry in Audited migrations). `/privacy`, the `/help` book
+and the join line are not in the old tag, whose `/help` is the server's own.
 
 What going back leaves, until the new tag returns: no item is posted. Every record saved
 or changed meanwhile is due, and the newer worker posts it in full when it starts again,
