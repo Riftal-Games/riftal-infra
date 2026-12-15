@@ -1106,7 +1106,7 @@ and tables stay in the database.
 
 The live host runs `2026-12-14-corecc65a7f-game2f53850-infrad9407d2` from the tree
 `OLD`, with the feedback plugin on and the worker running. This update moves it to
-`<new tag>` from a tree `NEW`: a tarball of this repository at the commit that pinned
+`2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from a tree `NEW`: a tarball of this repository at the commit that pinned
 that tag, extracted beside `OLD`, with its `release` directory of images inside it. The
 core is unchanged. It ships riftal-game `6c30591dd0ad200173db0c88e56063be0cc58140`:
 migration 0060 (every saved item in full, riftal-game#2418), the one-box form and
@@ -1131,7 +1131,7 @@ OLD=<the running tree's directory>
 NEW=<the new tree's directory>
 SECRETS=/etc/riftal/production/secrets.env
 OLDTAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
-TAG=<new tag>
+TAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
 ```
@@ -1149,7 +1149,8 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    docker image inspect --format '{{.Id}}' "riftal/pocketmine-mp:$OLDTAG" "riftal/backup:$OLDTAG"
    ```
 
-   The `sha256sum` equals the record's `ARCHIVE_SHA256`, the `grep -c` prints `1` and
+   The record holds `R_ID=22edebbe...34eb`, `B_ID=8a3d5b35...e49b` and
+   `ARCHIVE_SHA256=4abb1f6b...232c`. The `sha256sum` equals that `ARCHIVE_SHA256`, the `grep -c` prints `1` and
    `load` prints `pair check ok`. The last command prints two ids: the old images stay
    for the way back. Anything else stops here, and nothing has changed on the host.
 

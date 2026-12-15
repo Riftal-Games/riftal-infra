@@ -132,7 +132,7 @@ copied to the host, once any copy into it has finished. This block is bash, not
 release directory:
 
 ```bash
-TAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
+TAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
 DIR="release-$TAG"
 ls "$DIR"
 cat "$DIR/record"
@@ -182,7 +182,7 @@ every new shell on the host:
 ```sh
 cd <the directory the tarball was extracted into>
 SECRETS=/etc/riftal/production/secrets.env
-TAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
+TAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
 F=/etc/riftal/production/feedback
