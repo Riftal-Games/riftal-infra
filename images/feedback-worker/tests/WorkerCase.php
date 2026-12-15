@@ -163,9 +163,24 @@ abstract class WorkerCase extends TestCase{
 		return array_values(array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST" && str_contains($request["body"], $needle)));
 	}
 
-	/** @return list<array<string, mixed>> the full items, ordinary and safety, as Discord got them and oldest first */
+	/**
+	 * @param array<string, mixed> $request one line of what Discord was sent
+	 * @return array<string, mixed> its message, from payload_json when the request is multipart
+	 */
+	protected static function message(array $request) : array{
+		$json = $request["body"];
+		foreach($request["parts"] ?? [] as $part){
+			if($part["name"] === "payload_json"){
+				$json = $part["body"];
+			}
+		}
+		return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+	}
+
+	/** @return list<array<string, mixed>> the full items, ordinary and safety, as Discord got them and oldest first, each with its path and its files */
 	protected static function items() : array{
-		return array_values(array_map(static fn(array $request) : array => json_decode($request["body"], true) + ["path" => $request["path"]],
+		return array_values(array_map(static fn(array $request) : array => self::message($request) + ["path" => $request["path"], "type" => $request["type"],
+			"files" => array_values(array_filter($request["parts"] ?? [], static fn(array $part) : bool => $part["filename"] !== null))],
 			array_filter(self::postsOf('"content":"'), static fn(array $request) : bool => preg_match('/"content":"(Feedback from|\*\*SAFETY, read now)/', $request["body"]) === 1)));
 	}
 

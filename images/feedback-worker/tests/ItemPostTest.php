@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace riftal\infra\feedback\tests;
 
+use riftal\infra\feedback\Item;
 use riftal\infra\feedback\KeyFile;
 use riftal\infra\feedback\Webhook;
 
@@ -46,6 +47,7 @@ final class ItemPostTest extends WorkerCase{
 		[$item] = self::items();
 		self::assertSame(self::PATH . "?wait=true", $item["path"]);
 		self::assertSame(["parse" => []], $item["allowed_mentions"]);
+		self::assertSame(["application/json", []], [$item["type"], $item["files"]]);
 		self::assertSame("Feedback from Gamertag1", $item["content"]);
 		$lines = explode("\n", $item["embeds"][0]["description"]);
 		self::assertMatchesRegularExpression('/\A<t:\d+:f>\z/', array_shift($lines));
@@ -124,5 +126,56 @@ final class ItemPostTest extends WorkerCase{
 		self::await("the delete and the row", fn() => count(self::deletes()) >= 1 && self::one("SELECT COUNT(*) FROM feedback_message") === "0");
 		self::assertSame(self::PATH . "/messages/$id", self::deletes()[0]["path"]);
 		self::assertCount(1, self::items());
+	}
+
+	/** @return list<string> three answers of 10,000 characters */
+	private static function longAnswers() : array{
+		return ["first " . str_repeat("a1", 4998) . " end1", "second " . str_repeat("b2", 4997) . " end2", "third " . str_repeat("c3", 4998) . " end3"];
+	}
+
+	/** A text too long for one message is one request: the start in the message, the whole text in feedback.txt, one stored id, and the purge deletes the message and with it the file. */
+	public function testALongItemIsOneRequestWithItsFileAndThePurgeDeletesBoth() : void{
+		$answers = self::longAnswers();
+		self::fixture(1, "ai", "mines", "high", "Mine three stuck.", implode("\n", $answers));
+		$this->start("", 0, Webhook::TEST_ADDRESS);
+		self::await("the post", fn() => count(self::items()) === 1 && self::stamped());
+		self::assertCount(1, array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST"));
+		[$item] = self::items();
+		self::assertSame(self::PATH . "?wait=true", $item["path"]);
+		self::assertMatchesRegularExpression('~\Amultipart/form-data; boundary=[\w.-]+\z~', $item["type"]);
+		self::assertSame(["parse" => []], $item["allowed_mentions"]);
+		self::assertLessThanOrEqual(4096, Item::units($item["embeds"][0]["description"]));
+		self::assertStringContainsString("\n\nThe full text is in the attached file.\nAI: bug, mines, high. Mine three stuck. (unchecked)", $item["embeds"][0]["description"]);
+		self::assertCount(1, $item["files"]);
+		[$file] = $item["files"];
+		self::assertSame(["files[0]", "feedback.txt", "text/plain; charset=utf-8"], [$file["name"], $file["filename"], $file["type"]]);
+		foreach($answers as $answer){
+			self::assertStringContainsString("\n$answer\n", $file["body"]);
+		}
+		self::assertSame("1", self::one("SELECT COUNT(*) FROM feedback_message"));
+
+		$id = (string) self::one("SELECT message_id FROM feedback_message");
+		self::discord(204, "");
+		self::$root->query("UPDATE feedback_conversation SET created_at = UTC_TIMESTAMP(3) - INTERVAL 60 DAY");
+		self::$root->query("CALL feedback_purge(55)");
+		self::await("the delete and the row", fn() => count(self::deletes()) >= 1 && self::one("SELECT COUNT(*) FROM feedback_message") === "0");
+		self::assertSame(self::PATH . "/messages/$id", self::deletes()[0]["path"]);
+		self::assertNowhere("canary-test-token");
+	}
+
+	/** Discord refuses the upload: the fixed line goes out with no file and no word, and the next item is not held up. */
+	public function testARefusedUploadGoesOutAsAFixedLine() : void{
+		file_put_contents(self::$folder . "/discord/reply", json_encode(["status" => 200, "cut" => 0, "headers" => [], "body" => ["id" => "auto"],
+			"rules" => [["match" => "feedback.txt", "status" => 400, "body" => ["code" => 50035, "message" => "Invalid Form Body"]]]]));
+		self::fixture(1, "ai", "mines", "high", "Mine three stuck.", implode("\n", self::longAnswers()));
+		self::fixture(2, "ai", "mines", "high", "Mine four stuck.", "xqzv typed text two");
+		$this->start("", 0, Webhook::TEST_ADDRESS);
+		self::await("both posts", fn() => count(self::postsOf("could not be shown here")) === 1 && count(self::postsOf('"content":"Feedback from Gamertag2')) === 1 && self::stamped());
+		self::assertCount(1, self::postsOf("feedback.txt"));
+		$fixed = self::postsOf("could not be shown here")[0];
+		self::assertSame("application/json", $fixed["type"]);
+		self::assertNull($fixed["parts"]);
+		self::assertStringNotContainsString("a1a1", $fixed["body"]);
+		self::assertSame("2", self::one("SELECT COUNT(*) FROM feedback_message"));
 	}
 }

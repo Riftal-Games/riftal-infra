@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace riftal\infra\feedback;
 
+use GuzzleHttp\Psr7\MultipartStream;
 use GuzzleHttp\Psr7\Request;
 use Throwable;
 use function intdiv;
@@ -84,14 +85,23 @@ final class Webhook{
 	 * which the transport suspends while the request is out.
 	 *
 	 * @param string $suffix what follows the address: a query, or a path
+	 * @param ?string $file the text of a file to attach to the message, which then goes as multipart/form-data
 	 */
-	public function send(string $method, string $suffix = "", ?string $json = null) : Answer{
+	public function send(string $method, string $suffix = "", ?string $json = null, ?string $file = null) : Answer{
 		if($this->url === null){
 			return new Answer(0);
 		}
 		try{
-			$response = $this->transport->sendRequest(new Request($method, $this->url . $suffix,
-				["Content-Type" => "application/json", "User-Agent" => "riftal-feedback-worker"], $json));
+			$headers = ["Content-Type" => "application/json", "User-Agent" => "riftal-feedback-worker"];
+			$body = $json;
+			if($file !== null){
+				$body = new MultipartStream([
+					["name" => "payload_json", "contents" => (string) $json, "headers" => ["Content-Type" => "application/json"]],
+					["name" => "files[0]", "contents" => $file, "filename" => Post::FILE_NAME, "headers" => ["Content-Type" => "text/plain; charset=utf-8"]],
+				]);
+				$headers["Content-Type"] = "multipart/form-data; boundary=" . $body->getBoundary();
+			}
+			$response = $this->transport->sendRequest(new Request($method, $this->url . $suffix, $headers, $body));
 			$status = $response->getStatusCode();
 			$body = substr((string) $response->getBody(), 0, self::LONGEST_BODY);
 		}catch(Throwable){

@@ -246,13 +246,13 @@ final class Alerts{
 		$key = "$id/$revision";
 		$fixed = $this->refused === $key;
 		try{
-			$body = $fixed ? Item::fixed($safety) : Item::body($item, $this->questions);
+			$post = $fixed ? Item::fixed($safety) : Item::post($item, $this->questions);
 		}catch(Throwable $e){
 			$this->log->write("an item could not be built", ["error" => Log::where($e)]);
 			$fixed = true;
-			$body = Item::fixed($safety);
+			$post = Item::fixed($safety);
 		}
-		$answer = $this->webhook->send("POST", "?wait=true", $body);
+		$answer = $this->webhook->send("POST", "?wait=true", $post->json, $post->file);
 		if(!$answer->taken()){
 			$other = $answer->status >= 400 && $answer->status < 500 && !in_array($answer->status, [401, 403, 404, 429], true);
 			if($other && !$fixed){
