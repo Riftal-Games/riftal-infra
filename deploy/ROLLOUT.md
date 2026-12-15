@@ -1103,9 +1103,10 @@ and tables stay in the database.
 
 ## This update on the live host: /ask in chat and the 9,000 character form box
 
-The live host runs `2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from the tree
-`OLD`, with the feedback plugin on, the AI on and the worker running. This update moves
-it to `2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff` from a tree `NEW`: a tarball of
+The live host ran `2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from the tree
+`OLD` before this update, with the feedback plugin on, the AI on and the worker running,
+and has run `2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff` since 19:29:51Z on
+2026-12-15. This update moved it there from a tree `NEW`: a tarball of
 this repository at the commit that pinned that tag, extracted beside `OLD`, with its
 `release` directory of images inside it. The core is unchanged. It ships riftal-game
 `0566ef877c2e1533a117b5d0bbdb8abb177a2a61`: `/ask`, `/feedback <text>` and our own

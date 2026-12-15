@@ -101,7 +101,8 @@ This is the order:
 10. Section 6: a set, then the restore.
 11. Section 5: the rollback path, which for this release is a
     tag swap, rehearsed by the release run, with the old tag of `ROLLOUT.md` as the
-    way back until the first join.
+    way back, before and after the first join. Only a restore stops at the first
+    join.
 12. Section 7: advertise, bind, join signed in, open.
 
 Items 1 to 11 run with `INSTANCE_BIND` and `INSTANCE_ADVERTISE` unset, so the
@@ -155,7 +156,7 @@ When no copy matches, the tag is built and rehearsed anew.
 
 `load` reads `record` and `meta` and takes the archive's sha256 from `record`.
 That catches a damaged copy, not a `record` that belongs to another build, which
-is why `record` is compared with the release run's above and not trusted by
+is why `record` is compared with the transfer record above and not trusted by
 itself. On the host, `load` also refuses a daemon whose image store differs
 from the `SAVE_STORE` in `meta`, which is `containerd-overlayfs`, since an image
 id depends on the store. No registry holds these images and `load` pulls none:
@@ -259,7 +260,7 @@ The release run starts the production compose on secrets it generates, under the
 names the example lists:
 
 ```text
-  ok    migrate checked the binlog, applied 57 migration(s) and provisioned the logins
+  ok    migrate checked the binlog, applied 58 migration(s) and provisioned the logins
   ok    neither the instance nor backup holds a password that is not its own
 ```
 
@@ -505,7 +506,7 @@ go-live result, as in step 1.
 ```text
 == GO-LIVE step 2: the operator gate
   ok    step 2: custody closed the operator gate on this boot
-        [22:52:26.866] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off. Removed commands: give, enchant, xp, defaultgamemode.
+        [18:53:04.421] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off. Removed commands: give, enchant, xp, defaultgamemode.
 ```
 
 ## 3. Alpha players are told progress may be wiped
@@ -614,7 +615,7 @@ flags, then the binlog self-test and its count:
 Release run, the same read on the launch tag's `migrate`:
 
 ```text
-  ok    migrate checked the binlog, applied 57 migration(s) and provisioned the logins
+  ok    migrate checked the binlog, applied 58 migration(s) and provisioned the logins
         binlog-check: PASS
 ```
 
@@ -682,10 +683,11 @@ N-1 is built from riftal-game `6c30591dd0ad200173db0c88e56063be0cc58140` at
 this release's infra commit, so it is not the tag the live host runs before this
 update, `2026-12-15-corecc65a7f-game6c30591-infra46f8ef0`, which differs from it
 in its infra commit. That tag is the rollback the steps use, on the same database
-(`ROLLOUT.md`, "This update on the live host", "The way back"). It is the
-rollback only while no instance on the new tag has admitted a player; after that
-a restore is destructive and Nasir's call, as `ROLLOUT.md`, "When a restore is a
-rollback", sets out.
+(`ROLLOUT.md`, "This update on the live host", "The way back"). Nothing in this
+release touches the database or the grants, so the swap stays the way back after
+players have joined. Only a restore is limited: after the first join it is
+destructive and Nasir's call, as `ROLLOUT.md`, "When a restore is a rollback",
+sets out.
 
 CI run, the check's self-test on a fake runtime:
 
@@ -734,7 +736,7 @@ prints `healthy`. LOADS is that section's step 6, with `instance` for `alpha`.
 Release run:
 
 ```text
-  ok    migrate checked the binlog, applied 57 migration(s) and provisioned the logins
+  ok    migrate checked the binlog, applied 58 migration(s) and provisioned the logins
   ok    the first boot reached LOADS
         LOADS PASS: Done on line 151, RiftalCustody enabled on line 63 before the first world on line 67
   ok    RiftalCapture and the roster are enabled and online mode is on
@@ -743,7 +745,7 @@ Release run:
   ok    the instance reads healthy by R's HEALTHCHECK
   ok    the instance image is R's recorded id
   ok    backup runs B's recorded id
-  ok    backup's loop ran at once on the same up: complete at /backups/20261214T225222641146349Z
+  ok    backup's loop ran at once on the same up: complete at /backups/20261215T185301124690072Z
 ```
 
 ### Where the schedule is confirmed
@@ -896,8 +898,8 @@ plugins and levels:
 ```text
 == a coordinated backup while the instance runs
   ok    the set's manifest holds the volume and carries a capture_fence line
-        capture_mode.riftal-world: held 20261214T225241278879323Z
-capture_fence: 20261214T225241278879323Z
+        capture_mode.riftal-world: held 20261215T185316701773286Z
+capture_fence: 20261215T185316701773286Z
   ok    the instance stopped on stop and exited 0
 == the set restored onto fresh volumes
   ok    the set restored as root onto fresh volumes with neither override
@@ -1075,8 +1077,8 @@ Release run:
         CLIENT disconnect You need to authenticate to Xbox Live.
         Server closed connection: undefined
         CLIENT close
-        [22:52:40.075] [Server thread/INFO]: [NetworkSession: 127.0.0.1 55352] Player: RiftalRefused
-        [22:52:40.087] [Server thread/INFO]: [NetworkSession: RiftalRefused] Session closed: Not authenticated
+        [18:53:15.805] [Server thread/INFO]: [NetworkSession: 127.0.0.1 42165] Player: RiftalRefused
+        [18:53:15.821] [Server thread/INFO]: [NetworkSession: RiftalRefused] Session closed: Not authenticated
   ok    criterion 2: the unsigned client is refused as not authenticated and never joins
 ```
 
