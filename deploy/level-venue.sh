@@ -26,6 +26,20 @@
 #                 riftal_smoke_prev/, and write N_R, N_B, P_R and P_B to
 #                 REFS_FILE for release-rehearsal.sh
 #
+# A release is built from the riftal-game commit the workflow pins, or from the
+# one named by its game_commit input. The workflow's own steps call these:
+#
+#   level-venue.sh game-commit <workflow>
+#       the riftal-game commit the workflow's pinned checkout names
+#   level-venue.sh resolve-commit <workflow> <mode> <game_commit input>
+#       the commit to build: the input when it is set, otherwise the pin
+#   level-venue.sh check-snapshot <riftal-game tree> [<snapshot>]
+#       refuses a tree whose eight shipped configs differ from
+#       images/riftal-game-snapshot
+#   level-venue.sh check-head <commit> <riftal-game main's head, or empty>
+#       refuses a commit that is not main's head, as far as it was read
+#   level-venue.sh check-label <runner label>
+#
 # The pin is the tag local-pocketmine-mp:<sha>. It must resolve to the given
 # image id on this daemon, or nothing is built. A release is built only on the
 # pin images/core-image.sha names, since release-image.sh reads that file.
@@ -234,6 +248,82 @@ check_main() {
   fi
 }
 
+# The plugins whose shipped config images/riftal-game-snapshot copies, the list
+# images/refresh-riftal-game-snapshot.sh takes.
+SNAPSHOT_PLUGINS=(mines ranks accounts economy plots gangs cells custody)
+
+# $1 a workflow, $2 the mode, $3 the game_commit input. Prints the riftal-game
+# commit to build: the input when it is set, otherwise the workflow's pin. A
+# named commit is for a release alone, since a relock stamps it into the locks.
+resolve_commit() {
+  local pinned input="${3:-}"
+  if [ -z "$input" ]; then
+    pinned="$(workflow_game_commit "$1" | head -1)"
+    if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+      printf '::error::no riftal-game commit is pinned in this workflow\n'
+      return 1
+    fi
+    printf '%s\n' "$pinned"
+    return 0
+  fi
+  if ! [[ "$input" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '::error::game_commit "%s" is not a full 40-character lowercase riftal-game sha\n' "$input"
+    return 1
+  fi
+  if [ "$2" != release ]; then
+    printf '::error::game_commit names the commit of a release, and this run is %s\n' "$2"
+    return 1
+  fi
+  printf '%s\n' "$input"
+}
+
+# $1 a riftal-game tree, $2 the snapshot, default images/riftal-game-snapshot.
+# Succeeds only when each plugin's resources/config.yml is the same bytes in
+# both. The snapshot is what the instance template is checked against, so a
+# commit that changed a config needs the snapshot refreshed in a pull request.
+check_snapshot() {
+  local game="$1" snap="${2:-$ROOT/images/riftal-game-snapshot}" plugin file bad=0
+  for plugin in "${SNAPSHOT_PLUGINS[@]}"; do
+    file="$plugin/resources/config.yml"
+    if [ ! -f "$game/$file" ]; then
+      printf '::error::riftal-game holds no %s\n' "$file"
+      bad=1
+    elif [ ! -f "$snap/$file" ] || ! cmp -s "$game/$file" "$snap/$file"; then
+      printf '::error::%s differs from images/riftal-game-snapshot/%s\n' "$file" "$file"
+      bad=1
+    fi
+  done
+  if [ "$bad" -ne 0 ]; then
+    printf '::error::refresh the snapshot with images/refresh-riftal-game-snapshot.sh in a pull request, then release from the pin\n'
+    return 1
+  fi
+  printf 'the %s shipped configs equal images/riftal-game-snapshot\n' "${#SNAPSHOT_PLUGINS[@]}"
+}
+
+# $1 the commit being built, $2 riftal-game main's head as this job read it, or
+# empty when the read key could not read it. Empty leaves the dispatcher's own
+# check of main's head, passed in as game_main_commit, as the only one.
+check_head() {
+  if [ -z "${2:-}" ]; then
+    printf '::notice::this job could not read riftal-game main'"'"'s head; only the dispatcher'"'"'s check of it stands\n'
+    return 0
+  fi
+  if ! [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '::error::riftal-game main'"'"'s head "%s" is not a full 40-character sha\n' "$2"
+    return 1
+  fi
+  if [ "$1" != "$2" ]; then
+    printf '::error::game_commit %s is not riftal-game main'"'"'s head %s; dispatch again with the head\n' "$1" "$2"
+    return 1
+  fi
+  printf 'game_commit %s is riftal-game main'"'"'s head\n' "$1"
+}
+
+# $1 a runner label, empty for the default runners.
+check_label() {
+  [[ "${1:-}" =~ ^[A-Za-z0-9._-]{0,64}$ ]] || { printf '::error::runner_label "%s" is not a label\n' "$1"; return 1; }
+}
+
 main() {
   local mode="${1:-}" pin="${2:-}" id="${3:-}" zone dir pinned
   case "$mode" in
@@ -303,6 +393,10 @@ workflow_game_commit() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     game-commit) workflow_game_commit "${2:?usage: level-venue.sh game-commit <workflow>}" ;;
+    resolve-commit) resolve_commit "${2:?usage: level-venue.sh resolve-commit <workflow> <mode> <input>}" "${3:?mode}" "${4-}" ;;
+    check-snapshot) check_snapshot "${2:?usage: level-venue.sh check-snapshot <riftal-game tree> [<snapshot>]}" "${3:-}" ;;
+    check-head) check_head "${2:?usage: level-venue.sh check-head <commit> <main head or empty>}" "${3-}" ;;
+    check-label) check_label "${2-}" ;;
     *) main "$@" ;;
   esac
 fi
