@@ -16,6 +16,13 @@ name: Level venue
 # and runs the feedback worker tests against it before any image is built.
 # Those tests download composer's packages and pull mysql:8, which is all a
 # named commit adds to what the run fetches.
+#
+# With levels at reuse, a release copies a zone's level out of the newest release
+# image on the sidecar instead of building it, when nothing that builds that
+# level changed since that image (deploy/level-venue.sh, "Copying a level"). The
+# commits that image names are fetched here, at depth 1, so the trees of the two
+# commits can be compared. The log of the "Rebuild the levels" step says, for
+# each zone, whether it was copied or built and why.
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +51,11 @@ on:
         description: release only, a full riftal-game sha to build instead of the commit this workflow pins, which must be main's head
         type: string
         required: false
+      levels:
+        description: release only, reuse copies a level from the last release image when nothing that builds it changed, rebuild builds every level
+        type: choice
+        options: [reuse, rebuild]
+        default: reuse
       runner_label:
         description: A label the job needs in place of riftal, so a runner held back from the main runs can take it
         type: string
@@ -120,6 +132,17 @@ jobs:
           . images/devtools-image.sh
           devtools_image
 
+      # The commits are read from the image's own labels, so an image without
+      # them names none and every zone is built.
+      - name: The release image the levels can be copied from
+        id: donor
+        if: inputs.mode == 'release' && inputs.levels != 'rebuild'
+        env:
+          CORE_PIN: ${{ inputs.core_pin }}
+        run: |
+          set -euo pipefail
+          bash deploy/level-venue.sh donor "$CORE_PIN" | tee -a "$GITHUB_OUTPUT"
+
       # astral-sh/setup-uv v10.0.1, the pin ci.yml uses.
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
@@ -191,6 +214,20 @@ jobs:
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
+      # A failed or skipped checkout leaves the donor's trees unread, and the
+      # zones are built.
+      - name: riftal-game source of the last release image
+        id: game-donor
+        if: steps.donor.outputs.game != '' && steps.donor.outputs.game != steps.commit.outputs.commit
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: ${{ steps.donor.outputs.game }}
+          path: .game-donor
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
       # Runs against the named commit before any image is built. The self-test
       # removes its own container on exit, and the stop below catches one left
       # by a runner that died, without the shim and sweep ci.yml uses, which
@@ -232,7 +269,7 @@ jobs:
           game="$GITHUB_WORKSPACE/.game-src"
           core="$GITHUB_WORKSPACE/.pmmp-core"
           # An untracked folder would mark every lock's toolkit_commit dirty.
-          printf '/.pmmp-core/\n/.game-src/\n/.game-prev/\n' >> .git/info/exclude
+          printf '/.pmmp-core/\n/.game-src/\n/.game-prev/\n/.game-donor/\n' >> .git/info/exclude
           test -f "$game/lib/resources/sql/grants.sql" || { printf '::error::%s is not the riftal-game root\n' "$game"; exit 1; }
           test -f "$core/tests/plugins/DevTools/src/ConsoleScript.php" || { printf '::error::%s holds no DevTools plugin\n' "$core"; exit 1; }
           rm -rf "$RUNNER_TEMP/level-venue"
@@ -261,6 +298,44 @@ jobs:
             printf 'REFS_FILE=%s\n' "$RUNNER_TEMP/level-venue/refs"
           } >> "$GITHUB_ENV"
 
+      # Both checkouts are one commit deep, so the donor's riftal-infra commit is
+      # fetched by its sha. Any tree that cannot be read stays empty, and the
+      # script then builds the zones it would have copied.
+      - name: What builds a level, now and at the last release image
+        if: inputs.mode == 'release' && inputs.levels != 'rebuild'
+        env:
+          BUILT: ${{ steps.commit.outputs.commit }}
+          DONOR_GAME: ${{ steps.donor.outputs.game }}
+          DONOR_INFRA: ${{ steps.donor.outputs.infra }}
+          GAME_DONOR_READ: ${{ steps.game-donor.outcome }}
+        run: |
+          set -euo pipefail
+          game_now="$(bash deploy/level-venue.sh trees game .game-src HEAD || true)"
+          infra_now="$(bash deploy/level-venue.sh trees infra . HEAD || true)"
+          game_then="" infra_then=""
+          if [ -n "$DONOR_GAME" ]; then
+            if [ "$DONOR_GAME" = "$BUILT" ]; then
+              game_then="$game_now"
+            elif [ "$GAME_DONOR_READ" = success ]; then
+              game_then="$(bash deploy/level-venue.sh trees game .game-donor HEAD || true)"
+            fi
+          fi
+          if [[ "$DONOR_INFRA" =~ ^[0-9a-f]{40}$ ]]; then
+            if [ "$DONOR_INFRA" = "$(git rev-parse HEAD)" ]; then
+              infra_then="$infra_now"
+            elif git fetch --quiet --no-tags --depth=1 origin "$DONOR_INFRA"; then
+              infra_then="$(bash deploy/level-venue.sh trees infra . "$DONOR_INFRA" || true)"
+            fi
+          fi
+          printf 'riftal-game now:  %s\nriftal-game then: %s\nriftal-infra now:  %s\nriftal-infra then: %s\n' \
+            "$game_now" "$game_then" "$infra_now" "$infra_then"
+          {
+            printf 'REUSE_GAME_NOW=%s\n' "$game_now"
+            printf 'REUSE_GAME_THEN=%s\n' "$game_then"
+            printf 'REUSE_INFRA_NOW=%s\n' "$infra_now"
+            printf 'REUSE_INFRA_THEN=%s\n' "$infra_then"
+          } >> "$GITHUB_ENV"
+
       # pmmp/setup-php-action 3.2.0, the PHP riftal-game's own CI builds its
       # phars with.
       - name: Setup PHP
@@ -287,6 +362,7 @@ jobs:
           CORE_PIN: ${{ inputs.core_pin }}
           CORE_IMAGE_ID: ${{ inputs.core_image_id }}
           GAME_MAIN_COMMIT: ${{ inputs.game_main_commit }}
+          LEVELS_MODE: ${{ inputs.levels }}
         run: bash deploy/level-venue.sh "$MODE" "$CORE_PIN" "$CORE_IMAGE_ID"
 
       # The compose pass list takes under 20 minutes in ci.yml's database job
