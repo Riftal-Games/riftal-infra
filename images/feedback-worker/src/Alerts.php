@@ -37,7 +37,6 @@ final class Alerts{
 
 	/** Between two item posts, which leaves Discord's limit room for the alert, between two deletes, and between two looks at an empty list of stale messages. */
 	private const PACE = 5.0;
-
 	/** Between two looks at the list of items due. */
 	private const POSTS_LOOK = 2.0;
 
