@@ -21,21 +21,12 @@ final class DigestTest extends TestCase{
 		return json_decode(Digest::body($digest, $hours), true, flags: JSON_THROW_ON_ERROR);
 	}
 
-	/** A summary that was steered, as the database may hold it: markup, mentions, links, controls and length. */
-	public function testAHostileSummaryIsOneFlatLineOfPlainText() : void{
-		$hostile = ["@everyone <@123456> <#1> **bold** __u__ ~~s~~ ||spoiler|| `code` > quote\n# head [a](http://evil.example) [b]: c \\ - d\u{202e}\x1b[2J",
-			str_repeat("long ", 2000), "[x](y)\r\n\r\n- new line", "plain"];
-		$body = self::body((string) json_encode(["areas" => [["area" => "mi*nes", "severity" => "high\n@here", "players" => 2]], "plain" => 0, "injections" => 0, "summaries" => $hostile]));
+	/** An area that was steered stays one flat line of plain text, and a summary the database still returns is never posted. */
+	public function testAHostileAreaIsOneFlatLineAndNoSummaryIsPosted() : void{
+		$body = self::body((string) json_encode(["areas" => [["area" => "mi*nes", "severity" => "high\n@here", "players" => 2]], "plain" => 0, "injections" => 0, "summaries" => ["xqzv a summary"]]));
 		self::assertSame(["parse" => []], $body["allowed_mentions"]);
 		$lines = explode("\n", $body["embeds"][0]["description"]);
-		self::assertCount(1 + 2 + 4, $lines);
-		self::assertSame('mi\*nes, high here: 2 players', $lines[0]);
-		foreach(array_slice($lines, 3) as $line){
-			self::assertStringStartsWith("AI summary, unchecked: ", $line);
-			$text = substr($line, strlen("AI summary, unchecked: "));
-			self::assertLessThanOrEqual(2 * 200, strlen($text));
-			self::assertSame(0, preg_match('/(?<!\\\\)[*_~|`><#\[\]()@:-]|[^\x20-\x7e]/', $text), $text);
-		}
+		self::assertSame(['mi\*nes, high here: 2 players', "0 saved as plain text", "0 tries to steer the AI"], $lines);
 	}
 
 	public function testAnEmptyDayAndAnUnreadableAnswerStillMakeAPost() : void{
@@ -45,20 +36,19 @@ final class DigestTest extends TestCase{
 		}
 	}
 
-	/** Worst first, then the more players, and what is left out of the areas is counted and never a summary. */
+	/** Worst first, then the more players, and what is left out of the areas is counted. */
 	public function testItFitsDiscordsLimitsAndKeepsTheWorstFirst() : void{
 		$areas = [["area" => "mines", "severity" => "low", "players" => 40], ["area" => "pvp", "severity" => "critical", "players" => 1],
 			["area" => "gangs", "severity" => "critical", "players" => 2], ["area" => "plots", "severity" => "high", "players" => 9]];
 		for($i = 0; $i < 300; $i++){
 			$areas[] = ["area" => "other", "severity" => "none", "players" => 1];
 		}
-		$body = self::body((string) json_encode(["areas" => $areas, "plain" => 5, "injections" => 1, "summaries" => array_fill(0, 30, str_repeat("a", 200))]));
+		$body = self::body((string) json_encode(["areas" => $areas, "plain" => 5, "injections" => 1]));
 		self::assertLessThanOrEqual(2000, strlen($body["content"]));
 		$lines = explode("\n", $body["embeds"][0]["description"]);
 		self::assertLessThanOrEqual(4000, strlen($body["embeds"][0]["description"]));
 		self::assertSame(["gangs, critical: 2 players", "pvp, critical: 1 player", "plots, high: 9 players", "mines, low: 40 players"], array_slice($lines, 0, 4));
-		self::assertMatchesRegularExpression('/\A\d+ more\z/', $lines[array_key_last($lines) - 12]);
-		self::assertCount(10, array_filter($lines, static fn(string $line) : bool => str_starts_with($line, "AI summary, unchecked: ")));
+		self::assertMatchesRegularExpression('/\A\d+ more\z/', $lines[array_key_last($lines) - 2]);
 	}
 
 	/** The heading names the hours the digest covers, and a start, a late post or a failed one lose none of them. */

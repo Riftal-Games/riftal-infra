@@ -13,11 +13,11 @@ final class AlertsTest extends WorkerCase{
 
 	private const PATH = "/api/webhooks/1234567890/canary-test-token";
 	private const WORDS = "xqzv canary distress words";
-	private const FIXED = ["content" => "Riftal: 1 feedback items need a person. Run the report.", "allowed_mentions" => ["parse" => []]];
+	private const FIXED = ["content" => "SAFETY: 1 report needs a person now. The words are posted in this channel. If they are not, run the report.", "allowed_mentions" => ["parse" => []]];
 
-	/** @return list<array<string, mixed>> */
+	/** @return list<array<string, mixed>> the alerts, which are the posts that say a person is needed now */
 	private static function posts() : array{
-		return array_values(array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST"));
+		return self::postsOf("a person now");
 	}
 
 	private static function alerted() : bool{

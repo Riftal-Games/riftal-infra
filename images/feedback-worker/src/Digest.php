@@ -6,7 +6,6 @@ namespace riftal\infra\feedback;
 
 use function array_filter;
 use function array_search;
-use function array_slice;
 use function array_values;
 use function count;
 use function implode;
@@ -22,7 +21,7 @@ use function usort;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
 
-/** The daily post of spec 040 section 14, from what feedback_digest returns. No safety record and no typed text is in it. */
+/** The daily post of spec 040 section 14, from what feedback_digest returns: counts, and no typed text or summary. */
 final class Digest{
 
 	/** An embed's description holds 4096 characters. */
@@ -49,10 +48,7 @@ final class Digest{
 		usort($areas, static fn(array $a, array $b) : int => [self::rank($a), -self::count($a["players"] ?? null), self::text($a["area"] ?? null)]
 			<=> [self::rank($b), -self::count($b["players"] ?? null), self::text($b["area"] ?? null)]);
 		$tail = [self::count($digest["plain"] ?? null) . " saved as plain text", self::count($digest["injections"] ?? null) . " tries to steer the AI"];
-		foreach(array_slice(is_array($digest["summaries"] ?? null) ? $digest["summaries"] : [], 0, 10) as $summary){
-			$tail[] = "AI summary, unchecked: " . self::escape(self::text($summary));
-		}
-		// The counts and summaries keep their room, and the areas, worst first, fill what is left.
+		// The counts keep their room, and the areas, worst first, fill what is left.
 		$room = self::LONGEST - strlen(implode("\n", $tail)) - 40;
 		$lines = [];
 		foreach($areas as $i => $area){

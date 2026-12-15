@@ -57,7 +57,7 @@ abstract class WorkerCase extends TestCase{
 	}
 
 	protected function setUp() : void{
-		foreach(["conversation", "attempt", "account", "limit", "budget"] as $table){
+		foreach(["conversation", "attempt", "account", "limit", "budget", "message"] as $table){
 			self::$root->query("DELETE FROM feedback_$table");
 		}
 		self::$root->query("UPDATE feedback_control SET heartbeat_at = NULL, ai_ready = 0, breaker_reason = NULL, breaker_until = NULL");
@@ -67,7 +67,7 @@ abstract class WorkerCase extends TestCase{
 		@mkdir(self::$folder . "/key", 0700);
 		touch(self::$folder . "/requests");
 		touch(self::$folder . "/discord/requests");
-		self::discord(200, ["id" => "1"]);
+		self::discord(200, ["id" => "auto"]);
 		self::$root->query("UPDATE feedback_control SET alert_ok_at = NULL, alert_unsent_since = NULL");
 	}
 
@@ -144,10 +144,29 @@ abstract class WorkerCase extends TestCase{
 	}
 
 	/** Submits a text as the plugin does. Conversation N is account N's. */
-	protected static function submit(string $text, int $n = 1, int $seq = 1) : void{
-		self::$plugin->execute_query("CALL feedback_submit(?, ?, 'i1', ?, ?, ?, '{\"rank\": \"C\", \"layer\": 3, \"xuid\": \"2535400000000001\", \"account_id\": 7770001}', '[7770002]',
-			'none', 0, 'MORE', 1, 20, 30, 0, 300, 12, 30, 600, @o)", [self::id($n), 7770000 + $n, $seq, "raw $text", $text]);
+	protected static function submit(string $text, int $n = 1, int $seq = 1, string $context = '{"rank": "C", "layer": 3, "xuid": "2535400000000001", "account_id": 7770001}') : void{
+		self::$plugin->execute_query("CALL feedback_submit(?, ?, 'i1', ?, ?, ?, ?, '[7770002]',
+			'none', 0, 'MORE', 1, 20, 30, 0, 300, 12, 30, 600, @o)", [self::id($n), 7770000 + $n, $seq, "raw $text", $text, $context]);
 		self::assertSame("queued", self::$plugin->query("SELECT @o")->fetch_row()[0]);
+	}
+
+	/** A saved conversation with a record and no turn, as a root login can leave it. */
+	protected static function fixture(int $n, string $source, ?string $area, string $severity, ?string $summary, string $text) : void{
+		self::$root->execute_query("INSERT INTO feedback_conversation (public_id, account_id, instance_id, mode, state, first_question) VALUES (?, ?, 'i1', 'ai', 'saved', 'MORE')",
+			[self::id($n), 7770000 + $n]);
+		self::$root->execute_query("INSERT INTO feedback_record (conversation_id, account_id, source, kind, area, severity, summary, text, language) VALUES (?, ?, ?, 'bug', ?, ?, ?, ?, 'en')",
+			[self::id($n), 7770000 + $n, $source, $area, $severity, $summary, $text]);
+	}
+
+	/** @return list<array<string, mixed>> what Discord was sent by POST with $needle in its body, oldest first */
+	protected static function postsOf(string $needle) : array{
+		return array_values(array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST" && str_contains($request["body"], $needle)));
+	}
+
+	/** @return list<array<string, mixed>> the full items, ordinary and safety, as Discord got them and oldest first */
+	protected static function items() : array{
+		return array_values(array_map(static fn(array $request) : array => json_decode($request["body"], true) + ["path" => $request["path"]],
+			array_filter(self::postsOf('"content":"'), static fn(array $request) : bool => preg_match('/"content":"(Feedback from|\*\*SAFETY, read now)/', $request["body"]) === 1)));
 	}
 
 	protected static function id(int $n) : string{

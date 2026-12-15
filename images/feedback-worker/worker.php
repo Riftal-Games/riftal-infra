@@ -51,7 +51,7 @@ try{
 	$model = new Model("phar://" . ($argv[1] ?? "/opt/riftal/plugins/RiftalFeedback.phar") . "/resources");
 	$folder = $argv[2] ?? "/run/secrets/feedback";
 	$alerts = new Alerts($database, new Webhook(new KeyFile($folder, $log, "alert_webhook", "webhook"), new Transport($model->number("seconds", "http_timeout")), $log,
-		$env("DISCORD_BASE_URL", "")), $log, (float) $env("FEEDBACK_ALERT_SCALE", "1"));
+		$env("DISCORD_BASE_URL", "")), $log, (float) $env("FEEDBACK_ALERT_SCALE", "1"), questions: $model->questions());
 	$worker = new Worker($model, $database, new KeyFile($folder, $log), $log, $alerts, $env("ANTHROPIC_BASE_URL", Worker::API),
 		// A last statement may still take 3 seconds, and the last lines have to be written before the grace ends.
 		max(1, (int) $env("FEEDBACK_STOP_GRACE_SECONDS", "10") - 4));

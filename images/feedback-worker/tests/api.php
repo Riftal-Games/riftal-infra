@@ -5,7 +5,10 @@
  * <address> <folder>. The core image's PHP has no `php -S`. <folder>/reply
  * holds the next answer as JSON: status, headers, body and the share of 100 of
  * it that is never sent. <folder>/requests gains a line for each request. No
- * answer is sent while <folder>/hold is there.
+ * answer is sent while <folder>/hold is there. A "rules" list in the reply
+ * gives the first rule whose "match" the request's body holds, and its own
+ * status, headers and body, the place of the reply's. A body whose "id" is
+ * "auto" gets an id of its own for each request.
  */
 
 declare(strict_types=1);
@@ -28,11 +31,20 @@ while(true){
 		}
 		$head .= $line;
 	}
-	preg_match('/^(POST|GET) (\S+)/', $head, $line);
+	preg_match('/^(POST|GET|DELETE) (\S+)/', $head, $line);
 	preg_match('/^authorization: (.*)\r$/mi', $head, $key);
 	preg_match('/^content-length: (\d+)/mi', $head, $length);
 	$reply = json_decode((string) file_get_contents("$folder/reply"), true);
 	$body = (string) stream_get_contents($socket, (int) ($length[1] ?? 0));
+	foreach($reply["rules"] ?? [] as $rule){
+		if(str_contains($body, $rule["match"])){
+			$reply = $rule + $reply;
+			break;
+		}
+	}
+	if(is_array($reply["body"]) && ($reply["body"]["id"] ?? null) === "auto"){
+		$reply["body"]["id"] = (string) hrtime(true);
+	}
 	file_put_contents("$folder/requests", json_encode(["method" => $line[1], "path" => $line[2], "key" => $key[1] ?? "", "body" => $body, "at" => microtime(true)]) . "\n", FILE_APPEND | LOCK_EX);
 	for(; is_file("$folder/hold"); clearstatcache()){
 		usleep(10_000);

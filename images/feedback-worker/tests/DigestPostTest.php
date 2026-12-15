@@ -17,25 +17,18 @@ final class DigestPostTest extends WorkerCase{
 
 	/** @return list<array<string, mixed>> */
 	private static function digests() : array{
-		return array_values(array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST" && str_contains($request["body"], '"embeds"')));
+		return self::postsOf("Riftal feedback, the last");
 	}
 
 	private static function alerts() : int{
-		return count(array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST" && !str_contains($request["body"], '"embeds"')));
+		return count(self::postsOf("a person now"));
 	}
 
 	private static function posted() : bool{
 		return str_contains(self::log(), '"status":"digest posted"');
 	}
 
-	private static function fixture(int $n, string $source, ?string $area, string $severity, ?string $summary, string $text) : void{
-		self::$root->execute_query("INSERT INTO feedback_conversation (public_id, account_id, instance_id, mode, state, first_question) VALUES (?, ?, 'i1', 'ai', 'saved', 'MORE')",
-			[self::id($n), 7770000 + $n]);
-		self::$root->execute_query("INSERT INTO feedback_record (conversation_id, account_id, source, kind, area, severity, summary, text, language) VALUES (?, ?, ?, 'bug', ?, ?, ?, ?, 'en')",
-			[self::id($n), 7770000 + $n, $source, $area, $severity, $summary, $text]);
-	}
-
-	/** A day with records of every kind and a safety record: the digest counts and quotes, and holds none of the words, and the alert goes first. */
+	/** A day with records of every kind and a safety record: the digest counts, and holds no summary and none of the words, and the alert goes first. */
 	public function testTheDigestHoldsNoSafetyRecordAndNoTypedText() : void{
 		self::fixture(1, "ai", "mines", "high", "Mines do not reset. @everyone **now** [x](http://evil.example)", "xqzv typed text one");
 		self::fixture(2, "ai", "mines", "high", "Mine three stuck.", "xqzv typed text two");
@@ -44,17 +37,15 @@ final class DigestPostTest extends WorkerCase{
 		self::distress("xqzv canary distress words", 5);
 		$this->start("", 0, Webhook::TEST_ADDRESS);
 		self::await("digest", fn() => self::posted());
-		$alert = array_values(array_filter(self::sent(), static fn(array $request) : bool => $request["method"] === "POST"));
-		self::assertStringContainsString("Riftal: 1 feedback items need a person", $alert[0]["body"]);
+		self::assertStringContainsString("SAFETY: 1 report needs a person now", self::postsOf("a person now")[0]["body"]);
 		self::assertCount(1, self::digests());
 		$body = json_decode(self::digests()[0]["body"], true);
 		self::assertSame(["parse" => []], $body["allowed_mentions"]);
 		self::assertSame(self::PATH, self::digests()[0]["path"]);
 		$lines = explode("\n", $body["embeds"][0]["description"]);
-		self::assertSame(["mines, high: 2 players", "ranks, low: 1 player", "1 saved as plain text", "0 tries to steer the AI"], array_slice($lines, 0, 4));
-		self::assertCount(3, array_filter($lines, static fn(string $line) : bool => str_starts_with($line, "AI summary, unchecked: ")));
-		self::assertStringContainsString('Mines do not reset. everyone \*\*now\*\* \[x\]', $lines[4] . $lines[5] . $lines[6]);
+		self::assertSame(["mines, high: 2 players", "ranks, low: 1 player", "1 saved as plain text", "0 tries to steer the AI"], $lines);
 		self::assertStringNotContainsString("xqzv", self::digests()[0]["body"] . self::log());
+		self::assertStringNotContainsString("Mines do not reset", self::digests()[0]["body"]);
 	}
 
 	/** One digest a day over a post that failed and a day with nothing in it, and none again within the day. */

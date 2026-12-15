@@ -49,6 +49,9 @@ final class Model{
 
 	private readonly mixed $numbers;
 
+	/** @var array<string, string> a question's code and its wording, from the plugin's questions.yml */
+	private readonly array $questions;
+
 	/** @param string $resources the plugin's resources folder, inside its phar */
 	public function __construct(string $resources){
 		$file = static function(string $name) use ($resources) : string{
@@ -56,6 +59,13 @@ final class Model{
 			return is_string($text) && $text !== "" ? $text : throw new RuntimeException("$name is missing or empty");
 		};
 		$this->numbers = yaml_parse($file("worker.yml"));
+		$questions = [];
+		foreach((array) yaml_parse($file("questions.yml")) as $code => $question){
+			if(is_string($code) && is_array($question) && is_string($question["text"] ?? null)){
+				$questions[$code] = $question["text"];
+			}
+		}
+		$this->questions = $questions !== [] ? $questions : throw new RuntimeException("questions.yml holds no question");
 		$this->system = implode("\n", array_map($file, ["prompt/system.md", "prompt/questions.md", "prompt/brief.md"]));
 		$schema = $file("schema.json");
 		if(strlen($this->system) > $this->number("bytes", "system") || strlen($schema) > $this->number("bytes", "schema")){
@@ -63,6 +73,11 @@ final class Model{
 		}
 		$this->schema = (array) json_decode($schema, true, flags: JSON_THROW_ON_ERROR);
 		$this->fixedBytes = strlen($this->system) + strlen($schema);
+	}
+
+	/** @return array<string, string> a question's code and its wording, with {event} where the plugin puts a recent event */
+	public function questions() : array{
+		return $this->questions;
 	}
 
 	/** A number of worker.yml. */

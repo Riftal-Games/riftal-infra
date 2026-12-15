@@ -303,7 +303,8 @@ after the instance is healthy (step 5 of "Order on the host").
    It holds `started`, then `key read` and `webhook read`, each within about a
    minute of its file holding a value. `no key` or `no webhook` means that file is absent or empty, and a line
    saying the folder must be owned by 1000:1000 means step 2 was not done.
-5. The proof it works is one real question and its answer, and Discord:
+5. The proof it works is one real `/feedback` with a short first text and an
+   answer, then reading the channel:
    - Join with an account that is at least 10 minutes old; a newer one is not asked
      a question. Type `/feedback` and send a first text of four words or fewer, such
      as `the shop is confusing`. A short first text is always met with a question,
@@ -314,10 +315,10 @@ after the instance is healthy (step 5 of "Order on the host").
    - A second new `/feedback` from the same account within 10 minutes is saved
      without the AI, and so is any once the account has had 3 AI conversations in a
      day. Do not read that as a fault; wait 10 minutes before trying again.
-   - An ordinary text is not posted to Discord when it is sent. It appears in the
-     daily digest at 08:00 UTC, and starting the worker posts nothing. Only a
-     safety report is posted within about a minute. So the Discord post is seen
-     the morning after, at 08:00 UTC, unless a safety report is made.
+   - Every item is in the channel within about 10 seconds of being saved, safety
+     items included. While a question is open the item is not saved yet, which
+     can take 10 minutes. A typed `https://example.com` is not clickable, and
+     nobody is pinged. The digest at 08:00 UTC holds counts only.
    - A boot that reaches LOADS proves none of this.
 6. The last seven days of records, safety records first:
 
@@ -332,8 +333,23 @@ after the instance is healthy (step 5 of "Order on the host").
    ```
 
    The worker notices within a minute and logs `no key`. Texts are then saved
-   plain, and alerts and the digest still go out. Stopping the worker is the off
-   switch for everything it does: `dcf stop feedback`.
+   plain, and alerts, every item's post and the digest still go out. Stopping the
+   worker is the off switch for everything it does: `dcf stop feedback`.
+8. A request to delete one account's feedback runs only on the owner's word: the
+   one command that calls `feedback_forget` as root, through the `migrate` service.
+   A safety record nobody was alerted to yet stays, and `kept` counts those:
+
+   ```sh
+   read -rp 'name: ' NAME
+   dc run --rm -e NAME migrate bash -c '[[ $NAME =~ ^[A-Za-z0-9_\ -]{1,16}$ ]] || { echo "not a name"; exit 2; }; MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "CALL feedback_forget(\"$NAME\", @left); SELECT @left AS kept"'
+   ```
+
+   The messages leave Discord within a few minutes, 5 seconds apart.
+9. If the same item ever stands twice in the channel, delete the **older** copy by
+   hand: the worker knows only the newer one. Before the webhook is replaced or
+   deleted, delete its old item messages by hand, since only the webhook that
+   posted a message can remove it. Each copy in Discord goes only while the worker
+   runs, and after a long stop it catches up by itself.
 
 ## Check and load the images
 
