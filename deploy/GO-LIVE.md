@@ -341,6 +341,7 @@ after the instance is healthy (step 5 of "Order on the host").
 
    ```sh
    read -rp 'name: ' NAME
+   export NAME
    dc run --rm -e NAME migrate bash -c '[[ $NAME =~ ^[A-Za-z0-9_\ -]{1,16}$ ]] || { echo "not a name"; exit 2; }; MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "CALL feedback_forget(\"$NAME\", @left); SELECT @left AS kept"'
    ```
 
