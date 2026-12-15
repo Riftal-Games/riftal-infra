@@ -230,6 +230,7 @@ $phar->addFromString('resources/worker.yml', "bytes:\n  system: 100000\n  schema
 foreach (['prompt/system.md', 'prompt/questions.md', 'prompt/brief.md'] as $file) {
   $phar->addFromString("resources/$file", "stand-in\n");
 }
+$phar->addFromString('resources/questions.yml', "MORE:\n  text: \"Can you say a bit more about {event}?\"\n");
 $phar->addFromString('resources/schema.json', '{"type":"object"}');
 PHP
   docker run --rm -m 256m --cpus 1 --network none -v "$work:/work" --entrypoint php "$R_COMMITTED" \
