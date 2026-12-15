@@ -50,8 +50,10 @@ image store containerd-overlayfs
 ```
 
 The `ARCHIVE_SHA256` is that of the archive in the release directory, which is not
-the one the release run printed (`08419e9d...60c5`, below): that archive was
-rebuilt, so its bytes differ. The two image ids are the run's own.
+the one the release run printed (`08419e9d...60c5`, below). After the run, the two
+images were saved a second time on the same runner with `transfer-images.sh save`,
+and that second save has other bytes. The image ids in both records are equal, and
+`load` checks them.
 
 The images exist only in a release directory on Nasir's PC, which may be named
 `release` or `release-<tag>`: the archive
