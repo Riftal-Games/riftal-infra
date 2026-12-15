@@ -301,7 +301,7 @@ rule above, at riftal-game `main` `278bb74`. There is no 0034 on `main`.
 Coupled: 0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below.
 0030 is covered by 0029's entry. 0039 is not coupled on its own, but the
 `grants.sql` change of the same PR is: see PR #1888's entry below. A migration
-numbered above 0046 is unaudited until it is listed here, except 0058 and 0059
+numbered above 0046 is unaudited until it is listed here, except 0058 to 0060
 below, and until then it is handled as An unaudited migration or `grants.sql`
 change, below, says.
 
@@ -418,6 +418,60 @@ Not coupled:
   0058 created in the same run. No build from before them reads or writes any of it. The one `ALTER` and
   the one `DROP` touch only what 0058 made, so a run that applies both has no
   caller to stop first.
+- 0060 (the full Discord posts, riftal-game PR #2418): the `feedback` plugin and
+  the worker of the tag before it run correctly on the migrated schema, checked
+  against riftal-game `2f53850` and riftal-infra `d9407d2`. It is the only
+  migration between that tag and riftal-game `6c30591d`, unchanged since
+  `a363ea0e`, and its `grants.sql` change is the same at `6c30591d`.
+  - It adds `revision` and `posted_revision` to `feedback_record`, both
+    `NOT NULL` with a default (`0060:8-10`). Every statement of the older build
+    that writes the table names its columns (`0058:181`, `0059:127`), so its
+    inserts take the defaults, and the plugin's own SQL calls procedures only
+    (`feedback/resources/sql/feedback.sql` at `2f53850`).
+  - It creates `feedback_message` and five procedures, `feedback_post_next`,
+    `_sent`, `_stale`, `_gone` and `feedback_forget`. It replaces and drops no
+    routine, so every procedure the older build calls keeps its body and its
+    parameters, and no caller is stopped first.
+  - Its one trigger, `feedback_record_revision` (`0060:26-33`), is a BEFORE
+    UPDATE that adds 1 to `revision` when a column Discord shows has changed. It
+    reads only `OLD` and `NEW`, calls nothing and signals nothing, so an
+    older build's `UPDATE` of the record cannot fail or wait on it. It runs as
+    the definer, root, which every procedure of 0058 and 0059 does too.
+    It is the first trigger in the migrations. A dump holds it, since the
+    `backup` login has `TRIGGER` (`README.md`, the `backup` login).
+  - `grants.sql` of the same PR adds four `EXECUTE` grants to
+    `riftal_role_feedback_worker` and no REVOKE (`grants.sql:279-282`).
+  - What an older build leaves behind is not a failure: a record it saves or
+    changes is due for the newer worker, which posts it in full once it runs
+    again, the changed ones as a new message with the old one deleted, and a
+    record the older build purges leaves its message in Discord until then. A
+    record the older build saved is posted in full under the privacy note the
+    older form carried, which the migration's own `UPDATE` (`0060:13`) kept off
+    Discord for what was saved before it. Marking such records posted first is
+    in This update, The way back.
+  - Records longer than the older build wrote (riftal-game PR #2428 keeps the
+    whole text, up to 10240 characters, where the older plugin cut at 500 and
+    wrote a safety text of at most 2000) fit every column the older build
+    uses: `feedback_turn.text_raw` and `text_api` are `TEXT` (`0058:46`),
+    `feedback_record.text` is `MEDIUMTEXT` (`0058:98`), 10240 characters are at most
+    40960 bytes, and `feedback_finish` joins turns under a
+    `group_concat_max_len` of 1000000 (`0058:171`). The older plugin reads no
+    text back: its `SELECT`s name no text column (`grants.sql`, spec 040
+    "Logins"). The older worker reads `text_api` whatever its length and sends
+    it whole (`Worker.php:189-199` at `d9407d2`), its `bytes.turn` number is read
+    by no code of the worker, and the model call's reserved cost is sized from
+    the message itself, so a long turn costs more of the daily cap and is not
+    refused. Its alerts carry no words (`feedback_alert_next`, `0059:217`), and
+    its digest carries none. A record of any length therefore runs through the
+    older build as it does through the newer one, except that it is not posted.
+  - The settings of `6c30591d` (`text_characters`, `safety_write_characters`,
+    the help and join-line keys) are not set by hand: the baked
+    `RiftalFeedback` config holds only the database section, `ai`, `safety_reader`
+    and `build`, is written over `/data/plugin_data` on every boot, and the
+    plugin fills every other key from its own `config.yml`. The commands
+    `/privacy` and `/help`, their two permissions and `help/book.yml` live in
+    the plugin's own phar. No secret, mount, network, login or grant is added
+    beyond 0060's.
 
 ## An unaudited migration or `grants.sql` change
 
@@ -474,7 +528,9 @@ Not coupled:
   `riftal_role_feedback` and `riftal_role_feedback_worker`, and GRANTs them
   privileges on the tables and procedures 0058 and 0059 create, and adds
   `riftal_role_feedback` to the `ranks_read` grant. It has no REVOKE, so an older
-  build keeps every privilege it had.
+  build keeps every privilege it had. The full-posts change (riftal-game
+  `a363ea0e`, PR #2418) adds four `EXECUTE` grants to the worker's role and has
+  no REVOKE either (`grants.sql:279-282`).
 - PR #647 (`cfe968b`) revokes `riftal_role_accounts`, the `accounts` write
   role, from the five plugin roles (`grants.sql:38`). No plugin build writes
   `accounts` through one of them: no plugin's `src/` constructs
@@ -1036,7 +1092,9 @@ is in the ops image, so the release is the usual new pair and one short restart:
 note is public, the worker stops, `migrate`, the instance, the worker last. Then one
 real `/feedback`, read in Discord: the words are complete, a typed
 `https://example.com` is not clickable, and nobody is pinged. An earlier worker runs
-on the new tables unchanged, so a rollback needs no step back in the database.
+on the new tables unchanged (0060's entry in Audited migrations), so a rollback
+needs no step back in the database. What it leaves is read in This update, The way
+back.
 
 An image tag built before `RiftalFeedback` joined the roster stops the boot on a
 `RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
@@ -1044,56 +1102,42 @@ of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its logi
 and tables stay in the database.
 
 
-## This update on the live host: the feedback agent
+## This update on the live host: full posts and the one-box form
 
-The live host runs `2026-12-14-corecc65a7f-gameb3d9501-infra0346da6` from the tree
-of riftal-infra `991c0622`, the old tree. This update moves it to
-`2026-12-14-corecc65a7f-game2f53850-infrad9407d2`, from the new tree: a tarball of
-this repository at the commit that pinned that tag, extracted in its own directory
-beside the old one, with its `release` directory of images inside it. The steps run
-after Nasir's typed yes, in the steward's order (riftal-infra#1803, comment
-7712464254), over ssh as the service user of rootless Docker.
+The live host runs `2026-12-14-corecc65a7f-game2f53850-infrad9407d2` from the tree
+`OLD`, with the feedback plugin on and the worker running. This update moves it to
+`2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from a tree `NEW`: a tarball of this repository at the commit that pinned
+that tag, extracted beside `OLD`, with its `release` directory of images inside it. The
+core is unchanged. It ships riftal-game `6c30591dd0ad200173db0c88e56063be0cc58140`:
+migration 0060 (every saved item in full, riftal-game#2418), the one-box form and
+`/privacy` (riftal-game#2424), the whole text kept, within what the core lets
+a form answer hold (riftal-game#2428), `/help` answered from the prewritten book with no AI
+(riftal-game#2421, #2422 and #2429) and one join line, and the worker that posts each
+item, with a long one carrying `feedback.txt` (riftal-infra#1815 and #1816). The steps run after Nasir's typed yes,
+over ssh as the service user of rootless Docker, and nothing here uses
+`--remove-orphans` or restarts Docker. The instance is stopped only by `stop` on its
+stdin, and never killed.
 
-Rules for every step. Both compose files run together, as `dcf`. Nothing here uses
-`--remove-orphans`, and nothing restarts Docker or the host. The instance is stopped
-only by `stop` on its stdin. Both trees name the compose project `production`, since
-each compose file sits in a folder of that name, so the new tree replaces the old
-tree's containers. No address, key or password is typed in a command line here: the
-secrets are in `$SECRETS`, and Nasir places the key and webhook himself.
+Nothing is added to what the live steps need: no secret, setting, mount, network or
+login, and one pending migration, 0060 (audited at `2f53850`, `d9407d2` and
+`6c30591d`). `migrate` applies four more `EXECUTE` grants to the worker's own role, and the
+alert webhook now also receives every item's words, so it must lead to the owner's
+private channel and the privacy note must be public first.
 
-In every new shell, with the two directories filled in:
+In every new shell, with the two directories and the new tag filled in:
 
 ```sh
-OLD=<the old tree's directory>
+OLD=<the running tree's directory>
 NEW=<the new tree's directory>
 SECRETS=/etc/riftal/production/secrets.env
-OLDTAG=2026-12-14-corecc65a7f-gameb3d9501-infra0346da6
-TAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
-F=/etc/riftal/production/feedback
+OLDTAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
+TAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
 ```
 
-Before step 1, from the old tree, the stack is up on the old tag:
-
-```sh
-cd "$OLD"
-dc ps --format '{{.Service}} {{.Image}} {{.State}}'
-```
-
-It prints `mysql ... running`, `backup riftal/backup:2026-12-14-corecc65a7f-gameb3d9501-infra0346da6 running`
-and `instance riftal/pocketmine-mp:2026-12-14-corecc65a7f-gameb3d9501-infra0346da6 running`. Anything
-else, and nothing below runs: the host is not in the state this section starts from.
-The project name is read from a running container, and must be the one the new tree
-computes too:
-
-```sh
-docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$(dc ps -q instance)"
-```
-
-It prints `production`.
-
-1. **Load the new images, while the old stack runs.** From the new tree:
+1. **Load the images while the old stack runs.** It changes nothing that is running,
+   so the stop is short. From `NEW`:
 
    ```sh
    cd "$NEW"
@@ -1105,28 +1149,17 @@ It prints `production`.
    docker image inspect --format '{{.Id}}' "riftal/pocketmine-mp:$OLDTAG" "riftal/backup:$OLDTAG"
    ```
 
-   The record holds `R_ID=de6b10b6...6697`, `B_ID=9103047a...b706` and
-   `ARCHIVE_SHA256=e4cbc9fc...f93e`, and `sha256sum` prints that same archive sha256.
-   The `grep -c` prints `1`: the old tree names the same MySQL digest, so MySQL needs
-   no pull and is not recreated. `load` exits 0 and prints `pair check ok` and a
-   `mysql sha256:` line. The last command prints two ids, so the old images are still
-   there for a rollback. If the record or the sha256 differs, or `load` refuses
-   (a damaged copy, or an image store other than `containerd-overlayfs`), stop:
-   nothing has changed on the host. Copy the directory again from the PC.
+   The record holds `R_ID=22edebbe...34eb`, `B_ID=8a3d5b35...e49b` and
+   `ARCHIVE_SHA256=4abb1f6b...232c`. The `sha256sum` equals that `ARCHIVE_SHA256`, the `grep -c` prints `1` and
+   `load` prints `pair check ok`. The last command prints two ids: the old images stay
+   for the way back. Anything else stops here, and nothing has changed on the host.
 
-2. **Add the two passwords.** From the new tree, with the step of `GO-LIVE.md`, "Place
-   the secrets", the one that begins `test -s "$SECRETS" &&`. It adds
-   `RIFTAL_DB_PASSWORD_FEEDBACK` and `RIFTAL_DB_PASSWORD_FEEDBACK_WORKER` to the file
-   if they are not there, prints no value and touches no other line. It ends
-   `dc config --quiet && echo secrets placed`, and the pass is `secrets placed`. The
-   old tree does not read the two names, so the old stack is not affected. If it
-   prints a `${NAME:?...}` error naming a variable, that name is missing from
-   `$SECRETS`: add it by the same step and run it again.
-
-3. **From the old tree: the custody check, a clean stop and one set.**
+2. **Back up.** From `OLD`, stop the worker and take the custody check, then stop the
+   instance cleanly and take one set:
 
    ```sh
    cd "$OLD"
+   dcf stop feedback
    docker run --rm -i -m 1g --cpus 1 --network none -v riftal-world:/data:ro \
      "riftal/backup:$OLDTAG" bash -s <<'EOF'
    set -e
@@ -1138,8 +1171,8 @@ It prints `production`.
    EOF
    ```
 
-   The pass is exit 0 and one `CUSTODY OK:` line. `CUSTODY ALERT` or exit 2 holds
-   the update: stop and tell Nasir, with the line. Then stop the instance:
+   The pass is exit 0 and one `CUSTODY OK:` line. `CUSTODY ALERT` or exit 2 holds the
+   update: stop and tell Nasir. Then:
 
    ```sh
    A="$(dc ps -q instance)"
@@ -1147,25 +1180,17 @@ It prints `production`.
    printf 'stop\n' | docker attach --sig-proxy=false "$A"
    docker wait "$A"
    docker logs --since "$T1" "$A" 2>&1 | grep -F 'Stopping other threads'
-   ```
-
-   The pass is `0` from `docker wait` and the `Stopping other threads` line. On
-   anything else nothing has been written yet: `dc up -d`, wait for `healthy`, and
-   stop it again. A second unclean stop is a stop for Nasir. Never kill it. Then stop
-   `backup` between two runs:
-
-   ```sh
    dc logs --no-color --tail 3 backup
-   dc stop -t 10 backup
    ```
 
-   Stop it only when the log's last run ended at `applying retention` and its
-   `pruning` lines, or at a `backup-loop: run at <time> failed` line, and no
-   `dumping database` line follows. Wait a few seconds and read the log again first.
-   It exits `137` after its grace period, which is harmless between runs. Then take one
-   set, and write its name down:
+   The pass is `0` from `docker wait` and the `Stopping other threads` line. On anything
+   else nothing was written yet: `dcf up -d mysql backup instance feedback` brings the
+   old stack back, and a second unclean stop is a stop for Nasir. Read the backup log
+   again until its last run ended at its `pruning` lines or a `backup-loop: run at
+   <time> failed` line with no `dumping database` after it, then:
 
    ```sh
+   dc stop -t 10 backup
    dc run --rm backup /opt/riftal/ops/deploy/backup.sh
    SET=<the <ts> of the line "backup <ts>: complete at /backups/<ts>">
    docker run --rm -m 1g --cpus 1 --network none -v riftal-sets:/backups:ro \
@@ -1173,11 +1198,10 @@ It prints `production`.
    ```
 
    The pass is the `complete at` line, then `capture_mode.riftal-world: stopped` and a
-   `capture_fence: <id>` line. A run that ends any other way left no set behind: stop
-   and tell Nasir. This set is the one "When a restore is a rollback" restores.
+   `capture_fence: <id>` line. Write the set's name down. Anything else, stop and tell
+   Nasir.
 
-4. **From the new tree: the grants check, then `migrate`.** The grants of the new tag
-   only add roles and GRANTs, so the check is expected to pass:
+3. **Migrate as root.** From `NEW`, the grants check, then `migrate`:
 
    ```sh
    cd "$NEW"
@@ -1185,139 +1209,122 @@ It prints `production`.
    docker run --rm --network none "riftal/backup:$TAG" cat /opt/riftal/sql/grants.sql >"/tmp/grants-$TAG.sql"
    INSTANCE_IMAGE=riftal/pocketmine-mp INSTANCES_DIR=instances \
      bash deploy/grants-revoke-check.sh "/tmp/grants-$TAG.sql" "$TAG" "$OLDTAG=/tmp/grants-$OLDTAG.sql"
-   ```
-
-   The pass is exit 0 and one `GRANTS REVOKE OK:` line. Exit 1 names a new REVOKE and
-   exit 2 is never a pass: either one stops here, before `migrate`. The way back from
-   a stop after step 3 and before `migrate` is `cd "$OLD"` and `dc up -d`: nothing of
-   the new tag has touched the database, and no restore is needed. No worker exists on
-   this host yet, so there is none to stop first. A later update stops it with
-   `dcf stop feedback` before this step. Then:
-
-   ```sh
    dcf run --rm migrate
    ```
 
-   It prints `binlog-check: PASS`, `applied 2 pending migration(s)` (0058 and 0059)
-   and `provisioned login feedback with role riftal_role_feedback` and
-   `provisioned login feedback_worker with role riftal_role_feedback_worker`, with the
-   other logins provisioned as before. A failed migration stops here, and no
-   instance has started on the new tag: the recorded set, "When a restore is a
-   rollback" and "A migration that fails partway" apply, and Nasir is told. A
-   `${NAME:?...}` error is step 2 again.
+   The check ends in one `GRANTS REVOKE OK:` line, and exit 1 or 2 stops before
+   `migrate`. `migrate` prints `binlog-check: PASS` and `applied 1 pending migration(s)`,
+   which is 0060, then each login as `provisioned`. A failed migration is "A migration
+   that fails partway": no instance has started on the new tag, the set from step 2
+   applies and Nasir is told.
 
-5. **Start with the door closed and without the worker.** Name the three services; a
-   bare `dcf up -d` would start the worker too:
+4. **Swap the tag and start.** Name the services; a bare `dcf up -d` would start the
+   worker before the instance is read:
 
    ```sh
    T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-   INSTANCE_BIND=127.0.0.1 INSTANCE_ADVERTISE=127.0.0.1 dcf up -d mysql backup instance
-   dcf ps --format '{{.Service}} {{.Image}} {{.State}}'
-   ```
-
-   It prints `mysql`, `backup` and `instance`, the last two on the new tag, and no
-   `feedback` line. `docker ps -a --format '{{.Names}}'` shows one `instance` container
-   and not two, which would mean the new tree named another project. Repeat this until it prints `healthy`:
-
-   ```sh
+   dcf up -d mysql backup instance
    docker inspect --format '{{.State.Health.Status}}' "$(dcf ps -q instance)"
-   ```
-
-6. **Read the log, still on 127.0.0.1.**
-
-   ```sh
    dcf logs --no-color --no-log-prefix --since "$T" instance \
      | docker run --rm -i -m 1g --cpus 1 --network none "riftal/backup:$TAG" \
        bash -c 'cat >/tmp/boot.log && exec /opt/riftal/ops/images/loads-check.sh /tmp/boot.log'
    dcf logs --no-color --since "$T" instance | grep -F -e 'Dev gate closed' -e 'Enabling RiftalFeedback'
    ```
 
-   The pass is exit 0 and one `LOADS PASS:` line, the `Dev gate closed: operator item
-   creation is off` line, and one `Enabling RiftalFeedback v...` line. If the
-   instance stops or the log holds a `start-release.sh:` line, or `[RiftalFeedback]
-   disabling, config or environment error`, go to "If the plugin stops the boot".
+   Repeat the `inspect` until it prints `healthy`. The pass is one `LOADS PASS:` line, the
+   `Dev gate closed: operator item creation is off` line and one `Enabling
+   RiftalFeedback v...` line. The instance takes the bind and the advertised address
+   from `$SECRETS`, as before. `docker ps -a --format '{{.Names}}'` shows one `instance`
+   container. An instance that does not start is the way back below.
 
-7. **Stop the instance, and start it on the normal bind.** The bind and the
-   advertised address are the lines `INSTANCE_BIND` and `INSTANCE_ADVERTISE` that
-   `$SECRETS` holds once section 7 of `GO-LIVE.md` was done, so no variable is given
-   here. `grep -c '^INSTANCE_' "$SECRETS"` prints their number without a value: `2`
-   when they are there, and on `0` this step only repeats step 5. Stop as in step 3, with
-   `A="$(dcf ps -q instance)"`, then:
-
-   ```sh
-   T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-   dcf up -d mysql backup instance
-   docker inspect --format '{{.State.Health.Status}}' "$(dcf ps -q instance)"
-   ```
-
-   Repeat the `inspect` until it prints `healthy` and read LOADS as in step 6. Then
-   join and send one plain `/feedback`. With no worker it is saved as written, and
-   this prints a line under `OTHER RECORDS` that holds the time, `plain` and the text:
-
-   ```sh
-   dcf run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 1
-   ```
-
-   No line, or an error from the form, is a stop: the plugin or its database login is
-   at fault, and the worker does not start.
-
-8. **The secrets folder, then the worker, last.** Make the folder and set its owner
-   once, with `GO-LIVE.md`, "The feedback agent", step 2. Then:
+5. **Start the worker, last.**
 
    ```sh
    dcf up -d feedback
    dcf logs --no-color feedback
    ```
 
-   The log holds `started`, `no key` and `no webhook`. A line saying the folder must
-   be owned by 1000:1000 means the owner step was not done. `dcf stop feedback` stops
-   the worker again at any time.
+   The log holds `started`, then `key read` and `webhook read`. A `no key` or `no
+   webhook` line means the folder lost a file: it is not part of this update, and Nasir
+   places it as `GO-LIVE.md`, "The feedback agent", step 3, says.
 
-9. **Nasir places the webhook himself,** by `GO-LIVE.md`, "The feedback agent", step 3,
-   the second command. Within about a minute `dcf logs --no-color feedback` holds
-   `webhook read`. A line saying the file holds no usable webhook means a wrong
-   value: place it again.
+6. **Prove it with real commands.** Join, and read the chat: one line that names
+   `/help` and `/feedback` comes a few seconds after the player stands in their cell.
+   Then send these, in this order:
 
-10. **Nasir places the key himself,** by the first command of the same step, once the
-    public privacy note is up and he says so. Within about a minute the log holds
-    `key read`. Then one real `/feedback`, as `GO-LIVE.md`, "The feedback agent", step 5,
-    sets out: an account at least 10 minutes old, a first text of four words or fewer,
-    a question, its answer, and an `answered` line in the worker's log. Turning the AI
-    off is removing the key file (step 7 of that section).
+   - `/help how do I sell`. A short answer from the help book comes back in chat at
+     once, with no AI and no wait.
+   - `/feedback` with a first sentence of a few words, answering the question if one
+     comes. Within about 10 seconds the item stands in the owner's channel with its
+     words complete, a typed `https://example.com` is not clickable, and nobody is
+     pinged.
+   - One long `/feedback`: paste between 4,000 and 9,000 characters of plain English
+     into the box, never more, since the core disconnects a client whose answer is
+     over 10 KiB. Answer the question if one comes. Its message in the channel has
+     `feedback.txt` attached, and the file holds every word that was pasted, to the last one.
+   - `/privacy`: three lines.
 
-### If the plugin stops the boot
-
-The log names the cause, either in a `start-release.sh:` line or as `[RiftalFeedback]
-disabling, config or environment error`. Core then stops the whole server, and after
-three quick starts the container parks itself.
-
-1. **A wrong or missing password.** Correct it in `$SECRETS`, run `dcf run --rm
-   migrate` again, which sets the login's password, and start the instance as in step 5.
-2. **Anything else: take the plugin out.** In the new tree:
-
-   ```sh
-   cd "$NEW"
-   sed -i 's/ RiftalFeedback$//' instances/alpha/instance.env
-   grep '^RIFTAL_PLUGINS=' instances/alpha/instance.env
-   ```
-
-   The line must no longer hold `RiftalFeedback`. Start the instance again as in step
-   5 or 7. No other plugin depends on it, so nothing is lost, before or after players
-   have joined.
-3. **If the new tag itself is bad.** Stop the worker, if it was started, and the
-   instance as in step 3, then start the old tree, without its `migrate`:
+   A posted item writes no log line: the worker logs only `digest posted`, and a
+   failure shows as `post failed`, `an item was refused by Discord and goes out as a
+   fixed line` or `the answer to a post held no message id`. So read the channel and
+   the counts. The counts hold no words:
 
    ```sh
-   cd "$NEW"
-   dcf stop feedback
-   cd "$OLD"
-   dc up -d
+   dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "SELECT (SELECT COUNT(*) FROM feedback_record WHERE posted_revision < revision) AS due, (SELECT COUNT(*) FROM feedback_message) AS messages"'
    ```
 
-   No restore is needed: 0058 and 0059 and the new grants only add what the old tag
-   never reads, and the old tag runs on that database (the audit entries above).
-   `dc up -d` may print that a `feedback` container is an orphan, which is only a
-   warning, and it does not remove it.
-4. **A restore** of the set from step 3 is only for damaged data, and only until the
-   first player has joined. After that it is Nasir's call (When a restore is a
-   rollback).
+   Before the first `/feedback` it prints `0` and `0`: the migration marked every record
+   already there as posted. After both, `due` is `0` and `messages` is `2`. No item in
+   the channel, a long one with no file or a file that stops short, no help answer or no
+   join line, or `due` not falling to `0` within a minute, is a stop:
+   `dcf stop feedback`, and tell Nasir.
+
+### The way back
+
+0060 and the grants are not coupled (Audited migrations), so the old tag runs on the
+migrated database and no restore is needed. At any step after 2:
+
+```sh
+cd "$NEW"
+dcf stop feedback
+A="$(dcf ps -q instance)"
+printf 'stop\n' | docker attach --sig-proxy=false "$A"
+docker wait "$A"
+dcf logs --no-color --tail 3 backup
+```
+
+Read the `backup` log again until its last run ended at its `pruning` lines or a
+`backup-loop: run at <time> failed` line with no `dumping database` after it, since
+the new tag's `backup` starts a run as soon as step 4 brings it up. Then, with
+nothing running, replace it:
+
+```sh
+dcf stop -t 10 backup
+cd "$OLD"
+dcf up -d mysql backup instance feedback
+```
+
+A `backup` replaced in the middle of a run is killed after its 10 seconds, its cleanup
+never runs, the capture fence stays up and refuses stash and vault withdrawals and
+auction collects, and its lock fails the old tag's first run. Skip the `stop` lines of
+the instance where it never started on the new tag. The old plugin
+and worker then run on the new tables, the trigger and the two new columns, which they
+never read. Records the new tag saved, longer than 500 or 2000 characters, are read by
+neither: the old plugin selects no text, and the old worker sends a long turn whole and
+costs it by its size (0060's entry in Audited migrations). `/privacy`, the `/help` book
+and the join line are not in the old tag, whose `/help` is the server's own.
+
+What going back leaves, until the new tag returns: no item is posted. Every record saved
+or changed meanwhile is due, and the newer worker posts it in full when it starts again,
+oldest first, a changed one as a new message with the old one deleted. A record the old
+plugin purges leaves its message in Discord until then. Alerts and the digest go on as
+before. Records saved under the old form's note would reach Discord in full. Where
+Nasir does not want that, before the new tag starts again, as root:
+
+```sh
+dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "UPDATE feedback_record SET posted_revision = revision WHERE posted_revision < revision"'
+```
+
+Those records stay in the database and in `feedback-report.sh`, and are never posted. A
+restore of the set from step 2 is only for damaged data, and only until the first player
+has joined; after that it is Nasir's call (When a restore is a rollback).
