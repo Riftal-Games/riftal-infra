@@ -47,6 +47,11 @@
 # CR or LF. So no # or /* */ comment, quote, backtick, backslash, DROP or
 # client command is ever read, and none can hide or stand in for a REVOKE.
 #
+# A container the listing shows by id only, as a runtime shows one pulled by
+# digest (MySQL), is judged by the image name its own configuration holds, read
+# with `inspect`. When that name is an id too, or cannot be read, the check
+# exits 2.
+#
 # A pass does not cover:
 #   - more than one runtime or host: containers are listed from the one
 #     CONTAINER_RUNTIME given, on the one host it reaches, so run the check once
@@ -148,6 +153,21 @@ note_image() {
   used[$tag]="${used[$tag]:+${used[$tag]}, }$src"
 }
 
+# resolve_container <name> <image as listed> <where it was found>. Sets
+# `resolved` to the image name to judge. A container the listing shows by id,
+# which is how a runtime shows one pulled by digest, is judged by the name its
+# configuration holds. An id that cannot be read, or that is an id again, is an
+# error: its tag cannot be known.
+resolved=
+resolve_container() {
+  local name="$1" shown="$2" src="$3" real
+  resolved="$shown"
+  [[ $shown =~ ^(sha256:)?[0-9a-f]{12,64}$ ]] || return 0
+  real="$("${runtime[@]}" inspect --format '{{.Config.Image}}' "$name" 2>/dev/null)" || real=
+  [ -n "$real" ] || die "$src is shown by id $shown and its image name cannot be read, so its tag cannot be read"
+  resolved="$real"
+}
+
 list_containers() {
   "${runtime[@]}" "$@" --format '{{.Names}}	{{.Image}}' || die "'${runtime[*]} $*' failed"
 }
@@ -158,12 +178,14 @@ declare -A is_running=()
 while IFS=$'\t' read -r name image; do
   [ -n "$name" ] || continue
   is_running[$name]=1
-  note_image "$image" "running container $name"
+  resolve_container "$name" "$image" "running container $name"
+  note_image "$resolved" "running container $name"
 done <<<"$running"
 while IFS=$'\t' read -r name image; do
   [ -n "$name" ] || continue
   [ -z "${is_running[$name]:-}" ] || continue
-  note_image "$image" "stopped container $name"
+  resolve_container "$name" "$image" "stopped container $name"
+  note_image "$resolved" "stopped container $name"
 done <<<"$all"
 
 # read_image_file <file>: validates an instance's image file and records its tag.

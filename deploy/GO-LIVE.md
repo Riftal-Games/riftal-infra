@@ -93,7 +93,7 @@ This is the order:
 8. Section 1: the write-latency probe.
 9. The join check.
 10. Section 6: a set, then the restore.
-11. Section 5: the rollback path, which for this release is a restore.
+11. Section 5: the rollback path, which for this release is a tag swap.
 12. Section 7: advertise, bind, join signed in, open.
 
 Items 1 to 11 run with `INSTANCE_BIND` and `INSTANCE_ADVERTISE` unset, so the
