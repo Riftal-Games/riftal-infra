@@ -1093,8 +1093,7 @@ note is public, the worker stops, `migrate`, the instance, the worker last. Then
 real `/feedback`, read in Discord: the words are complete, a typed
 `https://example.com` is not clickable, and nobody is pinged. An earlier worker runs
 on the new tables unchanged (0060's entry in Audited migrations), so a rollback
-needs no step back in the database. What it leaves is read in This update, The way
-back.
+needs no step back in the database.
 
 An image tag built before `RiftalFeedback` joined the roster stops the boot on a
 `RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
@@ -1102,27 +1101,25 @@ of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its logi
 and tables stay in the database.
 
 
-## This update on the live host: full posts and the one-box form
+## This update on the live host: /ask in chat and the 9,000 character form box
 
-The live host runs `2026-12-14-corecc65a7f-game2f53850-infrad9407d2` from the tree
-`OLD`, with the feedback plugin on and the worker running. This update moves it to
-`2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from a tree `NEW`: a tarball of this repository at the commit that pinned
-that tag, extracted beside `OLD`, with its `release` directory of images inside it. The
-core is unchanged. It ships riftal-game `6c30591dd0ad200173db0c88e56063be0cc58140`:
-migration 0060 (every saved item in full, riftal-game#2418), the one-box form and
-`/privacy` (riftal-game#2424), the whole text kept, within what the core lets
-a form answer hold (riftal-game#2428), `/help` answered from the prewritten book with no AI
-(riftal-game#2421, #2422 and #2429) and one join line, and the worker that posts each
-item, with a long one carrying `feedback.txt` (riftal-infra#1815 and #1816). The steps run after Nasir's typed yes,
-over ssh as the service user of rootless Docker, and nothing here uses
-`--remove-orphans` or restarts Docker. The instance is stopped only by `stop` on its
-stdin, and never killed.
+The live host runs `2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from the tree
+`OLD`, with the feedback plugin on, the AI on and the worker running. This update moves
+it to `2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff` from a tree `NEW`: a tarball of
+this repository at the commit that pinned that tag, extracted beside `OLD`, with its
+`release` directory of images inside it. The core is unchanged. It ships riftal-game
+`0566ef877c2e1533a117b5d0bbdb8abb177a2a61`: `/ask`, `/feedback <text>` and our own
+`/help` in the client (riftal-game#2431), and the items pack 1.6.2, whose
+`ui/server_form.json` raises a form's text box to 9,000 characters (riftal-infra#1819).
+The steps run after Nasir's typed yes, over ssh as the service user of rootless Docker,
+and nothing here uses `--remove-orphans` or restarts Docker. The instance is stopped
+only by `stop` on its stdin, and never killed.
 
-Nothing is added to what the live steps need: no secret, setting, mount, network or
-login, and one pending migration, 0060 (audited at `2f53850`, `d9407d2` and
-`6c30591d`). `migrate` applies four more `EXECUTE` grants to the worker's own role, and the
-alert webhook now also receives every item's words, so it must lead to the owner's
-private channel and the privacy note must be public first.
+Nothing is added to what the live steps need: no migration (the newest stays 0060, so
+`migrate` has nothing pending), no `grants.sql` change, no secret, setting, mount,
+network or login, and no Compose change but the two image tags. The levels in the
+image are the live tag's: the release run's `org.riftal.levels` fingerprints differ
+from that tag's only in the part after the colon, and the content part is equal.
 
 In every new shell, with the two directories and the new tag filled in:
 
@@ -1130,8 +1127,8 @@ In every new shell, with the two directories and the new tag filled in:
 OLD=<the running tree's directory>
 NEW=<the new tree's directory>
 SECRETS=/etc/riftal/production/secrets.env
-OLDTAG=2026-12-14-corecc65a7f-game2f53850-infrad9407d2
-TAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
+OLDTAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
+TAG=2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
 ```
@@ -1149,10 +1146,11 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    docker image inspect --format '{{.Id}}' "riftal/pocketmine-mp:$OLDTAG" "riftal/backup:$OLDTAG"
    ```
 
-   The record holds `R_ID=22edebbe...34eb`, `B_ID=8a3d5b35...e49b` and
-   `ARCHIVE_SHA256=4abb1f6b...232c`. The `sha256sum` equals that `ARCHIVE_SHA256`, the `grep -c` prints `1` and
-   `load` prints `pair check ok`. The last command prints two ids: the old images stay
-   for the way back. Anything else stops here, and nothing has changed on the host.
+   The record holds `R_ID=849ad64c...aded0`, `B_ID=4c6cd5cd...3ab2` and
+   `ARCHIVE_SHA256=f68a33bc...ded3`.
+   The `sha256sum` equals that `ARCHIVE_SHA256`, the `grep -c` prints `1` and `load`
+   prints `pair check ok`. The last command prints two ids: the old images stay for the
+   way back. Anything else stops here, and nothing has changed on the host.
 
 2. **Back up.** From `OLD`, stop the worker and take the custody check, then stop the
    instance cleanly and take one set:
@@ -1213,10 +1211,11 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    ```
 
    The check ends in one `GRANTS REVOKE OK:` line, and exit 1 or 2 stops before
-   `migrate`. `migrate` prints `binlog-check: PASS` and `applied 1 pending migration(s)`,
-   which is 0060, then each login as `provisioned`. A failed migration is "A migration
-   that fails partway": no instance has started on the new tag, the set from step 2
-   applies and Nasir is told.
+   `migrate`. `migrate` prints `binlog-check: PASS` and `nothing pending, <n>
+   migration(s) already applied`, then each login as `provisioned`. Any `applied <n>
+   pending migration(s)` line means the tag holds a migration this update does not
+   name: stop and tell Nasir. A failed migration is "A migration that fails partway":
+   no instance has started on the new tag, the set from step 2 applies and Nasir is told.
 
 4. **Swap the tag and start.** Name the services; a bare `dcf up -d` would start the
    worker before the instance is read:
@@ -1229,12 +1228,15 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
      | docker run --rm -i -m 1g --cpus 1 --network none "riftal/backup:$TAG" \
        bash -c 'cat >/tmp/boot.log && exec /opt/riftal/ops/images/loads-check.sh /tmp/boot.log'
    dcf logs --no-color --since "$T" instance | grep -F -e 'Dev gate closed' -e 'Enabling RiftalFeedback'
+   dcf exec -T instance sha256sum /data/resource_packs/riftal_items_RP.mcpack
    ```
 
    Repeat the `inspect` until it prints `healthy`. The pass is one `LOADS PASS:` line, the
-   `Dev gate closed: operator item creation is off` line and one `Enabling
-   RiftalFeedback v...` line. The instance takes the bind and the advertised address
-   from `$SECRETS`, as before. `docker ps -a --format '{{.Names}}'` shows one `instance`
+   `Dev gate closed: operator item creation is off` line, one `Enabling
+   RiftalFeedback v...` line and, from `sha256sum`, the digest
+   `1a8fbbd1eae9ba761e0415de9395c41d5a8d047cf5c1d6dc8d352115a142eee0`, the items pack 1.6.2
+   a client is sent. The instance takes the bind and the advertised address from
+   `$SECRETS`, as before. `docker ps -a --format '{{.Names}}'` shows one `instance`
    container. An instance that does not start is the way back below.
 
 5. **Start the worker, last.**
@@ -1248,20 +1250,21 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    webhook` line means the folder lost a file: it is not part of this update, and Nasir
    places it as `GO-LIVE.md`, "The feedback agent", step 3, says.
 
-6. **Prove it with real commands.** Join, and read the chat: one line that names
-   `/help` and `/feedback` comes a few seconds after the player stands in their cell.
-   Then send these, in this order:
+6. **Prove it with real commands.** Join in the real client, and read the chat: one line
+   that names `/ask` and `/feedback` comes a few seconds after the player stands in
+   their cell. Then send these, in this order:
 
-   - `/help how do I sell`. A short answer from the help book comes back in chat at
-     once, with no AI and no wait.
-   - `/feedback` with a first sentence of a few words, answering the question if one
-     comes. Within about 10 seconds the item stands in the owner's channel with its
-     words complete, a typed `https://example.com` is not clickable, and nobody is
-     pinged.
-   - One long `/feedback`: paste between 4,000 and 9,000 characters of plain English
-     into the box, never more, since the core disconnects a client whose answer is
-     over 10 KiB. Answer the question if one comes. Its message in the channel has
-     `feedback.txt` attached, and the file holds every word that was pasted, to the last one.
+   - `/help how do I sell`. The client sends the text, and an answer comes back in
+     chat from the help book. A client that answers `/help` itself, with no answer from
+     us, is a stop.
+   - `/ask how do I sell`. The same answer shape, and a question the book does not cover
+     gets the miss line with a pointer to `/feedback`.
+   - `/feedback` alone opens the form. Type or paste a text of 1,000 to 9,000 characters
+     of plain English into its box, never more, since the core disconnects a client
+     whose answer is over 10 KiB, and send it. The box takes more than 100
+     characters, and within about 10 seconds the item stands in the owner's channel
+     with its words complete, a typed `https://example.com` is not clickable, and
+     nobody is pinged.
    - `/privacy`: three lines.
 
    A posted item writes no log line: the worker logs only `digest posted`, and a
@@ -1273,16 +1276,34 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "SELECT (SELECT COUNT(*) FROM feedback_record WHERE posted_revision < revision) AS due, (SELECT COUNT(*) FROM feedback_message) AS messages"'
    ```
 
-   Before the first `/feedback` it prints `0` and `0`: the migration marked every record
-   already there as posted. After both, `due` is `0` and `messages` is `2`. No item in
-   the channel, a long one with no file or a file that stops short, no help answer or no
-   join line, or `due` not falling to `0` within a minute, is a stop:
-   `dcf stop feedback`, and tell Nasir.
+   Before the first `/feedback` of this update `due` is `0`. After the one item `due` is
+   `0` again within a minute and `messages` has risen by one. No item in the channel, no
+   help answer or no join line, a box that stops at 100 characters, or `due` not
+   falling to `0` within a minute, is a stop: `dcf stop feedback`, and tell Nasir.
+
+   Live run, filled in after it:
+
+   ```text
+   2026-12-15, on the host, nobody joined:
+     instance down 43 s, from 19:29:08Z to 19:29:51Z
+     set 20261215T192925440220446Z, taken with everything stopped
+     migrate: nothing new applied, 15 logins provisioned, binlog-check: PASS
+     LOADS PASS, 0 lines at ERROR or above, instance healthy
+     worker started, key read, webhook read
+     items pack digest 1a8fbbd1eae9ba761e0415de9395c41d5a8d047cf5c1d6dc8d352115a142eee0
+   Real Windows client 1.26.70 on the live host:
+     join line: "Type /ask for help, /feedback to tell us."
+     /ask how do I sell and /help how do I rank up: answered from the book
+     /feedback alone: a form text of 2,066 characters saved whole and posted to
+       Discord, due 0
+   Not run on the live host: a one-line /feedback <text> was proven on a test copy
+   and /privacy on the release before this one.
+   ```
 
 ### The way back
 
-0060 and the grants are not coupled (Audited migrations), so the old tag runs on the
-migrated database and no restore is needed. At any step after 2:
+Nothing in this update touches the database or the grants, so the old tag runs on it
+as it stands and no restore is needed. At any step after 2:
 
 ```sh
 cd "$NEW"
@@ -1307,24 +1328,8 @@ dcf up -d mysql backup instance feedback
 A `backup` replaced in the middle of a run is killed after its 10 seconds, its cleanup
 never runs, the capture fence stays up and refuses stash and vault withdrawals and
 auction collects, and its lock fails the old tag's first run. Skip the `stop` lines of
-the instance where it never started on the new tag. The old plugin
-and worker then run on the new tables, the trigger and the two new columns, which they
-never read. Records the new tag saved, longer than 500 or 2000 characters, are read by
-neither: the old plugin selects no text, and the old worker sends a long turn whole and
-costs it by its size (0060's entry in Audited migrations). `/privacy`, the `/help` book
-and the join line are not in the old tag, whose `/help` is the server's own.
-
-What going back leaves, until the new tag returns: no item is posted. Every record saved
-or changed meanwhile is due, and the newer worker posts it in full when it starts again,
-oldest first, a changed one as a new message with the old one deleted. A record the old
-plugin purges leaves its message in Discord until then. Alerts and the digest go on as
-before. Records saved under the old form's note would reach Discord in full. Where
-Nasir does not want that, before the new tag starts again, as root:
-
-```sh
-dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "UPDATE feedback_record SET posted_revision = revision WHERE posted_revision < revision"'
-```
-
-Those records stay in the database and in `feedback-report.sh`, and are never posted. A
-restore of the set from step 2 is only for damaged data, and only until the first player
-has joined; after that it is Nasir's call (When a restore is a rollback).
+the instance where it never started on the new tag. The old tag returns the items pack
+without the 9,000 character box, and `/ask` and `/feedback <text>` as they were before
+this update. A restore of the set from step 2 is only for damaged data, and only until
+the first player has joined; after that it is Nasir's call (When a restore is a
+rollback).
