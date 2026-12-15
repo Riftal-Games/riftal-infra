@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace riftal\infra\feedback\tests;
 
+use Fiber;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use riftal\infra\feedback\KeyFile;
@@ -35,6 +36,63 @@ final class WebhookTest extends TestCase{
 		self::assertSame(120.0, Webhook::wait("9999999", ""));
 		self::assertSame(0.0, Webhook::wait("-4", '{"retry_after":-2}'));
 		self::assertSame(0.0, Webhook::wait("x", '{"retry_after":"x"}'));
+	}
+
+	/**
+	 * Sends one post to the stand-in Discord and reads back what it logged.
+	 *
+	 * @return array{string, array<string, mixed>} the id of the answer and the logged request
+	 */
+	private static function exchange(string $json, ?string $file) : array{
+		$folder = sys_get_temp_dir() . "/" . uniqid("hook");
+		mkdir($folder);
+		file_put_contents("$folder/reply", json_encode(["status" => 200, "headers" => [], "body" => ["id" => "123456"]]));
+		file_put_contents("$folder/alert_webhook", Webhook::TEST_ADDRESS);
+		touch("$folder/requests");
+		$server = proc_open([PHP_BINARY, __DIR__ . "/api.php", "127.0.0.1:8903", $folder], [], $pipes);
+		try{
+			for($end = microtime(true) + 30; @fsockopen("tcp://127.0.0.1:8903") === false; usleep(50_000)){
+				self::assertLessThan($end, microtime(true), "no stand-in Discord");
+			}
+			$log = fopen("php://memory", "w+");
+			$hook = new Webhook(new KeyFile($folder, new Log($log), "alert_webhook", "webhook"), new Transport(5), new Log($log), "http://127.0.0.1:8903");
+			$hook->refresh();
+			$fiber = new Fiber(static fn() => $hook->send("POST", "?wait=true", $json, $file));
+			$fiber->start();
+			while(!$fiber->isTerminated()){
+				$hook->tick();
+				$fiber->resume();
+			}
+			$requests = file("$folder/requests", FILE_IGNORE_NEW_LINES);
+			self::assertCount(1, $requests);
+			return [(string) $fiber->getReturn()->id, json_decode($requests[0], true)];
+		}finally{
+			proc_terminate($server);
+			foreach(glob("$folder/*") as $path){
+				unlink($path);
+			}
+			rmdir($folder);
+		}
+	}
+
+	/** A file goes as multipart/form-data with payload_json and files[0], as Discord documents, and the stand-in reads both parts back whole. */
+	public function testAFileGoesAsMultipart() : void{
+		$json = '{"content":"Feedback from x","allowed_mentions":{"parse":[]}}';
+		$file = "caf\u{e9} \u{1f600}\r\n--not a boundary\n";
+		[$id, $request] = self::exchange($json, $file);
+		self::assertSame("123456", $id);
+		self::assertSame("/api/webhooks/1234567890/canary-test-token?wait=true", $request["path"]);
+		self::assertMatchesRegularExpression('~\Amultipart/form-data; boundary=[\w.-]+\z~', $request["type"]);
+		self::assertSame([
+			["name" => "payload_json", "filename" => null, "type" => "application/json", "body" => $json],
+			["name" => "files[0]", "filename" => "feedback.txt", "type" => "text/plain; charset=utf-8", "body" => $file],
+		], $request["parts"]);
+	}
+
+	/** A request with no file stays a JSON body. */
+	public function testNoFileStaysJson() : void{
+		[, $request] = self::exchange('{"content":"x"}', null);
+		self::assertSame(["application/json", '{"content":"x"}', null], [$request["type"], $request["body"], $request["parts"]]);
 	}
 
 	/** @return iterable<string, array{string, bool}> */
