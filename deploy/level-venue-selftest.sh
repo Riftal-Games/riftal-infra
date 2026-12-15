@@ -380,7 +380,7 @@ std_donor() {
   std_image "$DONOR" 2026-12-15T20:00:00Z '["sha256:aa","sha256:bb","sha256:cc"]'
   printf '%s\n' "$DONOR" > "$TMP/img/list"
 }
-fp() { printf '%s designbridge=%s lib/src/RiftalGames/Lib/Block=%s' "$1" "$2" "$3"; }
+fp() { printf '%s designbridge=%s lib/src/RiftalGames/Lib/Block=%s mines/resources/worlds=%s mines-worlds=%s' "$1" "$2" "$3" "${4:-$T_C}" "${5:-$T_B}"; }
 GN="$(fp "$GAME" "$T_A" "$T_B")"
 GT="$(fp "$G_DONOR" "$T_A" "$T_B")"
 IN="$I_BUILT designer=$T_C"
@@ -437,6 +437,13 @@ std_donor
 GT="$(fp "$G_DONOR" "$T_A" "$T_C")" reuse_run
 all_built "a changed lib Block tree builds every zone, and names it alone" "riftal-game lib/src/RiftalGames/Lib/Block differs between"
 ! has "designbridge differs" && pass "only the changed path is named" || fail "an unchanged path was named"
+std_donor
+GT="$(fp "$G_DONOR" "$T_A" "$T_B" "$T_A")" reuse_run
+all_built "a changed mine fragment builds every zone, and names it alone" "riftal-game mines/resources/worlds differs between $G_DONOR and $GAME"
+! has "mines-worlds differs" && pass "the unchanged worlds list is not named" || fail "an unchanged worlds list was named"
+std_donor
+GT="$(fp "$G_DONOR" "$T_A" "$T_B" "$T_C" "$T_A")" reuse_run
+all_built "a changed worlds list in the mines config builds every zone, and names it alone" "riftal-game mines-worlds differs between $G_DONOR and $GAME"
 std_donor
 IT="$I_DONOR designer=$T_A" reuse_run
 all_built "a changed designer tree builds every zone" "riftal-infra designer differs between $I_DONOR and $I_BUILT"
@@ -495,6 +502,10 @@ expect "a copied level whose files do not hash to its manifest fails the run" 1 
 has "levels set to rebuild" && ! logged "^release " && ! logged "^build" && pass "no image is built and no level is rebuilt after it" || fail "the run went on after a failed copy"
 [ ! -e "$TMP/vols/riftal_smoke_level_pit" ] && pass "the failed folder never reached its build volume" || fail "the build volume was written from a failed copy"
 std_donor
+sed -i "s/pit=$OLD:${TREE[pit]}/pit=$OLD:$NEW/" "$(img_dir "$DONOR")/labels"
+reuse_run
+expect "a copied level whose manifest tree hash is not the image's label's fails the run" 1 "zone pit: the manifest in $DONOR holds tree_sha256 ${TREE[pit]} and the levels label of the image holds $NEW"
+std_donor
 printf '{\n  "content_sha256": "%s",\n  "tree_sha256": "%s"\n}\n' "$NEW" "${TREE[pit]}" > "$TMP/donorfs/pit/level-manifest.json"
 reuse_run
 expect "a copied level whose manifest is not the lock's fails the run" 1 "zone pit: the manifest in $DONOR holds content_sha256 $NEW and the lock holds $OLD"
@@ -537,12 +548,14 @@ bash "$SCRIPT" donor 'main' >/dev/null 2>&1 && fail "donor took a pin that is no
 # compared trees, a change to one compared path changes it alone, and a shallow
 # checkout cannot read any commit but its own.
 repo="$TMP/gitrepo"
-mkdir -p "$repo/designbridge" "$repo/lib/src/RiftalGames/Lib/Block" "$repo/other" "$repo/designer"
+mkdir -p "$repo/designbridge" "$repo/lib/src/RiftalGames/Lib/Block" "$repo/other" "$repo/designer" "$repo/mines/resources/worlds"
 git -C "$repo" init -q
 printf 'a\n' > "$repo/designbridge/x"
 printf 'a\n' > "$repo/lib/src/RiftalGames/Lib/Block/AtRest.php"
 printf 'a\n' > "$repo/other/y"
 printf 'a\n' > "$repo/designer/z"
+printf 'worlds:\n  lumber: "worlds/lumber.json"\n\n# a comment\ndefault_reset_percent: 60\n' > "$repo/mines/resources/config.yml"
+printf '{}\n' > "$repo/mines/resources/worlds/lumber.json"
 gitc() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
 gitc add -A
 gitc commit -q -m one
@@ -559,8 +572,8 @@ C4="$(git -C "$repo" rev-parse HEAD)"
 trees() { bash "$SCRIPT" trees "$1" "$repo" "$2"; }
 tail_of() { printf '%s' "${1#* }"; }
 t1="$(trees game "$C1")"
-[ "${t1%% *}" = "$C1" ] && [[ "$(tail_of "$t1")" =~ ^designbridge=[0-9a-f]{40}\ lib/src/RiftalGames/Lib/Block=[0-9a-f]{40}$ ]] \
-  && pass "trees game prints the commit and the tree of designbridge and of lib's Block folder" || fail "trees game printed: $t1"
+[ "${t1%% *}" = "$C1" ] && [[ "$(tail_of "$t1")" =~ ^designbridge=[0-9a-f]{40}\ lib/src/RiftalGames/Lib/Block=[0-9a-f]{40}\ mines/resources/worlds=[0-9a-f]{40}\ mines-worlds=[0-9a-f]{64}$ ]] \
+  && pass "trees game prints the commit, the trees of designbridge, lib's Block folder and the mine fragments, and the digest of the worlds list" || fail "trees game printed: $t1"
 [ "$(tail_of "$t1")" = "$(tail_of "$(trees game "$C2")")" ] && pass "a commit that changed neither path leaves the trees equal" || fail "an unrelated commit changed the trees"
 [ "$(tail_of "$t1")" != "$(tail_of "$(trees game "$C3")")" ] && pass "a commit that changed designbridge changes the trees" || fail "a designbridge change left the trees equal"
 t3="$(trees game "$C3")"
@@ -569,6 +582,20 @@ t3="$(trees game "$C3")"
 git clone -q --depth 1 "file://$(cd "$repo" && pwd)" "$TMP/shallow" 2>/dev/null
 [ -n "$(bash "$SCRIPT" trees game "$TMP/shallow" HEAD 2>/dev/null)" ] && pass "a shallow checkout reads its own commit" || fail "a shallow checkout could not read its own commit"
 bash "$SCRIPT" trees game "$TMP/shallow" "$C1" >/dev/null 2>&1 && fail "a shallow checkout read an older commit" || pass "a shallow checkout cannot read an older commit, so the zones would be built"
+printf 'worlds:\n  lumber: "worlds/lumber.json"\n\n# another comment\ndefault_reset_percent: 75\nprices: 1\n' > "$repo/mines/resources/config.yml"
+gitc commit -q -a -m prices
+C5="$(git -C "$repo" rev-parse HEAD)"
+[ "$(tail_of "$(trees game "$C4")")" = "$(tail_of "$(trees game "$C5")")" ] && pass "a mines config change outside the worlds list leaves the fingerprint equal" || fail "a prices change moved the fingerprint"
+printf 'worlds:\n  lumber: "worlds/lumber.json"\n  quarry: "worlds/quarry.json"\n' > "$repo/mines/resources/config.yml"
+gitc commit -q -a -m world
+t6="$(trees game HEAD)"
+[ "$(tail_of "$(trees game "$C5")")" != "$(tail_of "$t6")" ] && pass "an added world in the mines config changes the fingerprint" || fail "an added world left the fingerprint equal"
+printf '{"ores":1}\n' > "$repo/mines/resources/worlds/lumber.json"
+gitc commit -q -a -m fragment
+[ "$(tail_of "$t6")" != "$(tail_of "$(trees game "$(git -C "$repo" rev-parse HEAD)")")" ] && pass "a changed fragment changes the fingerprint" || fail "a changed fragment left the fingerprint equal"
+git -C "$repo" rm -q mines/resources/config.yml
+gitc commit -q -m noconfig
+bash "$SCRIPT" trees game "$repo" HEAD >/dev/null 2>&1 && fail "a commit without the mines config was read" || pass "a commit without the mines config worlds list is unreadable"
 git -C "$repo" rm -q -r designer
 gitc commit -q -m five
 bash "$SCRIPT" trees infra "$repo" HEAD >/dev/null 2>&1 && fail "a commit without designer/ was read" || pass "a commit without a compared path is unreadable"

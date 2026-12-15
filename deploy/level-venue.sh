@@ -36,11 +36,12 @@
 # nothing that builds it changed since that image: the zone's committed lock
 # holds the content_sha256 the image records for it, the image sits on the
 # pinned core image's layers, and the trees of the paths in GAME_TREE_PATHS and
-# INFRA_TREE_PATHS are the same at the image's riftal-game and riftal-infra
-# commits as at the commits being built. Anything missing, unreadable or
-# different builds that zone. The copy is checked on the way: its manifest must
-# hold the lock's content_sha256 and its files must hash to the manifest's
-# tree_sha256, or the run fails. release-image.sh then checks the build volume
+# INFRA_TREE_PATHS, with the worlds list of the mines config, are the same at
+# the image's riftal-game and riftal-infra commits as at the commits being
+# built. Anything missing, unreadable or different builds that zone. The copy
+# is checked on the way: its manifest must hold the lock's content_sha256 and
+# the tree_sha256 the image's levels label records, and its files must hash to
+# that tree_sha256, or the run fails. release-image.sh then checks the build volume
 # as it checks a built one. The log names each zone, copied from which tag or
 # built and why. A relock never copies, and LEVELS_MODE=rebuild builds every zone.
 #
@@ -150,10 +151,16 @@ build_zone() {
   printf '::endgroup::\n'
 }
 
-# The paths whose trees decide whether a level can be copied. DesignBridge is
-# the plugin that builds a level, and lib's Block folder holds AtRest, the one
-# class of lib it calls. The rest of riftal-game does not change a built level.
-GAME_TREE_PATHS=(designbridge lib/src/RiftalGames/Lib/Block)
+# The riftal-game paths whose trees decide whether a level can be copied.
+# DesignBridge is the plugin that builds a level, and lib's Block folder holds
+# AtRest, the one class of lib it calls. The mine gate of a build (designer's
+# check_mine_gate, ADR 014 item 7) reads the mines config's worlds list and
+# each listed fragment in mines/resources/worlds, so those are compared too: a
+# copied zone must not skip a gate a build would fail. The rest of the config
+# is prices and limits the gate does not read, and it changes too often to
+# compare whole. Nothing else in riftal-game changes a built level.
+GAME_TREE_PATHS=(designbridge lib/src/RiftalGames/Lib/Block mines/resources/worlds)
+MINES_CONFIG=mines/resources/config.yml
 # The toolkit, its recipes, specs and locks.
 INFRA_TREE_PATHS=(designer)
 
@@ -193,6 +200,26 @@ tree_fingerprint() {
     out+=" $path=$tree"
   done
   printf '%s\n' "$out"
+}
+
+# $1 a git work tree, $2 a commit. Prints the sha256 of the mines config's top
+# level worlds: block without its comment and blank lines, and fails when the
+# commit has no such block.
+mines_worlds_digest() {
+  local block
+  block="$(git -C "$1" show "$2:$MINES_CONFIG" 2>/dev/null \
+    | awk '/^worlds:/ { f = 1; print; next } f && /^[^ \t#]/ { exit } f && /^[ \t]*(#|$)/ { next } f { print }')" || return 1
+  [ -n "$block" ] || return 1
+  printf '%s\n' "$block" | sha256sum | cut -d' ' -f1
+}
+
+# $1 a git work tree, $2 a revision. tree_fingerprint of GAME_TREE_PATHS, then
+# mines-worlds=<mines_worlds_digest>.
+game_fingerprint() {
+  local fp digest
+  fp="$(tree_fingerprint "$1" "$2" "${GAME_TREE_PATHS[@]}")" || return 1
+  digest="$(mines_worlds_digest "$1" "${fp%% *}")" || return 1
+  printf '%s mines-worlds=%s\n' "$fp" "$digest"
 }
 
 # Prints the newest image of the release repository on this daemon, nothing
@@ -315,15 +342,15 @@ decide_reuse() {
   REUSE_TAG="$tag"
 }
 
-# $1 the zone. Prints the content_sha256 the donor's levels label records for
-# it, nothing when the label names no such zone or a malformed pair.
-donor_content() {
+# $1 the zone. Prints "<content_sha256>:<tree_sha256>" as the donor's levels
+# label records it, nothing when the label names no such zone or a malformed pair.
+donor_pair() {
   local entry pair
   while IFS= read -r entry; do
     [ "${entry%%=*}" = "$1" ] || continue
     pair="${entry#*=}"
     if [[ "$pair" =~ ^[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
-      printf '%s' "${pair%%:*}"
+      printf '%s' "$pair"
     fi
     return 0
   done < <(printf '%s\n' "$REUSE_LEVELS" | tr ',' '\n')
@@ -333,7 +360,8 @@ donor_content() {
 zone_reuse_why() {
   local want have
   want="$(lock_digest "$SCRATCH/committed/$1.lock.json")"
-  have="$(donor_content "$1")"
+  have="$(donor_pair "$1")"
+  have="${have%%:*}"
   if [ -z "$want" ]; then
     printf 'its committed lock holds no single content_sha256'
   elif [ -z "$have" ]; then
@@ -350,7 +378,7 @@ zone_reuse_why() {
 # copied, and 2, after an ::error::, for a copy that failed the check. The
 # volume is written only from a folder that passed.
 copy_zone() {
-  local dir="$SCRATCH/donor/$2" vol="riftal_smoke_level_$2" content tree want odd
+  local dir="$SCRATCH/donor/$2" vol="riftal_smoke_level_$2" content tree want odd pair
   mkdir -p "$dir" || return 1
   docker volume rm -f "$vol" >/dev/null 2>&1 || true
   if docker volume inspect "$vol" >/dev/null 2>&1; then
@@ -375,6 +403,11 @@ copy_zone() {
   fi
   if [ "$content" != "$want" ]; then
     printf '::error::zone %s: the manifest in %s holds content_sha256 %s and the lock holds %s\n' "$2" "$REUSE_TAG" "$content" "$want"
+    return 2
+  fi
+  pair="$(donor_pair "$2")"
+  if [ "$tree" != "${pair#*:}" ]; then
+    printf '::error::zone %s: the manifest in %s holds tree_sha256 %s and the levels label of the image holds %s\n' "$2" "$REUSE_TAG" "$tree" "${pair#*:}"
     return 2
   fi
   if [ "$(tree_sha256 "$dir")" != "$tree" ]; then
@@ -686,7 +719,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     donor) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::pin "%s" is not a full 40-character sha\n' "${2:-}" >&2; exit 1; }; donor_commits ;;
     trees)
       case "${2:-}" in
-        game) tree_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" "${GAME_TREE_PATHS[@]}" ;;
+        game) game_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" ;;
         infra) tree_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" "${INFRA_TREE_PATHS[@]}" ;;
         *) printf 'usage: level-venue.sh trees game|infra <git work tree> <revision>\n' >&2; exit 2 ;;
       esac ;;
