@@ -199,6 +199,116 @@ printf '      - uses: actions/checkout@x\n        with:\n          ref: %s\n    
 printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: %s\n' "${sha^^}" > "$TMP/upper.yml"
 [ -z "$(bash "$SCRIPT" game-commit "$TMP/upper.yml")" ] && pass "an uppercase sha is not read as a commit" || fail "an uppercase sha was read"
 
+# A release from a named game commit.
+NAMED="$(printf 'c%.0s' $(seq 40))"
+# $1 mode, $2 the game_commit input. Sets STATUS and leaves the output in $TMP/out.
+resolve() {
+  STATUS=0
+  bash "$SCRIPT" resolve-commit "$WORKFLOW" "$1" "$2" > "$TMP/out" 2>&1 || STATUS=$?
+}
+resolve release ""
+[ "$STATUS" -eq 0 ] && [ "$(cat "$TMP/out")" = "$sha" ] && pass "an empty game_commit builds the pinned commit" || fail "an empty game_commit gave: $(cat "$TMP/out")"
+resolve relock ""
+[ "$STATUS" -eq 0 ] && [ "$(cat "$TMP/out")" = "$sha" ] && pass "a relock with an empty game_commit builds the pinned commit" || fail "a relock gave: $(cat "$TMP/out")"
+resolve release "$NAMED"
+[ "$STATUS" -eq 0 ] && [ "$(cat "$TMP/out")" = "$NAMED" ] && pass "a game_commit is the commit built, not the pin" || fail "a game_commit gave: $(cat "$TMP/out")"
+for bad in main "${NAMED^^}" "${NAMED:0:39}" "${NAMED}c" " $NAMED" "$NAMED " "$NAMED"$'\n' '$(id)' "${NAMED:0:39}g" "0x${NAMED:2}"; do
+  resolve release "$bad"
+  [ "$STATUS" -eq 1 ] && grep -q 'is not a full 40-character lowercase riftal-game sha' "$TMP/out" && pass "game_commit '${bad//$'\n'/\\n}' is refused" || fail "game_commit '$bad' was accepted: $(cat "$TMP/out")"
+done
+resolve relock "$NAMED"
+[ "$STATUS" -eq 1 ] && grep -q 'game_commit names the commit of a release' "$TMP/out" && pass "a relock with a game_commit is refused" || fail "a relock took a game_commit"
+printf '      - uses: actions/checkout@x\n        with:\n          repository: Riftal-Games/riftal-game\n          ref: main\n' > "$TMP/unpinned.yml"
+STATUS=0
+bash "$SCRIPT" resolve-commit "$TMP/unpinned.yml" release "" > "$TMP/out" 2>&1 || STATUS=$?
+[ "$STATUS" -eq 1 ] && grep -q 'no riftal-game commit is pinned' "$TMP/out" && pass "an empty game_commit with no pin is refused" || fail "no pin and no input was accepted"
+bash "$SCRIPT" resolve-commit "$TMP/unpinned.yml" release "$NAMED" > "$TMP/out" 2>&1 && [ "$(cat "$TMP/out")" = "$NAMED" ] && pass "a game_commit needs no pin in the workflow" || fail "a game_commit needed a pin"
+
+# The commit resolved is the one the build stamps into the locks and the release image.
+printf 'phar' > "$TMP/plugins/DevTools.phar"
+resolve release "$NAMED"
+GAME_FOR_RUN="$(cat "$TMP/out")" BUILT="$OLD" run_venue x release "$PIN" "$ID"
+expect "a release builds from the named commit" 0 "tag riftal/pocketmine-mp:t1"
+logged "^release $NAMED " && logged "build lumber image=local-pocketmine-mp:$PIN commit=$NAMED" && ! logged "$sha" && pass "the named commit, not the pin, reaches the levels and the release image" || fail "the build did not use the named commit"
+GAME_FOR_RUN="$NAMED" MAIN_FOR_RUN="$sha" BUILT="$OLD" run_venue x release "$PIN" "$ID"
+expect "a release refuses a dispatcher's main head that is not the named commit" 1 "GAME_MAIN_COMMIT"
+
+# $1 a riftal-game tree, $2 a snapshot. Sets STATUS.
+snapshot() {
+  STATUS=0
+  bash "$SCRIPT" check-snapshot "$@" > "$TMP/out" 2>&1 || STATUS=$?
+}
+plugins="$(sed -n 's/^plugins=(\(.*\))$/\1/p' "$ROOT/images/refresh-riftal-game-snapshot.sh")"
+[ "$(sed -n 's/^SNAPSHOT_PLUGINS=(\(.*\))$/\1/p' "$SCRIPT")" = "$plugins" ] && [ -n "$plugins" ] && pass "the compared configs are the ones the refresh script copies" || fail "SNAPSHOT_PLUGINS is not the refresh script's list"
+rm -rf "$TMP/snap" "$TMP/gtree"
+mkdir "$TMP/snap" "$TMP/gtree"
+for plugin in $plugins; do
+  mkdir -p "$TMP/snap/$plugin/resources" "$TMP/gtree/$plugin/resources"
+  printf 'cost: 10\n' > "$TMP/snap/$plugin/resources/config.yml"
+  cp "$TMP/snap/$plugin/resources/config.yml" "$TMP/gtree/$plugin/resources/config.yml"
+done
+snapshot "$TMP/gtree" "$TMP/snap"
+[ "$STATUS" -eq 0 ] && grep -q 'shipped configs equal' "$TMP/out" && pass "a tree whose configs equal the snapshot passes" || fail "an equal tree was refused: $(cat "$TMP/out")"
+printf 'cost: 11\n' > "$TMP/gtree/mines/resources/config.yml"
+snapshot "$TMP/gtree" "$TMP/snap"
+[ "$STATUS" -eq 1 ] && grep -q 'mines/resources/config.yml differs' "$TMP/out" && ! grep -q 'ranks/resources/config.yml differs' "$TMP/out" && grep -q 'refresh the snapshot' "$TMP/out" && pass "a config that differs is refused, naming it and only it" || fail "a differing config was not refused: $(cat "$TMP/out")"
+printf 'cost: 10\n' > "$TMP/gtree/mines/resources/config.yml"
+rm "$TMP/gtree/custody/resources/config.yml"
+snapshot "$TMP/gtree" "$TMP/snap"
+[ "$STATUS" -eq 1 ] && grep -q 'riftal-game holds no custody/resources/config.yml' "$TMP/out" && pass "a config riftal-game lacks is refused" || fail "a missing config was accepted"
+printf 'cost: 10\n' > "$TMP/gtree/custody/resources/config.yml"
+rm "$TMP/snap/plots/resources/config.yml"
+snapshot "$TMP/gtree" "$TMP/snap"
+[ "$STATUS" -eq 1 ] && grep -q 'plots/resources/config.yml differs' "$TMP/out" && pass "a config the snapshot lacks is refused" || fail "a config missing from the snapshot was accepted"
+printf 'cost: 10\n' > "$TMP/snap/plots/resources/config.yml"
+printf 'cost: 10\r\n' > "$TMP/gtree/plots/resources/config.yml"
+snapshot "$TMP/gtree" "$TMP/snap"
+[ "$STATUS" -eq 1 ] && pass "a config that differs only in a line ending is refused" || fail "a line ending difference was accepted"
+rm -rf "$TMP/real-copy"
+mkdir "$TMP/real-copy"
+cp -R "$ROOT/images/riftal-game-snapshot/." "$TMP/real-copy/"
+snapshot "$TMP/real-copy"
+[ "$STATUS" -eq 0 ] && pass "the committed snapshot passes against a copy of itself" || fail "the committed snapshot is incomplete: $(cat "$TMP/out")"
+printf 'x\n' >> "$TMP/real-copy/ranks/resources/config.yml"
+snapshot "$TMP/real-copy"
+[ "$STATUS" -eq 1 ] && grep -q 'ranks/resources/config.yml differs' "$TMP/out" && pass "the default snapshot is the committed one" || fail "the default snapshot was not read"
+
+# $1 the commit, $2 main's head as read. Sets STATUS.
+head_check() {
+  STATUS=0
+  bash "$SCRIPT" check-head "$@" > "$TMP/out" 2>&1 || STATUS=$?
+}
+head_check "$NAMED" "$NAMED"
+[ "$STATUS" -eq 0 ] && grep -q 'is riftal-game main.s head' "$TMP/out" && pass "a commit equal to main's head passes" || fail "main's head was refused"
+head_check "$NAMED" "$sha"
+[ "$STATUS" -eq 1 ] && grep -q 'is not riftal-game main.s head' "$TMP/out" && pass "a commit behind main's head is refused" || fail "a stale commit was accepted"
+head_check "$NAMED" ""
+[ "$STATUS" -eq 0 ] && grep -q 'could not read riftal-game main.s head; only the dispatcher.s check' "$TMP/out" && pass "an unreadable main leaves the dispatcher's check, said in the log" || fail "an unreadable main was not reported"
+head_check "$NAMED"
+[ "$STATUS" -eq 0 ] && grep -q 'could not read' "$TMP/out" && pass "a missing head argument is an unreadable main" || fail "a missing head argument was refused"
+head_check "$NAMED" "refs/heads/main"
+[ "$STATUS" -eq 1 ] && pass "a head that is not a sha is refused" || fail "a malformed head was accepted"
+
+for label in "" release riftal-infra_6 a.b-c; do
+  bash "$SCRIPT" check-label "$label" >/dev/null 2>&1 && pass "runner label '$label' is accepted" || fail "runner label '$label' was refused"
+done
+for label in 'a b' 'a","b' 'x]' "$(printf 'a%.0s' $(seq 65))" 'a${{ b }}'; do
+  bash "$SCRIPT" check-label "$label" >/dev/null 2>&1 && fail "runner label '$label' was accepted" || pass "runner label '$label' is refused"
+done
+
+grep -q 'runs-on: \${{ fromJSON(format(.\["self-hosted","linux","{0}"\]., inputs.runner_label || .riftal.)) }}' "$WORKFLOW" && pass "the job runs on the riftal runners unless a runner_label is given" || fail "runs-on does not fall back to the riftal runners"
+grep -q 'ref: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q "if: inputs.game_commit != ''" "$WORKFLOW" && grep -q "if: inputs.game_commit == ''" "$WORKFLOW" && pass "the checkout is the resolved commit when game_commit is set, the pin when it is not" || fail "the game checkout is not tied to game_commit"
+grep -q 'BUILT: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q 'commit="\$BUILT"' "$WORKFLOW" && ! grep -q 'deploy/level-venue.sh game-commit' "$WORKFLOW" && pass "GAME_COMMIT, which the locks and the release image carry, is the resolved commit, never re-read from the pin" || fail "the staged commit is not the resolved one"
+grep -q 'bash deploy/level-venue.sh check-snapshot .game-src' "$WORKFLOW" && grep -q 'bash deploy/level-venue.sh check-head "\$BUILT" "\$head"' "$WORKFLOW" && pass "a named commit is checked against main's head and the snapshot" || fail "the checks of a named commit are not in the workflow"
+feedback_line="$(grep -n 'name: Feedback worker tests at game_commit' "$WORKFLOW" | cut -d: -f1)"
+[ -n "$feedback_line" ] && grep -q 'bash images/feedback-worker/selftest.sh .game-src .game-src' "$WORKFLOW" \
+  && [ "$feedback_line" -lt "$(grep -n 'name: Build every plugin' "$WORKFLOW" | cut -d: -f1)" ] \
+  && [ "$feedback_line" -lt "$(grep -n 'name: Rebuild the levels' "$WORKFLOW" | cut -d: -f1)" ] \
+  && pass "the feedback worker tests run against the named commit before any image is built" || fail "the feedback worker tests are missing or too late"
+# An input is used as text in a shell line only through an environment value.
+loose="$(grep '\${{' "$WORKFLOW" | grep -v -E '^\s+(([A-Z_]+|ref|ssh-key|runs-on|group): )' || true)"
+[ -z "$loose" ] && pass "every \${{ }} expression is an environment value, a with: value or the runs-on" || fail "a \${{ }} expression sits where a shell line could read it: $loose"
+
 grep -q 'GAME_MAIN_COMMIT: \${{ inputs.game_main_commit }}' "$WORKFLOW" && grep -q 'MAIN_HEAD: \${{ inputs.game_main_commit }}' "$WORKFLOW" && pass "the workflow passes the dispatcher's main head to the script and to the early check" || fail "the workflow does not pass game_main_commit"
 
 if grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|--pid\|ports:\|upload-artifact\|docker login\|docker push' "$WORKFLOW" "$SCRIPT"; then
@@ -206,7 +316,7 @@ if grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|
 else
   pass "no forbidden flag, upload or registry in the workflow or script"
 fi
-grep -q 'runs-on: \[self-hosted, linux, riftal\]' "$WORKFLOW" && grep -q 'group: level-venue' "$WORKFLOW" && grep -c '^  [a-z]*:$' "$WORKFLOW" >/dev/null && pass "one job on the riftal runners in one concurrency group" || fail "workflow shape"
+grep -q 'group: level-venue' "$WORKFLOW" && pass "one concurrency group" || fail "workflow shape"
 [ "$(sed -n '/^jobs:/,$p' "$WORKFLOW" | grep -c '^    runs-on:')" -eq 1 ] && pass "everything is one job" || fail "the workflow has more than one job"
 
 if [ "$FAILURES" -ne 0 ]; then

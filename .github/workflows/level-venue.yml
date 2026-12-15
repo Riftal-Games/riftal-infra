@@ -8,6 +8,14 @@ name: Level venue
 # (deploy/release-rehearsal.sh). Nothing is pushed or uploaded, the only pull of
 # the rehearsal is MySQL by the compose's digest, and the release and ops images
 # stay on the sidecar of the runner the log names.
+#
+# A release builds riftal-game at the commit pinned in the checkout step below,
+# or, with game_commit set, at that commit and no other, with no pull request to
+# move the pin first. That run also refuses a commit that is not riftal-game
+# main's head or whose shipped configs differ from images/riftal-game-snapshot,
+# and runs the feedback worker tests against it before any image is built.
+# Those tests download composer's packages and pull mysql:8, which is all a
+# named commit adds to what the run fetches.
 on:
   workflow_dispatch:
     inputs:
@@ -29,7 +37,15 @@ on:
         type: string
         required: false
       game_main_commit:
-        description: release only, riftal-game main's head as read when dispatching, a full sha equal to the commit this workflow pins
+        description: release only, riftal-game main's head as read when dispatching, a full sha equal to the commit this release is built from
+        type: string
+        required: false
+      game_commit:
+        description: release only, a full riftal-game sha to build instead of the commit this workflow pins, which must be main's head
+        type: string
+        required: false
+      runner_label:
+        description: A label the job needs in place of riftal, so a runner held back from the main runs can take it
         type: string
         required: false
 
@@ -45,7 +61,7 @@ concurrency:
 jobs:
   venue:
     name: level venue
-    runs-on: [self-hosted, linux, riftal]
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', inputs.runner_label || 'riftal')) }}
     timeout-minutes: 240
     steps:
       - name: Only main builds levels
@@ -68,19 +84,36 @@ jobs:
             command -v "$tool" >/dev/null || { printf '::error::the runner has no %s\n' "$tool"; exit 1; }
           done
 
+      # The inputs are checked here, before any step uses one, and reach the
+      # script as environment values, never inside a command line.
+      - name: Which riftal-game commit
+        id: commit
+        env:
+          MODE: ${{ inputs.mode }}
+          GAME_INPUT: ${{ inputs.game_commit }}
+          LABEL: ${{ inputs.runner_label }}
+        run: |
+          set -euo pipefail
+          bash deploy/level-venue.sh check-label "$LABEL"
+          commit="$(bash deploy/level-venue.sh resolve-commit .github/workflows/level-venue.yml "$MODE" "$GAME_INPUT")"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          printf 'building riftal-game %s\n' "$commit"
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+
       # Fails before the hours of level builds, not after them.
       - name: The rehearsal can run here
         if: inputs.mode == 'release'
         env:
           PREVIOUS: ${{ inputs.previous_game_commit }}
           MAIN_HEAD: ${{ inputs.game_main_commit }}
+          BUILT: ${{ steps.commit.outputs.commit }}
         run: |
           set -euo pipefail
           [[ "$MAIN_HEAD" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::GAME_MAIN_COMMIT "%s" is not a full 40-character riftal-game sha\n' "$MAIN_HEAD"; exit 1; }
-          [ "$MAIN_HEAD" = "$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)" ] \
+          [ "$MAIN_HEAD" = "$BUILT" ] \
             || { printf '::error::GAME_MAIN_COMMIT %s is not the commit this release is built from; pin main'"'"'s head first\n' "$MAIN_HEAD"; exit 1; }
           [[ "$PREVIOUS" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::previous_game_commit "%s" is not a full 40-character riftal-game sha\n' "$PREVIOUS"; exit 1; }
-          [ "$PREVIOUS" != "$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)" ] \
+          [ "$PREVIOUS" != "$BUILT" ] \
             || { printf '::error::previous_game_commit is the commit this release is built from\n'; exit 1; }
           command -v jq >/dev/null || { printf '::error::the runner has no jq\n'; exit 1; }
           docker compose version
@@ -96,9 +129,10 @@ jobs:
       # riftal-game is private and this job's token cannot read it, so the
       # clone uses a read-only deploy key. The ref is a full commit, so the
       # tree the job reads is one named commit, and level-venue.sh game-commit
-      # reads it back from this file as GAME_COMMIT. A new riftal-game main is
-      # a new ref here.
+      # reads it back from this file as the pin. A new riftal-game main is a new
+      # ref here, or a game_commit input.
       - name: riftal-game source
+        if: inputs.game_commit == ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Riftal-Games/riftal-game
@@ -106,6 +140,46 @@ jobs:
           path: .game-src
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
+
+      - name: riftal-game source at game_commit
+        if: inputs.game_commit != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: ${{ steps.commit.outputs.commit }}
+          path: .game-src
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      # Whether the key can read main's head is not known beforehand. A failed
+      # read leaves the check the dispatcher made as the only one.
+      - name: riftal-game main
+        id: game-main
+        if: inputs.mode == 'release' && inputs.game_commit != ''
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Riftal-Games/riftal-game
+          ref: main
+          path: .game-main
+          fetch-depth: 1
+          ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
+          persist-credentials: false
+
+      - name: game_commit is main's head and the configs match the snapshot
+        if: inputs.mode == 'release' && inputs.game_commit != ''
+        env:
+          BUILT: ${{ steps.commit.outputs.commit }}
+          MAIN_READ: ${{ steps.game-main.outcome }}
+        run: |
+          set -euo pipefail
+          head=""
+          if [ "$MAIN_READ" = success ]; then
+            head="$(git -C .game-main rev-parse HEAD)"
+          fi
+          rm -rf .game-main
+          bash deploy/level-venue.sh check-head "$BUILT" "$head"
+          bash deploy/level-venue.sh check-snapshot .game-src
 
       - name: riftal-game source of the rollback tag
         if: inputs.mode == 'release'
@@ -116,6 +190,25 @@ jobs:
           path: .game-prev
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
+
+      # Runs against the named commit before any image is built. The self-test
+      # removes its own container on exit, and the stop below catches one left
+      # by a runner that died, without the shim and sweep ci.yml uses, which
+      # would label and remove containers across the rest of this job.
+      - name: Pull mysql:8 for the feedback worker tests
+        if: inputs.mode == 'release' && inputs.game_commit != ''
+        run: bash .github/scripts/pull-mysql.sh
+
+      - name: Feedback worker tests at game_commit
+        if: inputs.mode == 'release' && inputs.game_commit != ''
+        timeout-minutes: 20
+        run: bash images/feedback-worker/selftest.sh .game-src .game-src
+
+      - name: Stop what the feedback worker tests left
+        if: always() && inputs.mode == 'release' && inputs.game_commit != ''
+        run: |
+          ids="$(docker ps -aq --filter "name=^riftal_smoke_feedback_${GITHUB_RUN_ID}_")"
+          [ -z "$ids" ] || docker stop -t 60 $ids
 
       # DevTools loads DesignBridge from source. pmmp-core cc65a7f1 holds it
       # at tests/plugins/DevTools as a submodule, and the ref below is the
@@ -133,6 +226,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           PREVIOUS: ${{ inputs.previous_game_commit }}
+          BUILT: ${{ steps.commit.outputs.commit }}
         run: |
           set -euo pipefail
           game="$GITHUB_WORKSPACE/.game-src"
@@ -146,8 +240,9 @@ jobs:
           cp -R "$game" "$RUNNER_TEMP/level-venue/game"
           # The copy is the source tree alone, without the clone's own history.
           rm -rf "$RUNNER_TEMP/level-venue/game/.git"
-          commit="$(bash deploy/level-venue.sh game-commit .github/workflows/level-venue.yml)"
-          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::no riftal-game commit is pinned in this workflow\n'; exit 1; }
+          commit="$BUILT"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::no riftal-game commit to build\n'; exit 1; }
+          [ "$(git -C "$game" rev-parse HEAD)" = "$commit" ] || { printf '::error::.game-src is not at %s\n' "$commit"; exit 1; }
           {
             printf 'GAME_COMMIT=%s\n' "$commit"
             printf 'GAME_DIR=%s\n' "$RUNNER_TEMP/level-venue/game"

@@ -106,6 +106,22 @@ debugging a bad release in production.
 - [ ] Keep the previous image tag in the registry until the release has survived a full peak. For an additive release it is the rollback. For a coupled or unaudited one it serves only `ROLLOUT.md`'s restore path, before the first admission.
 - [ ] Add a dated entry to `../docs/decision-log.md`: what shipped, actual window length, and anything that went wrong.
 
+## Starting the release build
+
+The `level venue` workflow in `release` mode builds the images and rehearses them. Two ways to give it the riftal-game commit, and the pinned way is the default:
+
+- **Pinned.** Merge a pull request that moves the pinned ref in `level-venue.yml`, `ci.yml` and `images/riftal-game-snapshot/SOURCE`, then dispatch with `game_commit` left empty.
+- **Named commit.** Dispatch with `game_commit` set to riftal-game `main`'s full head and `game_main_commit` set to the same value. No pull request moves a pin first. The run refuses when the commit is not main's head as the job's read key can tell, or when the eight configs under `images/riftal-game-snapshot` differ from that commit's, which needs the normal pull request. It runs the feedback worker tests against the commit before it builds, and the image's `org.riftal.game-commit` label names that commit.
+
+```bash
+gh workflow run level-venue.yml -R Riftal-Games/riftal-infra --ref main -f mode=release \
+  -f core_pin=<pmmp-core sha> -f core_image_id=sha256:<id> \
+  -f previous_game_commit=<N-1 sha> -f game_main_commit=<sha> -f game_commit=<sha> \
+  -f runner_label=<label>
+```
+
+`runner_label` is optional: with it the job needs that label in place of `riftal`, so a runner given only that label is not offered to the main runs. Left empty it needs `riftal`, as before. A label no runner carries leaves the run queued.
+
 ## Rules
 
 One release at a time. Never overlap a protocol update with a gameplay release. When both are ready, ship the protocol update alone, verify it through a peak, then ship the gameplay release. Untangling which of two simultaneous changes broke something costs more than the extra window.
