@@ -1080,7 +1080,9 @@ retextures (spec 035), the icon glyphs the server's text uses
 and columns 0 to 8 of its cell, pictured with their code points in
 `docs/glyphs/glyph_E3_contact.png`), the sidebar override `ui/scoreboards.json`
 (a Pit panel, the logo slot, one rule line, the score column hidden) and the
-boss-bar override `ui/hud_screen.json` (a plate behind the goal line). The image carries
+boss-bar override `ui/hud_screen.json` (a plate behind the goal line) and `ui/server_form.json`,
+which raises the client's text box in a form from 100 to 9,000 characters, under the
+server's 10,240 byte limit on a form answer. The image carries
 all three, a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
 whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
 to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every

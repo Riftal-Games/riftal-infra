@@ -7,8 +7,9 @@
 # base's. The items pack holds a 16x16 icon for every item_texture.json entry
 # and every item texture the server registers, no two the same, the logo at
 # 256x64, the cloud map at 256x256 with every pixel the client's clear-sky value,
-# the icon glyph page with every glyph inside its band, and the two UI overrides
-# (the sidebar and the boss-bar name plate) with every texture they name. No
+# the icon glyph page with every glyph inside its band, and the three UI overrides
+# (the sidebar, the boss-bar name plate and the form text box) with every
+# texture they name. No
 # listed pack describes a block the server does not register. Generated packs
 # prove that the icon check, the version check, the cloud check and the block
 # check can fail.
@@ -64,6 +65,7 @@ ITEM_TEXTURES=(
 UI_OVERRIDES=(
   "ui/scoreboards.json scoreboard scoreboard_sidebar_score,scoreboard_sidebar"
   "ui/hud_screen.json hud boss_name_panel"
+  "ui/server_form.json server_form custom_input"
 )
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
@@ -258,6 +260,11 @@ for line in sys.argv[2:]:
             rules = find(doc, "rule")
             if len(rules) != 1 or rules[0].get("size", [None])[0] != "100%sm":
                 bad.append("the rule is not exactly one control sized 100%sm wide")
+    if name == "ui/server_form.json":
+        # The server refuses a form answer over 10240 bytes and disconnects the
+        # sender, so the box stops at 9000 characters.
+        if doc.get("custom_input") != {"$max_text_edit_length": 9000}:
+            bad.append("the form text box is not limited to exactly 9000 characters")
     for ref in sorted(set(re.findall(r"textures/ui/riftal_[A-Za-z0-9_]+", z.read(name).decode()))):
         if ref + ".png" not in names:
             bad.append("%s names %s, which the pack lacks" % (name, ref))
