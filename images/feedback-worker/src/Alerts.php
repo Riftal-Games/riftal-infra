@@ -6,6 +6,7 @@ namespace riftal\infra\feedback;
 
 use Closure;
 use Fiber;
+use RuntimeException;
 use Throwable;
 use function count;
 use function floor;
@@ -13,15 +14,18 @@ use function is_array;
 use function json_decode;
 use function json_encode;
 use function hrtime;
+use function in_array;
 use function max;
 use function microtime;
+use function preg_match;
 use const JSON_THROW_ON_ERROR;
 
 /**
  * What the worker tells Nasir, whether or not it has an API key: the alert for
- * safety records (spec 040 section 5), the probe that says the alert can go
- * out, and the daily digest (section 14). Each runs in a fiber, so a slow or
- * failing Discord holds up no turn and no heartbeat.
+ * safety records (spec 040 section 5), every saved item in full and the
+ * removal of the messages of items that are gone, the probe that says the
+ * alert can go out, and the daily digest (section 14). Each runs in a fiber,
+ * so a slow or failing Discord holds up no turn and no heartbeat.
  */
 final class Alerts{
 
@@ -30,6 +34,11 @@ final class Alerts{
 	private const RETRY = 30.0;
 	private const PROBE = 300.0;
 	private const DAY = 86400.0;
+
+	/** Between two item posts, which leaves Discord's limit room for the alert, between two deletes, and between two looks at an empty list of stale messages. */
+	private const PACE = 5.0;
+	/** Between two looks at the list of items due. */
+	private const POSTS_LOOK = 2.0;
 
 	/** When the digest goes out, in seconds after midnight UTC. */
 	private const DIGEST_AT = 8 * 3600.0;
@@ -52,6 +61,12 @@ final class Alerts{
 	/** When the data of the last digest was read, Unix time, null until one is posted. */
 	private ?float $digestedAt = null;
 
+	/** The item whose post Discord refused as a message that cannot be shown, and the revision of it: the fixed line goes out for it next. */
+	private ?string $refused = null;
+
+	/** Whether a task of this pass found the database busy or away. */
+	private bool $stuck = false;
+
 	/** Whether safety records wait for an alert, which the digest never goes before. */
 	private bool $alerting = false;
 
@@ -65,8 +80,10 @@ final class Alerts{
 	 * @param float $scale divides every spacing, and only the canary webhook allows more than 1
 	 * @param ?Closure() : float $clock seconds from any start, monotonic by default, for every spacing
 	 * @param ?Closure() : float $wall Unix time, for the day of the digest
+	 * @param array<string, string> $questions the wording of every question, for the items posted
 	 */
-	public function __construct(private readonly Database $database, private readonly Webhook $webhook, private readonly Log $log, private readonly float $scale = 1.0, ?Closure $clock = null, ?Closure $wall = null){
+	public function __construct(private readonly Database $database, private readonly Webhook $webhook, private readonly Log $log, private readonly float $scale = 1.0, ?Closure $clock = null, ?Closure $wall = null,
+		private readonly array $questions = []){
 		// Monotonic, so that a clock set back cannot put an alert off.
 		$this->clock = $clock ?? static fn() : float => hrtime(true) / 1e9;
 		$this->wall = $wall ?? static fn() : float => microtime(true);
@@ -84,8 +101,10 @@ final class Alerts{
 			}
 		}
 		if($running && $this->webhook->ready()){
-			foreach(["alert" => $this->alert(...), "probe" => $this->probe(...), "digest" => $this->digest(...)] as $name => $task){
-				if(!isset($this->running[$name]) && $now >= ($this->due[$name] ?? 0)){
+			$this->stuck = false;
+			foreach(["alert" => $this->alert(...), "post" => $this->post(...), "remove" => $this->remove(...), "probe" => $this->probe(...), "digest" => $this->digest(...)] as $name => $task){
+				// A database that held up one task would hold up each of the others for as long, and a reply that waits has only so long.
+				if(!isset($this->running[$name]) && $now >= ($this->due[$name] ?? 0) && !($this->stuck && $name !== "probe")){
 					$this->running[$name] = new Fiber($this->guarded($name, $task));
 					$this->running[$name]->start();
 				}
@@ -101,6 +120,11 @@ final class Alerts{
 			}
 			$this->webhook->tick();
 		}
+	}
+
+	/** Whether an item is being posted, which a stop waits for so that it does not fall between the post and its stamp. */
+	public function busy() : bool{
+		return isset($this->running["post"]);
 	}
 
 	/** The day a time belongs to, which turns over at DIGEST_AT. */
@@ -146,6 +170,7 @@ final class Alerts{
 			try{
 				$task();
 			}catch(Throwable $e){
+				$this->stuck = $this->stuck || $e instanceof DatabaseBusy;
 				$this->fail($name, Log::where($e));
 				$this->after($name, self::RETRY);
 			}
@@ -184,19 +209,101 @@ final class Alerts{
 			$this->after("alert", 1);
 			return;
 		}
-		$body = json_encode(["content" => "Riftal: " . count($records) . " feedback items need a person. Run the report.", "allowed_mentions" => ["parse" => []]], JSON_THROW_ON_ERROR);
-		[$taken, $wait] = $this->webhook->send($body);
-		if(!$taken){
+		$count = count($records);
+		$body = json_encode(["content" => "SAFETY: " . ($count === 1 ? "1 report needs" : "$count reports need") . " a person now. The words are posted in this channel. If they are not, run the report.",
+			"allowed_mentions" => ["parse" => []]], JSON_THROW_ON_ERROR);
+		// Without wait=true a message Discord does not save still answers with success.
+		$answer = $this->webhook->send("POST", "?wait=true", $body);
+		if(!$answer->taken()){
 			$this->fail("alert", "not taken");
-			// $wait is Discord's own seconds, and after() divides what it is given by the scale.
-			$this->after("alert", max(self::RETRY, $wait * $this->scale()));
+			// The wait is Discord's own seconds, and after() divides what it is given by the scale.
+			$this->after("alert", max(self::RETRY, $answer->wait * $this->scale()));
 			return;
 		}
 		$this->succeed("alert");
 		$this->after("alert", self::SPACING);
+		$this->untilBusyEnds(fn() => $this->database->call("feedback_alert_sent", [$items]));
+	}
+
+	/**
+	 * Posts the item that is due in full. The one that cannot be built, and the
+	 * one Discord refuses for itself, go out as a fixed line, so that none holds
+	 * up the next.
+	 */
+	private function post() : void{
+		/** @var ?string $json */
+		[$json] = $this->database->call("feedback_post_next", [], 1);
+		$item = $json === null ? null : json_decode($json, true);
+		if(!is_array($item)){
+			$this->succeed("post");
+			$this->after("post", self::POSTS_LOOK);
+			return;
+		}
+		$safety = ($item["source"] ?? null) === "safety";
+		$id = (string) ($item["id"] ?? "");
+		$revision = (int) ($item["revision"] ?? 0);
+		$key = "$id/$revision";
+		$fixed = $this->refused === $key;
+		try{
+			$body = $fixed ? Item::fixed($safety) : Item::body($item, $this->questions);
+		}catch(Throwable $e){
+			$this->log->write("an item could not be built", ["error" => Log::where($e)]);
+			$fixed = true;
+			$body = Item::fixed($safety);
+		}
+		$answer = $this->webhook->send("POST", "?wait=true", $body);
+		if(!$answer->taken()){
+			$other = $answer->status >= 400 && $answer->status < 500 && !in_array($answer->status, [401, 403, 404, 429], true);
+			if($other && !$fixed){
+				$this->refused = $key;
+				$this->log->write("an item was refused by Discord and goes out as a fixed line");
+				$this->after("post", self::PACE);
+				return;
+			}
+			if(!$other){
+				$this->fail("post", "not taken");
+				$this->after("post", max(self::RETRY, $answer->wait * $this->scale()));
+				return;
+			}
+			$this->log->write("the fixed line of an item was refused by Discord");
+		}elseif($answer->id === null){
+			$this->log->write("the answer to a post held no message id");
+		}
+		$this->succeed("post");
+		$this->refused = null;
+		$this->after("post", self::PACE);
+		$this->untilBusyEnds(fn() => $this->database->call("feedback_post_sent", [$id, $revision, $answer->id]));
+	}
+
+	/** Deletes the message of an item that is gone or changed, and forgets it once it is gone. */
+	private function remove() : void{
+		/** @var ?string $message */
+		[$message] = $this->database->call("feedback_post_stale", [], 1);
+		if($message === null){
+			$this->succeed("remove");
+			$this->after("remove", self::PACE);
+			return;
+		}
+		if(preg_match('/\A\d{1,20}\z/', (string) $message) !== 1){
+			throw new RuntimeException("a stale message id is not a number");
+		}
+		$answer = $this->webhook->send("DELETE", "/messages/$message");
+		// 10008 is Discord's code for a message that is not there, so it is as good as deleted.
+		if(!$answer->taken() && !($answer->status === 404 && $answer->code === 10008)){
+			$this->fail("remove", "not deleted");
+			$this->after("remove", max(self::RETRY, $answer->wait * $this->scale()));
+			return;
+		}
+		$this->succeed("remove");
+		$this->after("remove", self::PACE);
+		$this->untilBusyEnds(fn() => $this->database->call("feedback_post_gone", [$message]));
+	}
+
+	/** Repeats $call each second while the database is busy, since what it stamps cannot be asked of Discord again. */
+	private function untilBusyEnds(Closure $call) : void{
 		while(true){
 			try{
-				$this->database->call("feedback_alert_sent", [$items]);
+				$call();
 				return;
 			}catch(DatabaseBusy){
 				$until = ($this->clock)() + 1;
@@ -209,8 +316,7 @@ final class Alerts{
 
 	/** Reads the webhook without posting. The next heartbeat carries a pass to the database. */
 	private function probe() : void{
-		[$passed] = $this->webhook->send(null);
-		if($passed){
+		if($this->webhook->send("GET")->taken()){
 			$this->probed = true;
 			$this->succeed("probe");
 			$this->after("probe", self::PROBE);
@@ -231,10 +337,10 @@ final class Alerts{
 		$read = ($this->wall)();
 		$hours = $this->hours($read);
 		[$digest] = $this->database->call("feedback_digest", [$hours, 10], 1);
-		[$taken, $wait] = $this->webhook->send(Digest::body((string) $digest, $hours));
-		if(!$taken){
+		$answer = $this->webhook->send("POST", "?wait=true", Digest::body((string) $digest, $hours));
+		if(!$answer->taken()){
 			$this->fail("digest", "not taken");
-			$this->after("digest", max(self::RETRY, $wait * $this->scale()));
+			$this->after("digest", max(self::RETRY, $answer->wait * $this->scale()));
 			return;
 		}
 		$this->succeed("digest");

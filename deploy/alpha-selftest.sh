@@ -231,6 +231,7 @@ foreach (['prompt/system.md', 'prompt/questions.md', 'prompt/brief.md'] as $file
   $phar->addFromString("resources/$file", "stand-in\n");
 }
 $phar->addFromString('resources/schema.json', '{"type":"object"}');
+$phar->addFromString('resources/questions.yml', "MORE:\n  picked_by: [server, model]\n  kinds: [other]\n  text: \"Can you say a bit more?\"\n");
 PHP
   docker run --rm -m 256m --cpus 1 --network none -v "$work:/work" --entrypoint php "$R_COMMITTED" \
     -d phar.readonly=0 /work/feedback-stub.php /work/RiftalFeedback.phar \

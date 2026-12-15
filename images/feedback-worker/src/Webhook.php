@@ -10,6 +10,7 @@ use function intdiv;
 use function is_array;
 use function is_float;
 use function is_int;
+use function is_string;
 use function json_decode;
 use function max;
 use function min;
@@ -31,6 +32,9 @@ final class Webhook{
 
 	/** The most a rate limit's answer can put a retry off, in seconds. Older versions of Discord's API name the wait in milliseconds. */
 	private const LONGEST_WAIT = 120;
+
+	/** A posted message is answered with all of it, which holds at most 4,000 characters. */
+	private const LONGEST_BODY = 262144;
 
 	private ?string $url = null;
 	private bool $test = false;
@@ -76,25 +80,29 @@ final class Webhook{
 	}
 
 	/**
-	 * Posts $json, or reads the webhook when it is null. Runs in a fiber, which
-	 * the transport suspends while the request is out.
+	 * Makes one request to the webhook, or reads it with a GET. Runs in a fiber,
+	 * which the transport suspends while the request is out.
 	 *
-	 * @return array{bool, float} whether Discord took it, and how long it asked to wait
+	 * @param string $suffix what follows the address: a query, or a path
 	 */
-	public function send(?string $json) : array{
+	public function send(string $method, string $suffix = "", ?string $json = null) : Answer{
 		if($this->url === null){
-			return [false, 0.0];
+			return new Answer(0);
 		}
 		try{
-			// Without wait=true a message Discord does not save still answers with success.
-			$response = $this->transport->sendRequest(new Request($json === null ? "GET" : "POST", $json === null ? $this->url : "$this->url?wait=true",
+			$response = $this->transport->sendRequest(new Request($method, $this->url . $suffix,
 				["Content-Type" => "application/json", "User-Agent" => "riftal-feedback-worker"], $json));
 			$status = $response->getStatusCode();
-			$wait = $status === 429 ? self::wait($response->getHeaderLine("Retry-After"), substr((string) $response->getBody(), 0, 4096)) : 0.0;
+			$body = substr((string) $response->getBody(), 0, self::LONGEST_BODY);
 		}catch(Throwable){
-			return [false, 0.0];
+			return new Answer(0);
 		}
-		return [intdiv($status, 100) === 2, $wait];
+		$answer = json_decode($body, true);
+		$answer = is_array($answer) ? $answer : [];
+		$id = $answer["id"] ?? null;
+		$id = $method === "POST" && intdiv($status, 100) === 2 && (is_string($id) || is_int($id)) && preg_match('/\A\d{1,20}\z/', (string) $id) === 1 ? (string) $id : null;
+		$code = $answer["code"] ?? null;
+		return new Answer($status, $status === 429 ? self::wait($response->getHeaderLine("Retry-After"), $body) : 0.0, $id, is_int($code) ? $code : null);
 	}
 
 	/** @param string $header the Retry-After header, seconds */

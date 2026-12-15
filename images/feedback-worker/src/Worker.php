@@ -78,7 +78,8 @@ final class Worker{
 
 	public function run() : void{
 		$this->log->write("started");
-		while($this->stopAt === null || $this->calls !== [] && microtime(true) < $this->stopAt){
+		// An item whose post is out finishes inside the stop time, so that a stop does not fall between its post and its stamp.
+		while($this->stopAt === null || ($this->calls !== [] || $this->alerts->busy()) && microtime(true) < $this->stopAt){
 			$this->database->listen();
 			$this->every("key", 60, $this->readKey(...));
 			// The first one a stuck database holds up ends them for this pass, or the replies that wait would time out.

@@ -1027,8 +1027,16 @@ Both compose files run together every time, and `--remove-orphans` is never used
 The worker stops before `migrate`, with `dcf stop feedback` (`GO-LIVE.md`, "The
 feedback agent"), and starts last, straight after the rollout, with `dcf up -d
 feedback`, since it shares the database whose migrations `migrate` runs. A worker
-left stopped sends no alerts or digest, and a safety record written meanwhile waits
-unsent until it runs again.
+left stopped sends no alerts, no item posts and no digest, and a safety record
+written meanwhile waits unsent until it runs again. The items catch up by themselves.
+
+A worker that posts every saved item in full (riftal-infra#1812) runs on production
+only once the new privacy note is public. Both images carry one tag and the migration
+is in the ops image, so the release is the usual new pair and one short restart: the
+note is public, the worker stops, `migrate`, the instance, the worker last. Then one
+real `/feedback`, read in Discord: the words are complete, a typed
+`https://example.com` is not clickable, and nobody is pinged. An earlier worker runs
+on the new tables unchanged, so a rollback needs no step back in the database.
 
 An image tag built before `RiftalFeedback` joined the roster stops the boot on a
 `RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
