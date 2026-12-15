@@ -30,14 +30,52 @@ mkdir "$TMP/game/custody"
 cp "$TMP/game/custody-plugin.yml" "$TMP/game/custody/plugin.yml"
 printf 'phar' > "$TMP/phars/custody.phar"
 
+# The stub daemon's images are folders under $STUB_IMG named for the reference
+# with / and : as _, each holding created, labels (key=value lines) and layers.
+# image ls lists the file $STUB_IMG/list. A run of tar in a donor image prints
+# the zone's folder under $STUB_DONOR_FS, and one that extracts into a volume
+# writes under $STUB_VOLS.
 cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG"
+args=("$@")
+fmt=""
+vol=""
+image=""
+rest=()
+for ((i = 0; i < ${#args[@]}; i++)); do
+  case "${args[i]}" in
+    --format) fmt="${args[i + 1]}" ;;
+    -v) vol="${args[i + 1]%%:*}" ;;
+    --entrypoint) if [ "${args[i + 1]}" = tar ]; then image="${args[i + 2]}"; rest=("${args[@]:i + 3}"); fi ;;
+  esac
+done
+ref="${*: -1}"
+dir="$STUB_IMG/${ref//[\/:]/_}"
 case "$1 $2" in
   "image inspect")
-    if [[ "${*: -1}" == "local-pocketmine-mp:$STUB_PIN" ]]; then printf '%s\n' "$STUB_ID"; exit 0; fi
-    if [[ "${*: -1}" == riftal*/pocketmine-mp:* ]]; then printf 'org.riftal.game-commit=x\n'; exit 0; fi
+    case "$fmt" in
+      '{{.Created}}') [ -f "$dir/created" ] && { cat "$dir/created"; exit 0; }; exit 1 ;;
+      '{{json .RootFS.Layers}}') [ -f "$dir/layers" ] && { cat "$dir/layers"; exit 0; }; exit 1 ;;
+      *'index .Config.Labels'*)
+        key="${fmt#*\"}"; key="${key%%\"*}"
+        [ -f "$dir/labels" ] || exit 1
+        sed -n "s/^$key=//p" "$dir/labels"; exit 0 ;;
+    esac
+    if [[ "$ref" == "local-pocketmine-mp:$STUB_PIN" ]]; then printf '%s\n' "$STUB_ID"; exit 0; fi
+    if [[ "$ref" == riftal*/pocketmine-mp:* ]]; then printf 'org.riftal.game-commit=x\n'; exit 0; fi
     exit 1 ;;
+  "image ls") [ -f "$STUB_IMG/list" ] && cat "$STUB_IMG/list"; exit 0 ;;
+  "volume inspect") exit 1 ;;
+  "run --rm")
+    [ -n "$image" ] || exit 0
+    if [[ " ${rest[*]} " == *" -cf "* ]]; then
+      [ -z "${STUB_COPY_FAIL:-}" ] || exit 1
+      zone="${rest[1]##*/}"
+      exec tar -C "$STUB_DONOR_FS/$zone" -cf - .
+    fi
+    mkdir -p "$STUB_VOLS/$vol"
+    exec tar -xf - -C "$STUB_VOLS/$vol" ;;
 esac
 exit 0
 STUB
@@ -72,7 +110,9 @@ run_venue() {
   : > "$TMP/log"
   shift
   STATUS=0
+  rm -rf "$TMP/vols"
   PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_PIN="$PIN" STUB_ID="$ID" STUB_BUILT_SHA="${BUILT:-$NEW}" \
+    STUB_IMG="$TMP/img" STUB_DONOR_FS="$TMP/donorfs" STUB_VOLS="$TMP/vols" \
     LEVELS_DIR="$TMP/levels" GAME_DIR="$TMP/game" PLUGINS_DIR="$TMP/plugins" PHARS_DIR="$TMP/phars" \
     DESIGNER_CMD="$TMP/designer" RELEASE_SCRIPT="$TMP/release" GAME_COMMIT="${GAME_FOR_RUN:-$GAME}" RUNNER_NAME=runner-7 \
     GAME_MAIN_COMMIT="${MAIN_FOR_RUN-${GAME_FOR_RUN:-$GAME}}" \
@@ -89,7 +129,7 @@ logged "build lumber image=local-pocketmine-mp:$PIN commit=$GAME" && logged "bui
 logged "^release " && fail "relock built a release" || pass "relock stops after printing the locks"
 [ "$(lock_old=$(sed -n 's/.*"content_sha256": "\(.*\)",/\1/p' "$TMP/levels/pit.lock.json"); echo "$lock_old")" = "$OLD" ] && pass "committed locks are put back" || fail "committed locks were left rewritten"
 logged "volume rm -f riftal_smoke_level_lumber riftal_smoke_levelbuild_lumber" && logged "rm -f -v riftal_smoke_levelbuild_pit" && pass "volumes and containers are removed on exit" || fail "cleanup did not run"
-grep -q -- '--privileged\|--device\|--cap-add\|--network\|--pid\| -p ' "$TMP/log" && fail "a forbidden docker flag was used" || pass "no privileged, device, capability, network, pid or publish flag"
+sed 's/--network none//g' "$TMP/log" | grep -q -- '--privileged\|--device\|--cap-add\|--network\|--pid\| -p ' && fail "a forbidden docker flag was used" || pass "no privileged, device, capability, network, pid or publish flag"
 
 run_venue x relock "$OTHER_PIN" "$ID"
 expect "an unknown pin tag is refused" 1 "is not on this daemon"
@@ -296,6 +336,291 @@ for label in 'a b' 'a","b' 'x]' "$(printf 'a%.0s' $(seq 65))" 'a${{ b }}'; do
   bash "$SCRIPT" check-label "$label" >/dev/null 2>&1 && fail "runner label '$label' was accepted" || pass "runner label '$label' is refused"
 done
 
+# Copying a level out of the last release image.
+G_DONOR="$(printf 'f%.0s' $(seq 40))"
+I_DONOR="$(printf '9%.0s' $(seq 40))"
+I_BUILT="$(printf '8%.0s' $(seq 40))"
+T_A="$(printf '3%.0s' $(seq 40))"
+T_B="$(printf '4%.0s' $(seq 40))"
+T_C="$(printf '5%.0s' $(seq 40))"
+DONOR=riftal/pocketmine-mp:donor
+img_dir() { printf '%s/img/%s' "$TMP" "${1//[\/:]/_}"; }
+declare -A TREE
+# Fresh level folders as a release image holds them, each with a manifest that
+# names the lock's content and the folder's own tree hash.
+std_fs() {
+  local zone d
+  rm -rf "$TMP/donorfs"
+  for zone in lumber pit; do
+    d="$TMP/donorfs/$zone"
+    mkdir -p "$d/db"
+    printf 'level %s\n' "$zone" > "$d/level.dat"
+    printf 'table %s\n' "$zone" > "$d/db/000001.ldb"
+    TREE[$zone]="$(bash -c '. "$1"; tree_sha256 "$2"' _ "$SCRIPT" "$d")"
+    printf '{\n  "content_sha256": "%s",\n  "tree_sha256": "%s"\n}\n' "$OLD" "${TREE[$zone]}" > "$d/level-manifest.json"
+  done
+}
+# $1 a tag, $2 its created time, $3 its layers.
+std_image() {
+  local d
+  d="$(img_dir "$1")"
+  rm -rf "$d"
+  mkdir -p "$d"
+  printf '%s\n' "$2" > "$d/created"
+  printf '%s\n' "$3" > "$d/layers"
+  printf 'org.riftal.core-image=local-pocketmine-mp:%s\norg.riftal.game-commit=%s\norg.riftal.infra-commit=%s\norg.riftal.levels=lumber=%s:%s,pit=%s:%s\n' \
+    "$PIN" "$G_DONOR" "$I_DONOR" "$OLD" "${TREE[lumber]}" "$OLD" "${TREE[pit]}" > "$d/labels"
+}
+# The pinned core image and one release image built on it, newest on the daemon.
+std_donor() {
+  std_fs
+  rm -rf "$TMP/img"
+  mkdir -p "$(img_dir "local-pocketmine-mp:$PIN")"
+  printf '["sha256:aa","sha256:bb"]\n' > "$(img_dir "local-pocketmine-mp:$PIN")/layers"
+  std_image "$DONOR" 2026-12-15T20:00:00Z '["sha256:aa","sha256:bb","sha256:cc"]'
+  printf '%s\n' "$DONOR" > "$TMP/img/list"
+}
+fp() { printf '%s designbridge=%s lib/src/RiftalGames/Lib/Block=%s mines/resources/worlds=%s mines-worlds=%s' "$1" "$2" "$3" "${4:-$T_C}" "${5:-$T_B}"; }
+GN="$(fp "$GAME" "$T_A" "$T_B")"
+GT="$(fp "$G_DONOR" "$T_A" "$T_B")"
+IN="$I_BUILT designer=$T_C"
+IT="$I_DONOR designer=$T_C"
+# Runs a release that matches every lock, with the trees GN, GT, IN and IT.
+reuse_run() {
+  BUILT="$OLD" REUSE_GAME_NOW="$GN" REUSE_GAME_THEN="$GT" REUSE_INFRA_NOW="$IN" REUSE_INFRA_THEN="$IT" \
+    run_venue x release "$PIN" "$ID"
+}
+has() { grep -qF -- "$1" "$TMP/out"; }
+# $1 a case. Both zones were built, and no level was copied out of the image.
+all_built() {
+  has "zone lumber: built, $2" && has "zone pit: built, $2" && logged "^build lumber" && logged "^build pit " && ! has "copied from" \
+    && pass "$1" || fail "$1: $(cat "$TMP/out")"
+}
+
+std_donor
+reuse_run
+expect "every level is copied when none of the four inputs changed" 0 "zone pit: copied from $DONOR"
+has "zone lumber: copied from $DONOR" && ! logged "^build" && pass "no level is built" || fail "a level was built: $(cat "$TMP/out")"
+diff -r "$TMP/donorfs/pit" "$TMP/vols/riftal_smoke_level_pit" >/dev/null && diff -r "$TMP/donorfs/lumber" "$TMP/vols/riftal_smoke_level_lumber" >/dev/null \
+  && pass "each build volume holds the donor's level folder byte for byte, manifest included" || fail "a build volume differs from the donor's level"
+logged "^release $GAME " && pass "the release image is then built from the copied volumes" || fail "no release followed the copies"
+logged "run --rm -m 1g --cpus 1 --network none --entrypoint tar $DONOR " && logged "run --rm -i -m 1g --cpus 1 --network none -v riftal_smoke_level_pit:/data --entrypoint tar local-pocketmine-mp:$PIN " \
+  && pass "the donor is read and the volume written under caps and without a network, on the pinned core image" || fail "the copy containers have other flags"
+rm "$TMP/plugins/DevTools.phar"
+reuse_run
+expect "a release that copies every level needs no DevTools source" 0 "zone pit: copied from"
+printf 'phar' > "$TMP/plugins/DevTools.phar"
+
+std_donor
+sed -i "s/lumber=$OLD:/lumber=$NEW:/" "$(img_dir "$DONOR")/labels"
+reuse_run
+expect "a lock that differs from the image's level builds that zone alone" 0 "zone lumber: built, its lock holds content_sha256 $OLD and $DONOR holds $NEW"
+has "zone pit: copied from $DONOR" && logged "^build lumber" && ! logged "^build pit " && pass "the other zone is still copied" || fail "the other zone was not copied: $(cat "$TMP/out")"
+
+std_donor
+sed -i "s|^org.riftal.core-image=.*|org.riftal.core-image=local-pocketmine-mp:$OTHER_PIN|" "$(img_dir "$DONOR")/labels"
+reuse_run
+all_built "an image built on another core image is not copied from" "$DONOR was built on core image local-pocketmine-mp:$OTHER_PIN, not the pinned local-pocketmine-mp:$PIN"
+std_donor
+printf '["sha256:aa","sha256:xx","sha256:cc"]\n' > "$(img_dir "$DONOR")/layers"
+reuse_run
+all_built "an image that does not sit on the pinned image's layers is not copied from, whatever its label says" "$DONOR is not built on the layers of the pinned"
+std_donor
+rm "$(img_dir "local-pocketmine-mp:$PIN")/layers"
+reuse_run
+all_built "a pinned image whose layers cannot be read copies nothing" "$DONOR is not built on the layers of the pinned"
+
+std_donor
+GT="$(fp "$G_DONOR" "$T_C" "$T_B")" reuse_run
+all_built "a changed designbridge tree builds every zone" "riftal-game designbridge differs between $G_DONOR and $GAME"
+std_donor
+GT="$(fp "$G_DONOR" "$T_A" "$T_C")" reuse_run
+all_built "a changed lib Block tree builds every zone, and names it alone" "riftal-game lib/src/RiftalGames/Lib/Block differs between"
+! has "designbridge differs" && pass "only the changed path is named" || fail "an unchanged path was named"
+std_donor
+GT="$(fp "$G_DONOR" "$T_A" "$T_B" "$T_A")" reuse_run
+all_built "a changed mine fragment builds every zone, and names it alone" "riftal-game mines/resources/worlds differs between $G_DONOR and $GAME"
+! has "mines-worlds differs" && pass "the unchanged worlds list is not named" || fail "an unchanged worlds list was named"
+std_donor
+GT="$(fp "$G_DONOR" "$T_A" "$T_B" "$T_C" "$T_A")" reuse_run
+all_built "a changed worlds list in the mines config builds every zone, and names it alone" "riftal-game mines-worlds differs between $G_DONOR and $GAME"
+std_donor
+IT="$I_DONOR designer=$T_A" reuse_run
+all_built "a changed designer tree builds every zone" "riftal-infra designer differs between $I_DONOR and $I_BUILT"
+std_donor
+GT="" reuse_run
+all_built "unread trees of the image's riftal-game commit build every zone" "the trees of riftal-game $G_DONOR, the release image's, could not be read"
+std_donor
+GN="" reuse_run
+all_built "unread trees of the commit being built build every zone" "the trees of riftal-game $GAME could not be read"
+std_donor
+IN="" reuse_run
+all_built "unread riftal-infra trees build every zone" "the trees of riftal-infra could not be read"
+std_donor
+GT="$(fp "$GAME" "$T_A" "$T_B")" reuse_run
+all_built "trees read at another commit than the image's are not taken for its own" "the trees of riftal-game $G_DONOR, the release image's, could not be read"
+std_donor
+sed -i "s/^org.riftal.game-commit=.*/org.riftal.game-commit=$GAME/" "$(img_dir "$DONOR")/labels"
+GT="" reuse_run
+expect "an image of the commit being built needs no second read of its trees" 0 "zone pit: copied from $DONOR"
+
+std_donor
+rm "$TMP/img/list"
+reuse_run
+all_built "no earlier image builds every zone" "this daemon holds no release image"
+std_donor
+: > "$(img_dir "$DONOR")/labels"
+reuse_run
+all_built "an image without the labels builds every zone" "$DONOR lacks a full org.riftal.game-commit and infra-commit, a core-image or a levels label"
+std_donor
+sed -i "s/^org.riftal.infra-commit=.*/org.riftal.infra-commit=abc123/" "$(img_dir "$DONOR")/labels"
+reuse_run
+all_built "an image whose commit label is not a full sha builds every zone" "$DONOR lacks a full"
+std_donor
+sed -i 's/^org.riftal.levels=.*/org.riftal.levels=lumber=zz,pit=nothing/' "$(img_dir "$DONOR")/labels"
+reuse_run
+all_built "a levels label that holds no pair of digests builds every zone" "$DONOR records no level for it"
+
+std_donor
+std_image riftal/pocketmine-mp:older 2026-12-14T20:00:00Z '["sha256:aa","sha256:bb","sha256:cc"]'
+printf '%s\nriftal/pocketmine-mp:older\n' "$DONOR" > "$TMP/img/list"
+sed -i "s|^org.riftal.core-image=.*|org.riftal.core-image=local-pocketmine-mp:$OTHER_PIN|" "$(img_dir "$DONOR")/labels"
+reuse_run
+all_built "only the newest release image is considered" "$DONOR was built on core image"
+printf '2026-12-16T20:00:00Z\n' > "$(img_dir riftal/pocketmine-mp:older)/created"
+reuse_run
+expect "the newest image is told by its created time, not by its place in the list" 0 "zone pit: copied from riftal/pocketmine-mp:older"
+
+std_donor
+STUB_COPY_FAIL=1 reuse_run
+all_built "a level that cannot be read out of the image is built" "its level could not be copied out of $DONOR"
+
+std_donor
+printf 'added after the manifest\n' > "$TMP/donorfs/pit/db/added"
+reuse_run
+expect "a copied level whose files do not hash to its manifest fails the run" 1 "zone pit: the files of the level in $DONOR do not hash to the ${TREE[pit]} its manifest names"
+has "levels set to rebuild" && ! logged "^release " && ! logged "^build" && pass "no image is built and no level is rebuilt after it" || fail "the run went on after a failed copy"
+[ ! -e "$TMP/vols/riftal_smoke_level_pit" ] && pass "the failed folder never reached its build volume" || fail "the build volume was written from a failed copy"
+std_donor
+sed -i "s/pit=$OLD:${TREE[pit]}/pit=$OLD:$NEW/" "$(img_dir "$DONOR")/labels"
+reuse_run
+expect "a copied level whose manifest tree hash is not the image's label's fails the run" 1 "zone pit: the manifest in $DONOR holds tree_sha256 ${TREE[pit]} and the levels label of the image holds $NEW"
+std_donor
+printf '{\n  "content_sha256": "%s",\n  "tree_sha256": "%s"\n}\n' "$NEW" "${TREE[pit]}" > "$TMP/donorfs/pit/level-manifest.json"
+reuse_run
+expect "a copied level whose manifest is not the lock's fails the run" 1 "zone pit: the manifest in $DONOR holds content_sha256 $NEW and the lock holds $OLD"
+std_donor
+rm "$TMP/donorfs/pit/level-manifest.json"
+reuse_run
+expect "a copied level with no manifest fails the run" 1 "zone pit: the level in $DONOR holds no level-manifest.json"
+std_donor
+ln -s level.dat "$TMP/donorfs/pit/link" 2>/dev/null || cp "$TMP/donorfs/pit/level.dat" "$TMP/donorfs/pit/link"
+if [ -L "$TMP/donorfs/pit/link" ]; then
+  reuse_run
+  expect "a copied level holding a link fails the run" 1 "zone pit: link in $DONOR is neither a regular file nor a directory"
+fi
+
+std_donor
+LEVELS_MODE=rebuild reuse_run
+all_built "levels set to rebuild builds every zone" "levels is rebuild"
+std_donor
+LEVELS_MODE=sideways reuse_run
+expect "an unknown levels value is refused" 1 'levels "sideways" is neither reuse nor rebuild'
+logged "^build" && fail "a level was built under an unknown levels value" || pass "nothing is built under an unknown levels value"
+std_donor
+BUILT="$NEW" REUSE_GAME_NOW="$GN" REUSE_GAME_THEN="$GT" REUSE_INFRA_NOW="$IN" REUSE_INFRA_THEN="$IT" run_venue x relock "$PIN" "$ID"
+expect "a relock never copies a level" 0 "zone pit: built, a relock builds every level"
+has "zone lumber: built, a relock builds every level" && logged "^build lumber" && ! has "copied from" && pass "every zone is built in a relock, whatever the image holds" || fail "a relock copied a level"
+
+std_donor
+out="$(PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_IMG="$TMP/img" bash "$SCRIPT" donor "$PIN")"
+[ "$out" = "$(printf 'tag=%s\ngame=%s\ninfra=%s' "$DONOR" "$G_DONOR" "$I_DONOR")" ] && pass "donor names the newest release image and the two commits it was built from" || fail "donor printed: $out"
+rm "$TMP/img/list"
+out="$(PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_IMG="$TMP/img" bash "$SCRIPT" donor "$PIN")"
+[ -z "$out" ] && pass "donor prints nothing when no release image is on the daemon" || fail "donor printed: $out"
+std_donor
+: > "$(img_dir "$DONOR")/labels"
+out="$(PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_IMG="$TMP/img" bash "$SCRIPT" donor "$PIN")"
+[ -z "$out" ] && pass "donor prints nothing for an image without the commit labels" || fail "donor printed: $out"
+bash "$SCRIPT" donor 'main' >/dev/null 2>&1 && fail "donor took a pin that is not a sha" || pass "donor refuses a pin that is not a sha"
+
+# The trees read from git: a commit that changed only something else keeps the
+# compared trees, a change to one compared path changes it alone, and a shallow
+# checkout cannot read any commit but its own.
+repo="$TMP/gitrepo"
+mkdir -p "$repo/designbridge" "$repo/lib/src/RiftalGames/Lib/Block" "$repo/other" "$repo/designer" "$repo/mines/resources/worlds"
+git -C "$repo" init -q
+printf 'a\n' > "$repo/designbridge/x"
+printf 'a\n' > "$repo/lib/src/RiftalGames/Lib/Block/AtRest.php"
+printf 'a\n' > "$repo/other/y"
+printf 'a\n' > "$repo/designer/z"
+printf 'worlds:\n  lumber: "worlds/lumber.json"\n\n# a comment\ndefault_reset_percent: 60\n' > "$repo/mines/resources/config.yml"
+printf '{}\n' > "$repo/mines/resources/worlds/lumber.json"
+gitc() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
+gitc add -A
+gitc commit -q -m one
+C1="$(git -C "$repo" rev-parse HEAD)"
+printf 'b\n' > "$repo/other/y"
+gitc commit -q -a -m two
+C2="$(git -C "$repo" rev-parse HEAD)"
+printf 'b\n' > "$repo/designbridge/x"
+gitc commit -q -a -m three
+C3="$(git -C "$repo" rev-parse HEAD)"
+printf 'b\n' > "$repo/designer/z"
+gitc commit -q -a -m four
+C4="$(git -C "$repo" rev-parse HEAD)"
+trees() { bash "$SCRIPT" trees "$1" "$repo" "$2"; }
+tail_of() { printf '%s' "${1#* }"; }
+t1="$(trees game "$C1")"
+[ "${t1%% *}" = "$C1" ] && [[ "$(tail_of "$t1")" =~ ^designbridge=[0-9a-f]{40}\ lib/src/RiftalGames/Lib/Block=[0-9a-f]{40}\ mines/resources/worlds=[0-9a-f]{40}\ mines-worlds=[0-9a-f]{64}$ ]] \
+  && pass "trees game prints the commit, the trees of designbridge, lib's Block folder and the mine fragments, and the digest of the worlds list" || fail "trees game printed: $t1"
+[ "$(tail_of "$t1")" = "$(tail_of "$(trees game "$C2")")" ] && pass "a commit that changed neither path leaves the trees equal" || fail "an unrelated commit changed the trees"
+[ "$(tail_of "$t1")" != "$(tail_of "$(trees game "$C3")")" ] && pass "a commit that changed designbridge changes the trees" || fail "a designbridge change left the trees equal"
+t3="$(trees game "$C3")"
+[ "$(tail_of "$(trees infra "$C3")")" = "$(tail_of "$(trees infra "$C1")")" ] && [ "$(tail_of "$(trees infra "$C4")")" != "$(tail_of "$(trees infra "$C1")")" ] \
+  && [[ "$(tail_of "$(trees infra "$C1")")" =~ ^designer=[0-9a-f]{40}$ ]] && pass "trees infra compares designer/ alone" || fail "trees infra did not isolate designer/"
+git clone -q --depth 1 "file://$(cd "$repo" && pwd)" "$TMP/shallow" 2>/dev/null
+[ -n "$(bash "$SCRIPT" trees game "$TMP/shallow" HEAD 2>/dev/null)" ] && pass "a shallow checkout reads its own commit" || fail "a shallow checkout could not read its own commit"
+bash "$SCRIPT" trees game "$TMP/shallow" "$C1" >/dev/null 2>&1 && fail "a shallow checkout read an older commit" || pass "a shallow checkout cannot read an older commit, so the zones would be built"
+printf 'worlds:\n  lumber: "worlds/lumber.json"\n\n# another comment\ndefault_reset_percent: 75\nprices: 1\n' > "$repo/mines/resources/config.yml"
+gitc commit -q -a -m prices
+C5="$(git -C "$repo" rev-parse HEAD)"
+[ "$(tail_of "$(trees game "$C4")")" = "$(tail_of "$(trees game "$C5")")" ] && pass "a mines config change outside the worlds list leaves the fingerprint equal" || fail "a prices change moved the fingerprint"
+printf 'worlds:\n  lumber: "worlds/lumber.json"\n  quarry: "worlds/quarry.json"\n' > "$repo/mines/resources/config.yml"
+gitc commit -q -a -m world
+t6="$(trees game HEAD)"
+[ "$(tail_of "$(trees game "$C5")")" != "$(tail_of "$t6")" ] && pass "an added world in the mines config changes the fingerprint" || fail "an added world left the fingerprint equal"
+printf '{"ores":1}\n' > "$repo/mines/resources/worlds/lumber.json"
+gitc commit -q -a -m fragment
+[ "$(tail_of "$t6")" != "$(tail_of "$(trees game "$(git -C "$repo" rev-parse HEAD)")")" ] && pass "a changed fragment changes the fingerprint" || fail "a changed fragment left the fingerprint equal"
+git -C "$repo" rm -q mines/resources/config.yml
+gitc commit -q -m noconfig
+bash "$SCRIPT" trees game "$repo" HEAD >/dev/null 2>&1 && fail "a commit without the mines config was read" || pass "a commit without the mines config worlds list is unreadable"
+git -C "$repo" rm -q -r designer
+gitc commit -q -m five
+bash "$SCRIPT" trees infra "$repo" HEAD >/dev/null 2>&1 && fail "a commit without designer/ was read" || pass "a commit without a compared path is unreadable"
+bash "$SCRIPT" trees both "$repo" HEAD >/dev/null 2>&1 && fail "trees took an unknown repository name" || pass "trees refuses an unknown repository name"
+
+STATUS=0
+bash "$SCRIPT" resolve-commit "$WORKFLOW" relock "$NAMED" > "$TMP/out" 2> "$TMP/err" || STATUS=$?
+[ "$STATUS" -eq 1 ] && [ ! -s "$TMP/out" ] && grep -q 'game_commit names the commit of a release' "$TMP/err" && pass "a refused game_commit leaves its reason on stderr, where a command substitution does not take it" || fail "resolve-commit wrote its refusal to stdout"
+bash "$SCRIPT" resolve-commit "$WORKFLOW" release 'main' > "$TMP/out" 2> "$TMP/err" || true
+[ ! -s "$TMP/out" ] && grep -q 'is not a full 40-character lowercase' "$TMP/err" && pass "a malformed game_commit is refused on stderr" || fail "a malformed game_commit was reported on stdout"
+bash "$SCRIPT" resolve-commit "$TMP/unpinned.yml" release "" > "$TMP/out" 2> "$TMP/err" || true
+[ ! -s "$TMP/out" ] && grep -q 'no riftal-game commit is pinned' "$TMP/err" && pass "a workflow with no pin is refused on stderr" || fail "the missing pin was reported on stdout"
+
+grep -q 'levels:' "$WORKFLOW" && sed -n '/^      levels:/,/^      runner_label:/p' "$WORKFLOW" | grep -q 'options: \[reuse, rebuild\]' \
+  && sed -n '/^      levels:/,/^      runner_label:/p' "$WORKFLOW" | grep -q 'default: reuse' && pass "the levels input is reuse or rebuild and defaults to reuse" || fail "the levels input is not reuse or rebuild with a default of reuse"
+grep -q 'LEVELS_MODE: \${{ inputs.levels }}' "$WORKFLOW" && pass "the script gets levels as an environment value" || fail "levels does not reach the script"
+donor_line="$(grep -n 'name: The release image the levels can be copied from' "$WORKFLOW" | cut -d: -f1)"
+trees_line="$(grep -n 'name: What builds a level, now and at the last release image' "$WORKFLOW" | cut -d: -f1)"
+[ -n "$donor_line" ] && [ -n "$trees_line" ] && [ "$donor_line" -lt "$trees_line" ] && [ "$trees_line" -lt "$(grep -n 'name: Rebuild the levels' "$WORKFLOW" | cut -d: -f1)" ] \
+  && grep -q "if: inputs.mode == 'release' && inputs.levels != 'rebuild'" "$WORKFLOW" && pass "the image and the trees are read before the levels, and only for a release that does not rebuild" || fail "the donor steps are missing, late or not limited to a release"
+grep -q 'bash deploy/level-venue.sh donor "\$CORE_PIN"' "$WORKFLOW" && grep -q 'git fetch --quiet --no-tags --depth=1 origin "\$DONOR_INFRA"' "$WORKFLOW" && grep -q '\[\[ "\$DONOR_INFRA" =~ \^\[0-9a-f\]{40}\$ \]\]' "$WORKFLOW" \
+  && pass "the donor's riftal-infra commit is fetched only when it is a full sha, from an environment value" || fail "the fetch of the donor's riftal-infra commit is not guarded"
+sed -n '/name: riftal-game source of the last release image/,/persist-credentials/p' "$WORKFLOW" | grep -q 'continue-on-error: true' \
+  && grep -q '/.game-donor/' "$WORKFLOW" && pass "a donor checkout that fails does not fail the run, and its folder is excluded from git status" || fail "the donor checkout can fail the run"
+
 grep -q 'runs-on: \${{ fromJSON(format(.\["self-hosted","linux","{0}"\]., inputs.runner_label || .riftal.)) }}' "$WORKFLOW" && pass "the job runs on the riftal runners unless a runner_label is given" || fail "runs-on does not fall back to the riftal runners"
 grep -q 'ref: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q "if: inputs.game_commit != ''" "$WORKFLOW" && grep -q "if: inputs.game_commit == ''" "$WORKFLOW" && pass "the checkout is the resolved commit when game_commit is set, the pin when it is not" || fail "the game checkout is not tied to game_commit"
 grep -q 'BUILT: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q 'commit="\$BUILT"' "$WORKFLOW" && ! grep -q 'deploy/level-venue.sh game-commit' "$WORKFLOW" && pass "GAME_COMMIT, which the locks and the release image carry, is the resolved commit, never re-read from the pin" || fail "the staged commit is not the resolved one"
@@ -311,7 +636,7 @@ loose="$(grep '\${{' "$WORKFLOW" | grep -v -E '^\s+(([A-Z_]+|ref|ssh-key|runs-on
 
 grep -q 'GAME_MAIN_COMMIT: \${{ inputs.game_main_commit }}' "$WORKFLOW" && grep -q 'MAIN_HEAD: \${{ inputs.game_main_commit }}' "$WORKFLOW" && pass "the workflow passes the dispatcher's main head to the script and to the early check" || fail "the workflow does not pass game_main_commit"
 
-if grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|--pid\|ports:\|upload-artifact\|docker login\|docker push' "$WORKFLOW" "$SCRIPT"; then
+if sed 's/--network none//g' "$WORKFLOW" "$SCRIPT" | grep -q 'privileged\|--device\|cap-add\|network: host\|--network\|pid: host\|--pid\|ports:\|upload-artifact\|docker login\|docker push'; then
   fail "the workflow or script names a flag the sidecar rule forbids"
 else
   pass "no forbidden flag, upload or registry in the workflow or script"

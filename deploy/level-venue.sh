@@ -25,6 +25,25 @@
 #                 that other riftal-game commit, on the same levels, under
 #                 riftal_smoke_prev/, and write N_R, N_B, P_R and P_B to
 #                 REFS_FILE for release-rehearsal.sh
+#   LEVELS_MODE   reuse (the default) or rebuild; see "Copying a level" below
+#   REUSE_GAME_NOW, REUSE_GAME_THEN, REUSE_INFRA_NOW, REUSE_INFRA_THEN
+#                 release only, what `level-venue.sh trees` printed for riftal-game
+#                 and riftal-infra at the commit being built (NOW) and at the
+#                 commit the last release image names (THEN)
+#
+# Copying a level: in a release, a zone's level folder is copied out of the
+# newest release image this daemon holds, in place of building it, when
+# nothing that builds it changed since that image: the zone's committed lock
+# holds the content_sha256 the image records for it, the image sits on the
+# pinned core image's layers, and the trees of the paths in GAME_TREE_PATHS and
+# INFRA_TREE_PATHS, with the worlds list of the mines config, are the same at
+# the image's riftal-game and riftal-infra commits as at the commits being
+# built. Anything missing, unreadable or different builds that zone. The copy
+# is checked on the way: its manifest must hold the lock's content_sha256 and
+# the tree_sha256 the image's levels label records, and its files must hash to
+# that tree_sha256, or the run fails. release-image.sh then checks the build volume
+# as it checks a built one. The log names each zone, copied from which tag or
+# built and why. A relock never copies, and LEVELS_MODE=rebuild builds every zone.
 #
 # A release is built from the riftal-game commit the workflow pins, or from the
 # one named by its game_commit input. The workflow's own steps call these:
@@ -39,6 +58,12 @@
 #   level-venue.sh check-head <commit> <riftal-game main's head, or empty>
 #       refuses a commit that is not main's head, as far as it was read
 #   level-venue.sh check-label <runner label>
+#   level-venue.sh donor <core pin sha>
+#       key=value lines tag, game and infra of the release image levels would
+#       be copied from, nothing when there is none
+#   level-venue.sh trees game|infra <git work tree> <revision>
+#       the commit and the tree of each compared path there, on one line, or
+#       a failure when git cannot read them
 #
 # The pin is the tag local-pocketmine-mp:<sha>. It must resolve to the given
 # image id on this daemon, or nothing is built. A release is built only on the
@@ -124,6 +149,276 @@ build_zone() {
     --designbridge "$GAME_DIR/designbridge" --plugins "$PLUGINS_DIR" \
     --memory 2G --cpus 2 --tool-memory 1G --tool-cpus 1
   printf '::endgroup::\n'
+}
+
+# The riftal-game paths whose trees decide whether a level can be copied.
+# DesignBridge is the plugin that builds a level, and lib's Block folder holds
+# AtRest, the one class of lib it calls. The mine gate of a build (designer's
+# check_mine_gate, ADR 014 item 7) reads the mines config's worlds list and
+# each listed fragment in mines/resources/worlds, so those are compared too: a
+# copied zone must not skip a gate a build would fail. The rest of the config
+# is prices and limits the gate does not read, and it changes too often to
+# compare whole. Nothing else in riftal-game changes a built level.
+GAME_TREE_PATHS=(designbridge lib/src/RiftalGames/Lib/Block mines/resources/worlds)
+MINES_CONFIG=mines/resources/config.yml
+# The toolkit, its recipes, specs and locks.
+INFRA_TREE_PATHS=(designer)
+
+# $1 a level folder. Prints the tree hash seed-levels.sh checks it against,
+# computed as release-image.sh does.
+tree_sha256() {
+  (
+    cd "$1"
+    find . -type f ! -path ./level-manifest.json -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1
+  )
+}
+
+# $1 a level manifest, $2 the key. Prints the one hex digest the build wrote on
+# its own line, nothing when the key is missing or repeated: the parse
+# release-image.sh and seed-levels.sh make.
+manifest_digest() {
+  local found
+  found="$(sed -n "s/^ *\"$2\": *\"\\([0-9a-f]\\{64\\}\\)\",\\{0,1\\} *\$/\\1/p" "$1")"
+  if [ "$(printf '%s' "$found" | grep -c .)" -eq 1 ]; then
+    printf '%s' "$found"
+  fi
+}
+
+# $1 a git work tree, $2 a revision, then paths. Prints the revision's commit and
+# each path's tree there on one line, "<commit> <path>=<tree> ...", or fails
+# when git cannot name them. A shallow checkout holds only its own commit, so
+# any other revision fails here and the zones are built.
+tree_fingerprint() {
+  local dir="$1" rev="$2" commit tree path out
+  shift 2
+  commit="$(git -C "$dir" rev-parse --verify --quiet "$rev^{commit}")" || return 1
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+  out="$commit"
+  for path in "$@"; do
+    tree="$(git -C "$dir" rev-parse --verify --quiet "$commit:$path")" || return 1
+    [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || return 1
+    out+=" $path=$tree"
+  done
+  printf '%s\n' "$out"
+}
+
+# $1 a git work tree, $2 a commit. Prints the sha256 of the mines config's top
+# level worlds: block without its comment and blank lines, and fails when the
+# commit has no such block.
+mines_worlds_digest() {
+  local block
+  block="$(git -C "$1" show "$2:$MINES_CONFIG" 2>/dev/null \
+    | awk '/^worlds:/ { f = 1; print; next } f && /^[^ \t#]/ { exit } f && /^[ \t]*(#|$)/ { next } f { print }')" || return 1
+  [ -n "$block" ] || return 1
+  printf '%s\n' "$block" | sha256sum | cut -d' ' -f1
+}
+
+# $1 a git work tree, $2 a revision. tree_fingerprint of GAME_TREE_PATHS, then
+# mines-worlds=<mines_worlds_digest>.
+game_fingerprint() {
+  local fp digest
+  fp="$(tree_fingerprint "$1" "$2" "${GAME_TREE_PATHS[@]}")" || return 1
+  digest="$(mines_worlds_digest "$1" "${fp%% *}")" || return 1
+  printf '%s mines-worlds=%s\n' "$fp" "$digest"
+}
+
+# Prints the newest image of the release repository on this daemon, nothing
+# when it holds none. Any image picked is checked in full before a level is
+# taken from it, so an order that is not exact only costs a build.
+find_donor() {
+  local tag created best="" best_at=""
+  while IFS= read -r tag; do
+    [[ "$tag" =~ ^[a-z0-9_./-]+:[A-Za-z0-9_.-]+$ ]] || continue
+    created="$(docker image inspect --format '{{.Created}}' "$tag" 2>/dev/null)" || continue
+    if [ -z "$best" ] || [[ "$created" > "$best_at" ]]; then
+      best="$tag"
+      best_at="$created"
+    fi
+  done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "${RELEASE_IMAGE:-riftal/pocketmine-mp}" 2>/dev/null || true)
+  [ -z "$best" ] || printf '%s\n' "$best"
+}
+
+# $1 an image, $2 a label. Prints its value, nothing when it has none.
+image_label() {
+  local value
+  value="$(docker image inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null)" || value=""
+  [ "$value" != "<no value>" ] || value=""
+  printf '%s' "$value"
+}
+
+# Prints key=value lines for the tag of the newest release image and the
+# riftal-game and riftal-infra commits its labels name, when both are full shas.
+donor_commits() {
+  local tag game infra
+  tag="$(find_donor)"
+  [ -n "$tag" ] || return 0
+  game="$(image_label "$tag" org.riftal.game-commit)"
+  infra="$(image_label "$tag" org.riftal.infra-commit)"
+  if [[ "$game" =~ ^[0-9a-f]{40}$ ]] && [[ "$infra" =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'tag=%s\ngame=%s\ninfra=%s\n' "$tag" "$game" "$infra"
+  fi
+}
+
+# $1 the core image, $2 another image. Succeeds when the layers of the first
+# are the first layers of the second, which no label or tag can say.
+built_on() {
+  local core img
+  core="$(docker image inspect --format '{{json .RootFS.Layers}}' "$1" 2>/dev/null)" || return 1
+  img="$(docker image inspect --format '{{json .RootFS.Layers}}' "$2" 2>/dev/null)" || return 1
+  jq -en --argjson core "$core" --argjson img "$img" \
+    '($core | length) > 0 and ($img[0:($core | length)] == $core)' >/dev/null 2>&1
+}
+
+# $1 a repository's name, $2 and $3 what tree_fingerprint printed for the
+# commit being built and for the donor's, $4 the donor's commit, $5 the commit
+# being built, empty to take it from $2. Prints why the two differ, nothing when
+# every compared tree is the same.
+trees_differ() {
+  local name="$1" now="$2" then="$3" donor="$4" built="${5:-${2%% *}}" entry differ=""
+  if [ -z "$now" ] || [ "${now%% *}" != "$built" ]; then
+    printf 'the trees of %s%s could not be read' "$name" "${built:+ $built}"
+    return 0
+  fi
+  if [ "$donor" = "$built" ]; then
+    return 0
+  fi
+  if [ -z "$then" ] || [ "${then%% *}" != "$donor" ]; then
+    printf 'the trees of %s %s, the release image'"'"'s, could not be read' "$name" "$donor"
+    return 0
+  fi
+  for entry in ${now#* }; do
+    case " ${then#* } " in
+      *" $entry "*) ;;
+      *) differ+="${differ:+, }${entry%%=*}" ;;
+    esac
+  done
+  [ -z "$differ" ] || printf '%s %s differs between %s and %s' "$name" "$differ" "$donor" "$built"
+}
+
+# $1 the mode, $2 the pin sha. Sets REUSE_TAG to the release image the levels
+# are copied from and REUSE_LEVELS to its org.riftal.levels label, or leaves
+# REUSE_TAG empty and REUSE_WHY naming what stops every zone from being copied.
+decide_reuse() {
+  local tag game infra core why
+  REUSE_TAG="" REUSE_LEVELS="" REUSE_WHY=""
+  case "${LEVELS_MODE:-reuse}" in
+    reuse) ;;
+    rebuild) REUSE_WHY="levels is rebuild"; return 0 ;;
+    *) printf '::error::levels "%s" is neither reuse nor rebuild\n' "${LEVELS_MODE:-}"; return 1 ;;
+  esac
+  if [ "$1" != release ]; then
+    REUSE_WHY="a relock builds every level"
+    return 0
+  fi
+  tag="$(find_donor)"
+  if [ -z "$tag" ]; then
+    REUSE_WHY="this daemon holds no release image"
+    return 0
+  fi
+  game="$(image_label "$tag" org.riftal.game-commit)"
+  infra="$(image_label "$tag" org.riftal.infra-commit)"
+  core="$(image_label "$tag" org.riftal.core-image)"
+  REUSE_LEVELS="$(image_label "$tag" org.riftal.levels)"
+  if ! [[ "$game" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$infra" =~ ^[0-9a-f]{40}$ ]] || [ -z "$core" ] || [ -z "$REUSE_LEVELS" ]; then
+    REUSE_WHY="$tag lacks a full org.riftal.game-commit and infra-commit, a core-image or a levels label"
+    return 0
+  fi
+  if [ "$core" != "local-pocketmine-mp:$2" ]; then
+    REUSE_WHY="$tag was built on core image $core, not the pinned local-pocketmine-mp:$2"
+    return 0
+  fi
+  if ! built_on "local-pocketmine-mp:$2" "$tag"; then
+    REUSE_WHY="$tag is not built on the layers of the pinned local-pocketmine-mp:$2 on this daemon"
+    return 0
+  fi
+  why="$(trees_differ riftal-game "${REUSE_GAME_NOW:-}" "${REUSE_GAME_THEN:-}" "$game" "$GAME_COMMIT")"
+  if [ -z "$why" ]; then
+    why="$(trees_differ riftal-infra "${REUSE_INFRA_NOW:-}" "${REUSE_INFRA_THEN:-}" "$infra" "")"
+  fi
+  if [ -n "$why" ]; then
+    REUSE_WHY="$why"
+    return 0
+  fi
+  REUSE_TAG="$tag"
+}
+
+# $1 the zone. Prints "<content_sha256>:<tree_sha256>" as the donor's levels
+# label records it, nothing when the label names no such zone or a malformed pair.
+donor_pair() {
+  local entry pair
+  while IFS= read -r entry; do
+    [ "${entry%%=*}" = "$1" ] || continue
+    pair="${entry#*=}"
+    if [[ "$pair" =~ ^[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
+      printf '%s' "$pair"
+    fi
+    return 0
+  done < <(printf '%s\n' "$REUSE_LEVELS" | tr ',' '\n')
+}
+
+# $1 a zone. Prints why its level cannot be copied, nothing when it can.
+zone_reuse_why() {
+  local want have
+  want="$(lock_digest "$SCRATCH/committed/$1.lock.json")"
+  have="$(donor_pair "$1")"
+  have="${have%%:*}"
+  if [ -z "$want" ]; then
+    printf 'its committed lock holds no single content_sha256'
+  elif [ -z "$have" ]; then
+    printf '%s records no level for it' "$REUSE_TAG"
+  elif [ "$have" != "$want" ]; then
+    printf 'its lock holds content_sha256 %s and %s holds %s' "$want" "$REUSE_TAG" "$have"
+  fi
+}
+
+# $1 the pin sha, $2 a zone. Copies the zone's level folder out of REUSE_TAG
+# into its build volume and checks it as release-image.sh does: the manifest
+# holds the lock's content_sha256 and the files hash to the manifest's
+# tree_sha256. Returns 0 for a copy that passed, 1 when the folder could not be
+# copied, and 2, after an ::error::, for a copy that failed the check. The
+# volume is written only from a folder that passed.
+copy_zone() {
+  local dir="$SCRATCH/donor/$2" vol="riftal_smoke_level_$2" content tree want odd pair
+  mkdir -p "$dir" || return 1
+  docker volume rm -f "$vol" >/dev/null 2>&1 || true
+  if docker volume inspect "$vol" >/dev/null 2>&1; then
+    return 1
+  fi
+  if ! docker run --rm -m 1g --cpus 1 --network none --entrypoint tar "$REUSE_TAG" -C "/etc/riftal/levels/$2" -cf - . \
+    | tar -xf - -C "$dir" --no-same-owner; then
+    return 1
+  fi
+  chmod -R u+rwX "$dir" || return 1
+  odd="$(find "$dir" ! -type f ! -type d -print -quit)" || return 1
+  if [ -n "$odd" ]; then
+    printf '::error::zone %s: %s in %s is neither a regular file nor a directory\n' "$2" "${odd#"$dir"/}" "$REUSE_TAG"
+    return 2
+  fi
+  content="$(manifest_digest "$dir/level-manifest.json" content_sha256 2>/dev/null)" || content=""
+  tree="$(manifest_digest "$dir/level-manifest.json" tree_sha256 2>/dev/null)" || tree=""
+  want="$(lock_digest "$SCRATCH/committed/$2.lock.json")"
+  if [ -z "$content" ] || [ -z "$tree" ]; then
+    printf '::error::zone %s: the level in %s holds no level-manifest.json with one tree_sha256 and one content_sha256\n' "$2" "$REUSE_TAG"
+    return 2
+  fi
+  if [ "$content" != "$want" ]; then
+    printf '::error::zone %s: the manifest in %s holds content_sha256 %s and the lock holds %s\n' "$2" "$REUSE_TAG" "$content" "$want"
+    return 2
+  fi
+  pair="$(donor_pair "$2")"
+  if [ "$tree" != "${pair#*:}" ]; then
+    printf '::error::zone %s: the manifest in %s holds tree_sha256 %s and the levels label of the image holds %s\n' "$2" "$REUSE_TAG" "$tree" "${pair#*:}"
+    return 2
+  fi
+  if [ "$(tree_sha256 "$dir")" != "$tree" ]; then
+    printf '::error::zone %s: the files of the level in %s do not hash to the %s its manifest names\n' "$2" "$REUSE_TAG" "$tree"
+    return 2
+  fi
+  if ! tar -C "$dir" -cf - . \
+    | docker run --rm -i -m 1g --cpus 1 --network none -v "$vol:/data" --entrypoint tar "local-pocketmine-mp:$1" -C /data -xf - --no-same-owner; then
+    docker volume rm -f "$vol" >/dev/null 2>&1 || true
+    return 1
+  fi
 }
 
 # Prints each zone's lock, which a pull request commits.
@@ -235,8 +530,9 @@ check_prev() {
 }
 
 # Succeeds when GAME_MAIN_COMMIT, riftal-game main's head as the dispatcher
-# read it, is a full sha equal to GAME_COMMIT. The job cannot read riftal-game's
-# branches, so a release built from a commit behind main is only caught here.
+# read it, is a full sha equal to GAME_COMMIT. It cannot tell whether the
+# dispatcher read main's head correctly; check_head compares GAME_COMMIT with a
+# head this job read itself, when its key can read riftal-game's main.
 check_main() {
   if ! [[ "${GAME_MAIN_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
     printf '::error::GAME_MAIN_COMMIT "%s" is not a full 40-character riftal-game sha\n' "${GAME_MAIN_COMMIT:-}"
@@ -260,18 +556,18 @@ resolve_commit() {
   if [ -z "$input" ]; then
     pinned="$(workflow_game_commit "$1" | head -1)"
     if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
-      printf '::error::no riftal-game commit is pinned in this workflow\n'
+      printf '::error::no riftal-game commit is pinned in this workflow\n' >&2
       return 1
     fi
     printf '%s\n' "$pinned"
     return 0
   fi
   if ! [[ "$input" =~ ^[0-9a-f]{40}$ ]]; then
-    printf '::error::game_commit "%s" is not a full 40-character lowercase riftal-game sha\n' "$input"
+    printf '::error::game_commit "%s" is not a full 40-character lowercase riftal-game sha\n' "$input" >&2
     return 1
   fi
   if [ "$2" != release ]; then
-    printf '::error::game_commit names the commit of a release, and this run is %s\n' "$2"
+    printf '::error::game_commit names the commit of a release, and this run is %s\n' "$2" >&2
     return 1
   fi
   printf '%s\n' "$input"
@@ -325,7 +621,7 @@ check_label() {
 }
 
 main() {
-  local mode="${1:-}" pin="${2:-}" id="${3:-}" zone dir pinned
+  local mode="${1:-}" pin="${2:-}" id="${3:-}" zone dir pinned why copied copy_status
   case "$mode" in
     relock | release) ;;
     *) printf 'usage: level-venue.sh relock|release <core pin sha> <expected core image id>\n' >&2; return 2 ;;
@@ -354,8 +650,31 @@ main() {
   mkdir "$SCRATCH/committed"
   cp "$LEVELS_DIR"/*.lock.json "$SCRATCH/committed/"
 
-  build_devtools "$pin"
+  decide_reuse "$mode" "$pin" || return 1
+  if [ -n "$REUSE_TAG" ]; then
+    printf 'release image to take unchanged levels from: %s\n' "$REUSE_TAG"
+  else
+    printf 'no level is copied: %s\n' "$REUSE_WHY"
+  fi
   for zone in "${ZONES[@]}"; do
+    why="$REUSE_WHY"
+    [ -z "$REUSE_TAG" ] || why="$(zone_reuse_why "$zone")"
+    copied=0
+    if [ -z "$why" ]; then
+      copy_status=0
+      copy_zone "$pin" "$zone" || copy_status=$?
+      case "$copy_status" in
+        0) copied=1 ;;
+        2) printf '::error::dispatch with levels set to rebuild to build every level instead\n'; return 1 ;;
+        *) why="its level could not be copied out of $REUSE_TAG" ;;
+      esac
+    fi
+    if [ "$copied" -eq 1 ]; then
+      printf 'zone %s: copied from %s\n' "$zone" "$REUSE_TAG"
+      continue
+    fi
+    printf 'zone %s: built, %s\n' "$zone" "$why"
+    build_devtools "$pin" || return 1
     build_zone "$pin" "$zone"
   done
 
@@ -397,6 +716,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     check-snapshot) check_snapshot "${2:?usage: level-venue.sh check-snapshot <riftal-game tree> [<snapshot>]}" "${3:-}" ;;
     check-head) check_head "${2:?usage: level-venue.sh check-head <commit> <main head or empty>}" "${3-}" ;;
     check-label) check_label "${2-}" ;;
+    donor) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::pin "%s" is not a full 40-character sha\n' "${2:-}" >&2; exit 1; }; donor_commits ;;
+    trees)
+      case "${2:-}" in
+        game) game_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" ;;
+        infra) tree_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" "${INFRA_TREE_PATHS[@]}" ;;
+        *) printf 'usage: level-venue.sh trees game|infra <git work tree> <revision>\n' >&2; exit 2 ;;
+      esac ;;
     *) main "$@" ;;
   esac
 fi
