@@ -21,6 +21,9 @@ cat >"$DIR/runtime" <<'EOF'
 case "$*" in
   'ps --format'*) cat "$FAKE_RUNNING" ;;
   'ps -a --format'*) cat "$FAKE_ALL" ;;
+  'inspect --format {{.Config.Image}} '*)
+    [ -f "$FAKE_LABELS/config-${!#}" ] || exit 1
+    cat "$FAKE_LABELS/config-${!#}" ;;
   'image inspect --format {{index .Config.Labels "org.riftal.grants-sha256"}} '*)
     ref="${!#}"
     tag="${ref##*:}"
@@ -101,13 +104,15 @@ containers() { local file="$1"; shift; printf '%s\t%s\n' "$@" >"$DIR/$file"; }
 containers one-old a-1 "$img:v1" other mysql:8
 containers one-new a-1 "$img:v2" other mysql:8
 containers byid a-1 0123456789ab
+containers mysql-byid a-1 "$img:v2" db 4f6a9c1d2e3b
+containers instance-byid a-1 0123456789ab
 containers latest a-1 "$img:latest"
 containers untagged a-1 "$img"
 containers digest a-1 "$img@sha256:0123456789abcdef"
 
 failures=0
 ran=0
-expected=114
+expected=117
 # check <exit> <regex some output line must match> <case> <running> <all> <arg>...
 check() {
   local want="$1" match="$2" case="$3" run="$4" all="$5" out got
@@ -264,7 +269,13 @@ PATH="$DIR/bin:$PATH" FAKE_FIND=fail check 2 'cannot scan instance definitions' 
 old 2 'tag v1 \(running container a-1\) has no <tag>=<grants.sql>' 'an older tag with no grants.sql is an error, not a pass' ab.sql
 old 2 'cannot read missing.sql for tag v1' 'an unreadable grants.sql for an older tag is an error' ab.sql missing.sql
 old 2 'cannot read missing.sql' 'an unreadable new grants.sql is an error' missing.sql ab.sql
-check 2 'image known only by id' 'an image known only by id is an error' byid byid ab.sql v2
+check 2 'image name cannot be read' 'a container shown by id whose image name cannot be read is an error' byid byid ab.sql v2
+printf '%s\n' 'mysql@sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69' >"$DIR/labels/config-db"
+check 0 '^GRANTS REVOKE OK: ' 'MySQL pulled by digest and shown as an id passes' mysql-byid mysql-byid ab.sql v2
+printf '%s\n' "$img:v1" >"$DIR/labels/config-a-1"
+check 1 'is new against tag v1 \(running container a-1\)' 'an instance shown as an id is checked under its real tag' instance-byid instance-byid ab.sql v2 v1=a.sql
+printf '%s\n' '0123456789ab' >"$DIR/labels/config-a-1"
+check 2 'runs an image known only by id' 'a container whose configured image is an id too is an error' instance-byid instance-byid ab.sql v2
 check 2 'not an immutable tag' 'a latest tag is an error' latest latest ab.sql v2
 check 2 'with no tag' 'an image with no tag is an error' untagged untagged ab.sql v2
 check 2 'with no tag|not an immutable tag' 'an image by digest is an error' digest digest ab.sql v2

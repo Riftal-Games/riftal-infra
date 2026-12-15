@@ -623,7 +623,9 @@ What a pass does not cover:
   compose file.
 - **Mutable references.** A container or definition naming the image with no
   tag, by digest, as `latest`, or known only by id exits 2, because its tag
-  cannot be read.
+  cannot be read. A container the listing shows by id, as a runtime shows one
+  pulled by digest, is judged by the image name `inspect` reads from its
+  configuration, and exits 2 when that is an id too or cannot be read.
 
 Example, with one instance still on `v1` and the release at `v2`:
 

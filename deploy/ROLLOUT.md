@@ -1180,7 +1180,9 @@ It prints `production`.
    ```
 
    The pass is exit 0 and one `GRANTS REVOKE OK:` line. Exit 1 names a new REVOKE and
-   exit 2 is never a pass: either one stops here, before `migrate`. No worker exists on
+   exit 2 is never a pass: either one stops here, before `migrate`. The way back from
+   a stop after step 3 and before `migrate` is `cd "$OLD"` and `dc up -d`: nothing of
+   the new tag has touched the database, and no restore is needed. No worker exists on
    this host yet, so there is none to stop first. A later update stops it with
    `dcf stop feedback` before this step. Then:
 
