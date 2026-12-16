@@ -1373,9 +1373,13 @@ Run it detached (`tmux`): a dropped ssh session between the stop and the start w
 leave the game down. Players on is the larger of the status answer and the log's joins
 less leaves, and no answer counts as one. Someone who joins and drops before spawning
 leaves a join and no leave, so the count stays at one until a restart. A new tag that
-fails its boot checks goes back once by itself if nobody has joined, its container
-stopped as a container since a crashed one cannot hear `stop`. A game that will not
-stop cleanly, no complete set or a refused grants check starts the old tag again once.
-A failed migration is left as it is, with no start and no restore. After a join, or a
-failed worker, it stops and says so. It never kills the game, removes a volume, uses
-`--remove-orphans`, restarts Docker or uses sudo, and a killed run keeps its lock.
+fails its boot checks goes back once by itself if nobody has joined. Its container is
+stopped as a container, since a crashed one cannot hear `stop`: Docker kills a game
+that has not stopped within 120 seconds, its unsaved progress is lost, and one line
+says when the log holds no `Stopping other threads`. A game that will not stop cleanly
+in `go`, no complete set or a refused grants check starts the old tag again once. A
+failed migration is left as it is, with no start and no restore; the message gives the
+command that starts the stopped tag again, and `back` is not that command. After a
+join, or a failed worker, it stops and says so. It never removes a volume, uses
+`--remove-orphans`, restarts Docker or uses sudo, kills the game in `go`, and a killed
+run keeps its lock.

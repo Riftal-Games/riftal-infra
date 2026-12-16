@@ -127,7 +127,12 @@ stop_game() {
   local t1 log
   [ "$(docker inspect --format '{{.State.Running}}' "$2" 2>/dev/null)" = true ] || return 0
   log="$(docker logs "$2" 2>&1)"
-  if [ -n "${3:-}" ] || ! grep -q '\]: Done (' <<<"$log"; then dcl "$1" stop -t 120 instance; return 0; fi
+  if [ -n "${3:-}" ] || ! grep -q '\]: Done (' <<<"$log"; then
+    dcl "$1" stop -t 120 instance
+    log="$(docker logs --tail 200 "$2" 2>&1)"
+    [ -z "${3:-}" ] || grep -qF 'Stopping other threads' <<<"$log" || say "the log holds no 'Stopping other threads': the game may not have saved"
+    return 0
+  fi
   t1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   console "$2" stop 180
   [ "$(timeout 120 docker wait "$2" 2>/dev/null)" = 0 ] || return 1
@@ -220,10 +225,7 @@ swap_back() {
   wait_for "$BACKUP_WAIT_SECONDS" backup_idle "$1" || { say "a backup copy is still running, nothing stopped"; return 1; }
   dcl "$1" stop feedback
   c="$(dcf "$1" ps -q instance 2>/dev/null)"
-  if [ -n "$c" ] && ! stop_game "$1" "$c" back; then
-    say "the game did not stop cleanly; it is left as it is"
-    return 1
-  fi
+  [ -z "$c" ] || stop_game "$1" "$c" back
   wait_for "$BACKUP_WAIT_SECONDS" backup_idle "$1" || { say "a backup copy started during the stop and is left to finish"; return 1; }
   dcl "$1" stop -t 10 backup
   dcl "$2" up -d mysql backup instance feedback
@@ -315,7 +317,6 @@ step_stop() {
   dcl "$CUR_TREE" stop -t 10 backup
   say "worker and game stopped cleanly"
 }
-
 # Sets SET_NAME. The set is complete only with its stopped mode and fence lines.
 step_set() {
   local log="$STATE_DIR/set.log" rc
@@ -330,7 +331,6 @@ step_set() {
   fi
   say "set $SET_NAME taken with everything stopped"
 }
-
 step_grants() {
   local g="$STATE_DIR/grants" t
   for t in "$CUR_TAG" "$NEW_TAG"; do
@@ -340,22 +340,21 @@ step_grants() {
     || { tail_log "$STATE_DIR/grants.log" 3; restore_old "the grants check refuses"; }
   say "grants: ok"
 }
-
 # No restore follows a failure here: ROLLOUT.md, "A migration that fails partway".
 step_migrate() {
-  local log="$STATE_DIR/migrate.log" mysql rc
+  local log="$STATE_DIR/migrate.log" mysql rc end
+  end="the set is $SET_NAME. To start $CUR_TAG again: cd $CUR_TREE && docker compose ${PROJECT_ARGS[*]} --env-file $SECRETS -f deploy/production/compose.yaml -f deploy/production/feedback.compose.yaml up -d mysql backup instance feedback. Do not use back, its previous tag is an older release."
   mysql="$(dcf "$NEW_TREE" ps -q mysql 2>/dev/null)"
   dcf "$NEW_TREE" run --rm -T migrate >"$log" 2>&1
   rc=$?
   if [ "$rc" != 0 ] || ! grep -q 'binlog-check: PASS' "$log"; then
     tail_log "$log" 5
-    stop_run "migrate failed (exit $rc). Nothing more is done: no instance starts and nothing is restored; the set is $SET_NAME"
+    stop_run "migrate failed (exit $rc). Nothing more is done: no instance starts and nothing is restored; $end"
   fi
-  grep -qE 'applied [0-9]+ pending' "$log" && stop_run "a green release applied migrations. No instance starts and nothing is restored; the set is $SET_NAME"
-  [ "$mysql" = "$(dcf "$NEW_TREE" ps -q mysql 2>/dev/null)" ] || stop_run "MySQL was recreated by migrate; no instance starts; the set is $SET_NAME"
+  grep -qE 'applied [0-9]+ pending' "$log" && stop_run "a green release applied migrations. No instance starts and nothing is restored; $end"
+  [ "$mysql" = "$(dcf "$NEW_TREE" ps -q mysql 2>/dev/null)" ] || stop_run "MySQL was recreated by migrate; no instance starts; $end"
   say "migrate: ok"
 }
-
 # Sets NEW_ID. previous is written here, before the first start that can fail.
 step_start() {
   local found
@@ -370,7 +369,6 @@ step_start() {
   [ -z "$found" ] || switched_fail "boot checks: $found"
   say "boot checks: ok"
 }
-
 step_worker() {
   dcl "$NEW_TREE" up -d --no-deps feedback
   if ! wait_for "$WORKER_SECONDS" worker_up || [ "$(restarts "$(dcf "$NEW_TREE" ps -aq feedback 2>/dev/null)")" != 0 ]; then
@@ -379,7 +377,6 @@ step_worker() {
   [ "$NEW_ID" = "$(dcf "$NEW_TREE" ps -q instance 2>/dev/null)" ] || stop_run "the worker start replaced the game container"
   say "worker: started"
 }
-
 step_watch() {
   local i
   for ((i = 0; i < $(polls "$WATCH_SECONDS"); i++)); do
@@ -388,17 +385,15 @@ step_watch() {
   done
   say "watched ${WATCH_SECONDS}s: healthy, no restarts"
 }
-
 cmd_status() {
   local sets
   current
   sets="$(docker run --rm -m 1g --cpus 1 --network none -v "$SETS_VOLUME":/backups:ro "$OPS_IMAGE:$CUR_TAG" \
-    sh -c 'ls -1 /backups | grep -E "^[0-9]{8}T[0-9]{6}Z$" | sort | tail -n 1' 2>/dev/null)"
+    sh -c 'ls -1 /backups | grep -E "^[0-9]{8}T[0-9]+Z$" | sort | tail -n 1' 2>/dev/null)"
   say "current $CUR_TAG, previous $(cut -d' ' -f1 "$STATE_DIR/previous" 2>/dev/null || echo none)"
   say "instance $(health "$CUR_ID"), restarts $(restarts "$CUR_ID"), players on $(players_on "$CUR_ID")"
   say "last saved set ${sets:-unreadable}"
 }
-
 cmd_plan() {
   parse_release_args "$@"
   current

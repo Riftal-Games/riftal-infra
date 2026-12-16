@@ -71,7 +71,7 @@ case "$1" in
       *grants.sql*) echo grants ;;
       *loads-check*) cat >/dev/null; ctl loads-fail && { echo "LOADS FAIL: x"; exit 1; }; echo "LOADS PASS: ok" ;;
       *"bash -s"*) cat >/dev/null; ev custody; ctl custody-alert && { echo "CUSTODY ALERT: x"; exit 1; }; echo "CUSTODY OK: 3" ;;
-      *"ls -1"*) echo 20261216T000000Z ;;
+      *"ls -1"*) s="${*: -1}"; bash -c "${s//\/backups/$D/sets}" ;;
       *manifest.txt*) ctl manifest-bad && echo "capture_mode.riftal-world: running" || printf 'capture_mode.riftal-world: stopped\ncapture_fence: 7\n' ;;
     esac ;;
   compose)
@@ -108,7 +108,7 @@ case "$1" in
           *backup*)
             ev set
             ctl set-fail && { echo "backup: failed"; exit 1; }
-            echo "backup 20261216T010203Z: complete at /backups/20261216T010203Z" ;;
+            echo "backup 20261216T010203123456789Z: complete at /backups/20261216T010203123456789Z" ;;
         esac ;;
       logs)
         case "$*" in
@@ -147,7 +147,8 @@ world() {
   local t
   N=$((N + 1))
   FAKE="$W/w$N"
-  mkdir -p "$FAKE/ctl" "$FAKE/inst" "$FAKE/state" "$FAKE/tags/$OLD" "$FAKE/tags/$NEW"
+  mkdir -p "$FAKE/ctl" "$FAKE/inst" "$FAKE/state" "$FAKE/tags/$OLD" "$FAKE/tags/$NEW" \
+    "$FAKE/sets/20261215T192925440220446Z" "$FAKE/sets/20261216T000000000000000Z.partial"
   export FAKE
   : >"$FAKE/events"
   echo "$OLD" >"$FAKE/inst/tag"
@@ -209,9 +210,9 @@ outcome "plan: a green release is classed and changes nothing" 0 "class GREEN" "
 check "plan: GREEN although every phar digest, level hash and commit differs" bash -c \
   'for l in org.riftal.phars org.riftal.levels org.riftal.game-commit org.riftal.infra-commit; do ! cmp -s "$1/tags/$2/$l" "$1/tags/$3/$l" || exit 1; done' _ "$FAKE" "$OLD" "$NEW"
 case_ : status
-check "status: the current and previous tag, health, players and the last set" has "current $OLD, previous none.*healthy.*players on 0.*20261216T000000Z"
+check "status: the current and previous tag, health, players and the last set" has "current $OLD, previous none.*healthy.*players on 0.*last saved set 20261215T192925440220446Z"
 case_ : "go $NEW"
-outcome "go: a green release runs every step in order" 0 "DONE $NEW, previous $OLD, set 20261216T010203Z" "$GO"
+outcome "go: a green release runs every step in order" 0 "DONE $NEW, previous $OLD, set 20261216T010203123456789Z" "$GO"
 check "go: records the previous tag, releases the lock, runs the new tag" bash -c \
   '[ "$(cut -d" " -f1 "$1/state/previous")" = "$2" ] && [ ! -e "$1/state/lock" ] && [ "$(cat "$1/inst/tag")" = "$3" ]' _ "$FAKE" "$OLD" "$NEW"
 case_ 'mkdir "$FAKE/state/lock"' "go $NEW"
@@ -264,12 +265,12 @@ ctlfail "a game that does not stop cleanly brings the old tag back, no set" uncl
 ctlfail "no set brings the old tag back, no migrate" set-fail "no complete set.*old tag is healthy" "custody stop-worker game-stop stop-backup set up:$OLD"
 ctlfail "a manifest without the stopped mode and fence brings the old tag back" manifest-bad "no complete set" "custody stop-worker game-stop stop-backup set up:$OLD"
 ctlfail "the grants check after the set brings the old tag back, no migrate" grants-fail "grants check refuses.*old tag is healthy" "custody stop-worker game-stop stop-backup set grants up:$OLD"
-ctlfail "a failed migration changes nothing more, restores nothing, masks addresses" migrate-fail "x\.x\.x\.x.*migrate failed.*Nothing more is done" "custody stop-worker game-stop stop-backup set grants migrate"
+ctlfail "a failed migration changes nothing more, restores nothing, masks addresses" migrate-fail "x\.x\.x\.x.*migrate failed.*Nothing more is done.*To start $OLD again: cd .*up -d mysql backup instance feedback\. Do not use back" "custody stop-worker game-stop stop-backup set grants migrate"
 ctlfail "a green release that applies migrations starts nothing" migrate-applies "green release applied migrations" "custody stop-worker game-stop stop-backup set grants migrate"
 # $1 a name, $2 a command that breaks the new tag's start, $3 a pattern, $4 the events.
 broken() { case_ "$2" "go $NEW"; outcome "go: $1" 1 "$3" "$4"; }
 UNHEALTHY='echo unhealthy >"$FAKE/ctl/health-$NEW"'
-broken "an unhealthy new tag nobody joined goes back once" "$UNHEALTHY" "nobody has joined.*old tag is healthy" "$UP $BACK_OLD"
+broken "an unhealthy new tag nobody joined goes back once" "$UNHEALTHY" "nobody has joined.*Stopping other threads.*old tag is healthy" "$UP $BACK_OLD"
 check "go: the old tag runs again and no previous is kept" bash -c '[ "$(cat "$1/inst/tag")" = "$2" ] && [ ! -e "$1/state/previous" ]' _ "$FAKE" "$OLD"
 broken "a way back that fails is tried once" "$UNHEALTHY; echo unhealthy >\"\$FAKE/ctl/health-\$OLD\"" "nothing more is tried" "$UP $BACK_OLD"
 broken "a parked new tag is stopped as a container, not by console" "$UNHEALTHY; touch \"\$FAKE/ctl/nodone-\$NEW\"" "old tag is healthy" "$UP stop-worker stop-parked stop-backup up:$OLD"
