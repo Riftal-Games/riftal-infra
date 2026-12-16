@@ -67,7 +67,7 @@ final class WebhookTest extends TestCase{
 			self::assertCount(1, $requests);
 			return [(string) $fiber->getReturn()->id, json_decode($requests[0], true)];
 		}finally{
-			proc_terminate($server);
+			Processes::end($server);
 			foreach(glob("$folder/*") as $path){
 				unlink($path);
 			}

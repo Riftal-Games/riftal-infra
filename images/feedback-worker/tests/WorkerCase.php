@@ -52,8 +52,8 @@ abstract class WorkerCase extends TestCase{
 	}
 
 	public static function tearDownAfterClass() : void{
-		proc_terminate(self::$api);
-		proc_terminate(self::$hook);
+		Processes::end(self::$api);
+		Processes::end(self::$hook);
 	}
 
 	protected function setUp() : void{
@@ -94,10 +94,7 @@ abstract class WorkerCase extends TestCase{
 
 	protected function end(int $signal) : void{
 		if($this->worker !== null){
-			proc_terminate($this->worker, $signal);
-			for($i = 0; proc_get_status($this->worker)["running"] && $i < 200; $i++){
-				usleep(50_000);
-			}
+			Processes::end($this->worker, $signal);
 			$this->worker = null;
 		}
 	}
