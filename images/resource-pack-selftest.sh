@@ -74,7 +74,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((27 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((30 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -415,6 +415,50 @@ print("; ".join(bad) if bad else "ok %d animations" % len(desc["animations"]))
 PY
 }
 
+# The effects pack's sounds: every definition names files the pack holds, every
+# .ogg is named by a definition, and the pit's own ids are 2D ambient sounds, so
+# a pass keeps its level while the player walks. The studio's own copy of the
+# pack is numbered 1.x with the same uuid, so the served pack is 2.x or above.
+# $1 pack. Prints ok, or what is wrong.
+sounds_check() {
+  "$py" -I - "$1" <<'PY' 2>&1 || true
+import json, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+defs = json.loads(z.read("sounds/sound_definitions.json"))["sound_definitions"]
+pit = {
+    "riftal.hum.top": 1, "riftal.hum.mid": 1, "riftal.hum.low": 1, "riftal.hum.cell": 1,
+    "riftal.far.pick": 2, "riftal.far.chain": 2, "riftal.far.iron": 2,
+    "riftal.far.groan": 2, "riftal.far.boom": 1, "riftal.far.stones": 2,
+    "riftal.welcome.join": 1,
+}
+bad = []
+if json.loads(z.read("manifest.json"))["header"]["version"][0] < 2:
+    bad.append("the version is below 2.0.0")
+used = set()
+for key, entry in defs.items():
+    if key.split(".")[1] in ("amb", "crowd", "machine"):
+        bad.append("%s is a removed sound id" % key)
+    for sound in entry["sounds"]:
+        used.add(sound["name"] + ".ogg")
+        if sound["name"] + ".ogg" not in names:
+            bad.append("%s names %s.ogg, which the pack lacks" % (key, sound["name"]))
+for key, count in pit.items():
+    entry = defs.get(key)
+    if entry is None:
+        bad.append("%s is not defined" % key)
+        continue
+    if entry["category"] != "ambient" or any(s["is3D"] for s in entry["sounds"]):
+        bad.append("%s is not a 2D ambient sound" % key)
+    if len(entry["sounds"]) != count:
+        bad.append("%s holds %d files, not %d" % (key, len(entry["sounds"]), count))
+for n in sorted(names):
+    if n.endswith(".ogg") and n not in used:
+        bad.append("%s is named by no definition" % n)
+print("; ".join(bad) if bad else "ok %d definitions, %d sounds" % (len(defs), len(used)))
+PY
+}
+
 out="$(clouds_check "$SRC/riftal_items_RP.mcpack")"
 case "$out" in
   "ok "*) pass "the cloud map of riftal_items_RP.mcpack is clear sky, (255,255,255,1), in every pixel (${out#ok })" ;;
@@ -430,10 +474,16 @@ case "$out" in
   "ok "*) pass "bbstudio:riftal_cube in bbstudio_RP.mcpack has every geometry, texture, render controller and animation it names, no spawn egg, and no riftal_logo file remains (${out#ok })" ;;
   *) fail "bbstudio_RP.mcpack logo cube: $out" ;;
 esac
+out="$(sounds_check "$SRC/riftal_effects_RP.mcpack")"
+case "$out" in
+  "ok "*) pass "riftal_effects_RP.mcpack holds the pit's 11 sound ids as 2D ambient sounds, every definition has its files, no .ogg is unused and no amb, crowd or machine id remains (${out#ok })" ;;
+  *) fail "riftal_effects_RP.mcpack sounds: $out" ;;
+esac
 
 # Generated packs the checks above must refuse: a cloud map with one cloud
 # pixel in it, the clay kiln's blocks.json put back in the studio pack, and the
-# studio pack without the cube's render controller.
+# studio pack without the cube's render controller, the effects pack with a
+# sound no definition names, and with a definition whose file is gone.
 "$py" -I - "$SRC" "$DIR/check-icons.py" "$fix" <<'PY'
 import importlib.util, sys, zipfile
 sys.dont_write_bytecode = True
@@ -459,6 +509,10 @@ variant("bbstudio_RP.mcpack", sys.argv[3] + "/kiln.mcpack",
         {"blocks.json": b'{"format_version": "1.21.40", "bbstudio:clay_kiln": {"sound": "stone"}}'})
 variant("bbstudio_RP.mcpack", sys.argv[3] + "/nocontroller.mcpack", {},
         drop=("render_controllers/riftal_cube.render_controllers.json",))
+variant("riftal_effects_RP.mcpack", sys.argv[3] + "/unusedsound.mcpack",
+        {"sounds/riftal/pit/spare.ogg": b"OggS"})
+variant("riftal_effects_RP.mcpack", sys.argv[3] + "/nosound.mcpack", {},
+        drop=("sounds/riftal/pit/hum_top.ogg",))
 PY
 
 out="$(clouds_check "$fix/cloudy.mcpack")"
@@ -478,6 +532,18 @@ if [ "$out" = "render controller controller.render.bbstudio.riftal_cube is missi
   pass "the cube check refuses a pack without the cube's render controller, saying '$out'"
 else
   fail "the cube check on a pack without the cube's render controller said: $out"
+fi
+out="$(sounds_check "$fix/unusedsound.mcpack")"
+if [ "$out" = "sounds/riftal/pit/spare.ogg is named by no definition" ]; then
+  pass "the sound check refuses a pack holding an unused sound, saying '$out'"
+else
+  fail "the sound check on a pack holding an unused sound said: $out"
+fi
+out="$(sounds_check "$fix/nosound.mcpack")"
+if [ "$out" = "riftal.hum.top names sounds/riftal/pit/hum_top.ogg, which the pack lacks" ]; then
+  pass "the sound check refuses a definition whose file is gone, saying '$out'"
+else
+  fail "the sound check on a definition whose file is gone said: $out"
 fi
 
 # A pack whose contents changed needs a higher version than the one at the git
