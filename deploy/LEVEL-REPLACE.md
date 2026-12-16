@@ -383,7 +383,9 @@ level at its first start and needs nothing here. For the rest, in one announced 
 2. Do steps 3 and 4 with the new tag's `/etc/riftal/levels/pit` as the source (Production, below;
    `riftal_smoke_level_pit` on the dev stack).
    Step 4 must print the new lock's `content_sha256`, `5147249d6f6ed0ec8282f556ba9f1a6e818572180a318230506489f9cb1f54d8`.
-3. Start the new tag, not the old one (step 5), then step 6.
+3. Start the new tag from its own tree, as `ROLLOUT.md` step 4 does (`dcf up -d mysql backup instance`),
+   not with step 5: `docker start` reruns the container as it was, which is the old tag's.
+   Then step 6.
 
 **What it loses.** The whole `worlds/pit` folder is replaced, so everything stored in it is gone:
 every block changed since the last seed (mines come back freshly built), anything saved in the level's containers and entities, and `level.dat` (time, weather,
@@ -392,35 +394,49 @@ Nothing outside the folder is touched: `players/`, `plugin_data/` and the shared
 (balances, stash and vault slots, ranks) stay as they are, so a stash is not lost with the
 level. A saved position that stood on a former letter block is in the air in the new level.
 
-**Going back.** Every return to the earlier tag, with the new level kept or put back, starts
-with one step, and it comes first. The new tag's `RiftalLogo` `config.yml` has no `variant` key.
-The earlier plugin requires one and refuses to enable on it, and a plugin that fails to enable
-takes the whole server down. The earlier tag's start script does not remove the file, so
-with the instance stopped, and before Rollback's step 5 (the `docker start`) or any other start of
-the earlier tag, remove that one file from the instance's volume, as uid 1000:
+**Going back.** Once the new tag has run, do not use step 5: `docker start "$INSTANCE"` reruns the
+container as it was, which is now the new tag's, and it writes a `RiftalLogo` `config.yml` with
+no `variant` key again. The earlier plugin requires that key and refuses to enable without it, a
+plugin that fails to enable takes the whole server down, and the earlier tag's start script does
+not remove the file. In this order:
 
-```sh
-docker run --rm -m 1g --cpus 1 --user 1000:1000 -v "$VOL":/data mysql:8 \
-  bash -c 'rm -f /data/plugin_data/RiftalLogo/config.yml'
-```
+1. Stop the new tag's instance and `feedback` as `ROLLOUT.md` "The way back" does, and read the
+   `backup` log until its last run has ended (its `pruning` lines, or a `failed` line, and no
+   `dumping database` after it).
+2. If the level goes back too, put it back now, by Rollback above: before any instance started on
+   the new level, rename `.replaced-pit-<stamp>` back, which loses nothing; after one ran, rename
+   it back or extract the zone from the step 2 set, and what happened on the new level is lost in
+   the same way. Skip this to let the new level stay: the earlier tag then runs on a pit with no
+   letters and its logo off.
+3. Last, remove the `RiftalLogo` file from the instance's volume, as uid 1000:
 
-The earlier plugin then saves its own `config.yml`, with the logo off. Do not start the earlier
-tag until this is done.
+   ```sh
+   docker run --rm -m 1g --cpus 1 --user 1000:1000 -v "$VOL":/data mysql:8 \
+     bash -c 'rm -f /data/plugin_data/RiftalLogo/config.yml'
+   ```
 
-- **The new level may stay.** With the file removed, the earlier tag runs on a pit with no
-  letters and its logo off. Rolling the tag back alone is enough then.
-- **To put the level back too,** by Rollback above: before any instance started on the new level,
-  rename `.replaced-pit-<stamp>` back, which loses nothing; after one ran, rename it back or
-  extract the zone from the step 2 set, and what happened on the new level is lost in the same
-  way. Remove the file first, then start (step 5).
+4. Bring the earlier tag up from its own tree, in the form `ROLLOUT.md` "The way back" uses:
+
+   ```sh
+   dcf stop -t 10 backup
+   cd "$OLD"
+   dcf up -d mysql backup instance feedback
+   ```
+
+   The earlier plugin saves its own `config.yml`, with the logo off.
+
+Any further start of the new tag means step 3 again before the earlier tag is started. With step 3
+done, rolling the tag back alone is enough for the level to stay.
+
 - **A `TAG SWAP` from the rollback rehearsal does not cover this release.**
   `level-venue.sh` (`release`, about lines 511 to 513) builds the earlier image with this tree's
   `images/release/start-release.sh`, which removes the file, while the real earlier tag's does not.
-- **`riftal-deploy.sh` `go` and `back` are not used for this release.** `classify` strips the
-  hash from each level in the image's `org.riftal.levels` label before comparing (line 178), so
-  a changed level still classes green. Nothing in the script replaces a level, and `back` and the
-  automatic return after a failed start (`swap_back`) only bring the other tree up, with no step
-  that removes the file.
+- **`riftal-deploy.sh` `go` and `back` are put on and taken off by hand for this release.** The
+  `org.riftal.levels` label is `<zone>=<content_sha256>:<tree_sha256>` (`release-image.sh`) and
+  `classify` (line 178) strips only the tree hash, so the changed pit content hash classes the
+  release RED, and `go` and `back` both refuse a release that is not green
+  (`riftal-deploy-selftest.sh`, "the levels differ"). The automatic return belongs to a `go` that
+  got as far as starting the new tag, so it does not happen here either.
 
 ## Production
 
