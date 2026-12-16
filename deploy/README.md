@@ -1122,7 +1122,9 @@ self-test pins both.
 
 **The logo cube.** `bbstudio_RP.mcpack` carries one logo model, the client entity
 `bbstudio:riftal_cube` with its geometry, animations, texture and render
-controller, and no spawn egg. The self-test refuses the pack when any file that
+controller, and no spawn egg. Its texture is the accepted lighter recolour of the
+studio's export, not the export byte for byte: four stone colours are lighter and
+every alpha value is the export's. The self-test refuses the pack when any file that
 entity names is missing, when its identifier is another, or when a `riftal_logo`
 file is still in it. A repack lists the members in name order with the fixed
 timestamp 2026-01-01 05:30, mode 0644 and default deflate, which rebuilds the same
