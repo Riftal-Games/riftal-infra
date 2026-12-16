@@ -31,13 +31,11 @@ PROJECT_ARGS=()
 [ -z "$PROJECT" ] || PROJECT_ARGS=(-p "$PROJECT")
 LOCKED=0 CLASS=green LOG=/dev/null
 REASONS=()
-
 say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
 stop_run() { say "STOP: $*"; exit 1; }
 usage() { echo 'usage: riftal-deploy.sh status | plan <tag> [--tree <dir>] | go <tag> [--now] [--tree <dir>] | back' >&2; exit 2; }
 tail_log() { tail -n "$2" "$1" 2>/dev/null | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/x.x.x.x/g' | cut -c1-160 | sed 's/^/    /'; }
 polls() { echo $((($1 + POLL - 1) / POLL)); }
-
 # $1 a tree, then compose arguments.
 dcf() {
   local tree="$1"
@@ -52,7 +50,6 @@ restarts() { docker inspect --format '{{.RestartCount}}' "$1" 2>/dev/null; }
 # attach returns only when the container exits, so a line that does not stop it
 # is cut off after $3 seconds.
 console() { printf '%s\n' "$2" | timeout "$3" docker attach --sig-proxy=false "$1" >/dev/null 2>&1; }
-
 lock_take() {
   { mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"; } || stop_run "cannot create the state directory"
   mkdir "$STATE_DIR/lock" 2>/dev/null || stop_run "another run holds the lock (process $(cat "$STATE_DIR/lock/pid" 2>/dev/null || echo unknown)); nothing changed"
@@ -62,7 +59,6 @@ lock_take() {
 }
 trap '[ "$LOCKED" != 1 ] || rm -rf "$STATE_DIR/lock"' EXIT
 trap 'LOCKED=2; stop_run "interrupted; the lock is kept, read status before another run"' INT TERM HUP
-
 # Sets CUR_ID, CUR_TAG and CUR_TREE from the one instance container.
 current() {
   local ids wd filters=(--filter label=com.docker.compose.service=instance)
@@ -77,8 +73,8 @@ current() {
   [ -n "$CUR_TAG" ] && [ -d "$CUR_TREE" ] || stop_run "cannot read the running tag and its tree"
 }
 
-# $1 a container. The larger of the status answer's player count and the log's
-# joins less leaves. A server that answers nothing counts as one player.
+# The larger of the status answer's count and the log's joins less leaves; no
+# answer counts as one player.
 players_on() {
   local c="$1" out joins leaves log_n line fields
   [ "$(docker inspect --format '{{.State.Running}}' "$c" 2>/dev/null)" = true ] || { echo 0; return; }
@@ -92,7 +88,6 @@ players_on() {
   echo $((fields[4] > log_n ? fields[4] : log_n))
 }
 
-# $1 a container. Succeeds once it has been at zero for IDLE_SECONDS.
 wait_empty() {
   local need i zero=0
   need="$(polls "$IDLE_SECONDS")"
@@ -108,7 +103,6 @@ wait_empty() {
   return 1
 }
 
-# $1 seconds, then a command. Succeeds when the command does, polling every POLL.
 wait_for() {
   local i n
   n="$(polls "$1")"; shift
@@ -122,18 +116,23 @@ wait_for() {
 # its `complete at` or `failed` line.
 backup_idle() { ! dcf "$1" logs --no-color backup 2>&1 | awk '/dumping database/{b=1} /complete at|run at .* failed/{b=0} END{exit !b}'; }
 healthy() { [ "$(health "$1")" = healthy ]; }
-worker_up() { dcf "$NEW_TREE" logs --no-color --no-log-prefix feedback 2>&1 | grep -q 'webhook read'; }
+worker_up() { local log; log="$(dcf "$NEW_TREE" logs --no-color --no-log-prefix feedback 2>&1)"; grep -q 'webhook read' <<<"$log"; }
 
-# $1 a tree, $2 an instance container. The game's own `stop`, then exit 0 and the
-# core's closing line. A server that never reached Done holds no world, so its
-# container is stopped as one.
+# $1 a tree, $2 an instance container, $3 set on the way back. The game's own
+# `stop`, then exit 0 and the core's closing line. A server that never reached
+# Done holds no world, and one on the way back may have crashed or been parked
+# and not hear a console, so those containers are stopped as containers. Logs are
+# captured before grep: a match that ends the pipe early fails docker under pipefail.
 stop_game() {
-  local t1
+  local t1 log
   [ "$(docker inspect --format '{{.State.Running}}' "$2" 2>/dev/null)" = true ] || return 0
-  docker logs "$2" 2>&1 | grep -q '\]: Done (' || { dcl "$1" stop instance; return 0; }
+  log="$(docker logs "$2" 2>&1)"
+  if [ -n "${3:-}" ] || ! grep -q '\]: Done (' <<<"$log"; then dcl "$1" stop -t 120 instance; return 0; fi
   t1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   console "$2" stop 180
-  [ "$(timeout 120 docker wait "$2" 2>/dev/null)" = 0 ] && docker logs --since "$t1" "$2" 2>&1 | grep -qF 'Stopping other threads'
+  [ "$(timeout 120 docker wait "$2" 2>/dev/null)" = 0 ] || return 1
+  log="$(docker logs --since "$t1" "$2" 2>&1)"
+  grep -qF 'Stopping other threads' <<<"$log"
 }
 
 # $1 red or amber, $2 why. A class only rises.
@@ -221,7 +220,7 @@ swap_back() {
   wait_for "$BACKUP_WAIT_SECONDS" backup_idle "$1" || { say "a backup copy is still running, nothing stopped"; return 1; }
   dcl "$1" stop feedback
   c="$(dcf "$1" ps -q instance 2>/dev/null)"
-  if [ -n "$c" ] && ! stop_game "$1" "$c"; then
+  if [ -n "$c" ] && ! stop_game "$1" "$c" back; then
     say "the game did not stop cleanly; it is left as it is"
     return 1
   fi
@@ -265,13 +264,10 @@ resolve_new() {
   [ -r "$SECRETS" ] || stop_run "the secrets file cannot be read"
 }
 
-# $1 a tag, then --now and --tree <dir>.
 parse_release_args() {
   [ $# -ge 1 ] || usage
-  NEW_TAG="$1"
+  NEW_TAG="$1" NOW=0 TREE_ARG=""
   shift
-  NOW=0
-  TREE_ARG=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --now) NOW=1 ;;
@@ -338,7 +334,7 @@ step_set() {
 step_grants() {
   local g="$STATE_DIR/grants" t
   for t in "$CUR_TAG" "$NEW_TAG"; do
-    docker run --rm --network none "$OPS_IMAGE:$t" cat /opt/riftal/sql/grants.sql >"$g-$t.sql" 2>/dev/null || restore_old "the grants of $t cannot be read"
+    docker run --rm -m 256m --cpus 1 --network none "$OPS_IMAGE:$t" cat /opt/riftal/sql/grants.sql >"$g-$t.sql" 2>/dev/null || restore_old "the grants of $t cannot be read"
   done
   (cd "$NEW_TREE" && INSTANCE_IMAGE="$IMAGE" INSTANCES_DIR=instances bash deploy/grants-revoke-check.sh "$g-$NEW_TAG.sql" "$NEW_TAG" "$CUR_TAG=$g-$CUR_TAG.sql") >"$STATE_DIR/grants.log" 2>&1 \
     || { tail_log "$STATE_DIR/grants.log" 3; restore_old "the grants check refuses"; }
@@ -397,7 +393,7 @@ cmd_status() {
   local sets
   current
   sets="$(docker run --rm -m 1g --cpus 1 --network none -v "$SETS_VOLUME":/backups:ro "$OPS_IMAGE:$CUR_TAG" \
-    sh -c 'ls -1 /backups | grep -E "^[0-9]{8}T" | sort | tail -n 1' 2>/dev/null)"
+    sh -c 'ls -1 /backups | grep -E "^[0-9]{8}T[0-9]{6}Z$" | sort | tail -n 1' 2>/dev/null)"
   say "current $CUR_TAG, previous $(cut -d' ' -f1 "$STATE_DIR/previous" 2>/dev/null || echo none)"
   say "instance $(health "$CUR_ID"), restarts $(restarts "$CUR_ID"), players on $(players_on "$CUR_ID")"
   say "last saved set ${sets:-unreadable}"

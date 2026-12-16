@@ -47,7 +47,7 @@ case "$1" in
     [ -d "$D/tags/${img##*:}" ] || exit 1
     [ "${img%%:*}" != riftal/backup ] || ! ctl "no-ops-${img##*:}" || exit 1
     [ -z "$key" ] || cat "$D/tags/${img##*:}/$key" 2>/dev/null || true ;;
-  logs) cat "$I/log" "$C/extra-$(tag)" 2>/dev/null || true ;;
+  logs) : >>"$C/extra-$(tag)"; cat "$I/log" "$C/extra-$(tag)" ;;
   exec)
     n="$(pop ping-seq || val ping)"
     [ -n "$n" ] || exit 1
@@ -56,11 +56,12 @@ case "$1" in
     read -r line
     case "$line" in
       stop)
+        ctl "deaf-$(tag)" && exit 0
         ev game-stop; echo false >"$I/running"
         if ctl unclean; then echo 1 >"$I/exit"; else echo 0 >"$I/exit"; echo "Stopping other threads" >>"$I/log"; fi ;;
       say*) ev say ;;
     esac ;;
-  wait) cat "$I/exit" ;;
+  wait) ctl "deaf-$(tag)" && { echo 124; exit 0; }; cat "$I/exit" ;;
   run)
     case "$*" in
       *RiftalItems.phar*)
@@ -200,17 +201,15 @@ case_() { world; eval "$1"; deploy $2; }
 
 GO="custody stop-worker game-stop stop-backup set grants migrate up:$NEW worker-up"
 UP="custody stop-worker game-stop stop-backup set grants migrate up:$NEW"
-BACK_OLD="stop-worker game-stop stop-backup up:$OLD"
+BACK_OLD="stop-worker stop-parked stop-backup up:$OLD"
 T="tags/$NEW"
 NT='$FAKE/release-$NEW/deploy/production/compose.yaml'
-
 case_ : "plan $NEW"
 outcome "plan: a green release is classed and changes nothing" 0 "class GREEN" ""
 check "plan: GREEN although every phar digest, level hash and commit differs" bash -c \
   'for l in org.riftal.phars org.riftal.levels org.riftal.game-commit org.riftal.infra-commit; do ! cmp -s "$1/tags/$2/$l" "$1/tags/$3/$l" || exit 1; done' _ "$FAKE" "$OLD" "$NEW"
 case_ : status
 check "status: the current and previous tag, health, players and the last set" has "current $OLD, previous none.*healthy.*players on 0.*20261216T000000Z"
-
 case_ : "go $NEW"
 outcome "go: a green release runs every step in order" 0 "DONE $NEW, previous $OLD, set 20261216T010203Z" "$GO"
 check "go: records the previous tag, releases the lock, runs the new tag" bash -c \
@@ -218,7 +217,6 @@ check "go: records the previous tag, releases the lock, runs the new tag" bash -
 case_ 'mkdir "$FAKE/state/lock"' "go $NEW"
 outcome "go: refuses while another run holds the lock, and leaves it" 1 "another run holds the lock" ""
 check "go: the other run's lock is still there" test -d "$FAKE/state/lock"
-
 # $1 a name, $2 a class, $3 a pattern, $4 a command that changes the fake.
 refused() { case_ "$4" "go $NEW"; outcome "go refuses $2: $1" 1 "class $2.*$3" ""; }
 refused "the core differs" RED "core image differs" "echo core2 >\"\$FAKE/$T/org.riftal.core-image\""
@@ -241,7 +239,6 @@ for c in "$OLD:running tag already" "latest:not a plain tag" "2026-01-01-nothing
   case_ : "go ${c%%:*}"
   outcome "go refuses a tag: ${c#*:}" 1 "${c#*:}" ""
 done
-
 case_ 'echo 1 >"$FAKE/ctl/ping"' "go $NEW"
 outcome "go gives up on a server that stays occupied, and releases the lock" 1 "not empty within" ""
 check "go: no lock is left" test ! -e "$FAKE/state/lock"
@@ -249,6 +246,8 @@ case_ 'echo "[1] x logged in with entity id 3" >"$FAKE/ctl/extra-$OLD"' "go $NEW
 outcome "go: the log says someone is on while the status answer says nobody" 1 "not empty within" ""
 case_ 'rm "$FAKE/ctl/ping"' "go $NEW"
 outcome "go: a status answer that never comes counts as someone on" 1 "not empty within" ""
+case_ 'awk "BEGIN { for (i = 0; i < 12000; i++) print \"filler line of server log \" i }" >>"$FAKE/inst/log"' "go $NEW"
+outcome "go: a log far past Done still gets the console stop" 0 DONE "$GO"
 case_ 'printf "[1] a logged in with entity id 3\n[2] a left the game\n" >"$FAKE/ctl/extra-$OLD"' "go $NEW"
 outcome "go: a join and its leave are nobody" 0 DONE "$GO"
 case_ 'printf "1\n0\n1\n0\n0\n" >"$FAKE/ctl/ping-seq"; export RIFTAL_DEPLOY_GIVE_UP_SECONDS=40' "go $NEW"
@@ -257,7 +256,6 @@ case_ 'printf "0\n1\n0\n1\n0\n1\n0\n1\n" >"$FAKE/ctl/ping-seq"; export RIFTAL_DE
 outcome "go: a player in between starts the wait again" 1 "not empty within" ""
 case_ 'echo 2 >"$FAKE/ctl/ping"' "go $NEW --now"
 outcome "go --now: says one line, waits and goes with players on" 0 DONE "say $GO"
-
 # $1 a name, $2 a ctl file, $3 a pattern, $4 the events.
 ctlfail() { case_ "touch \"\$FAKE/ctl/$2\"" "go $NEW"; outcome "go: $1" 1 "$3" "$4"; }
 ctlfail "a custody alert stops before anything is stopped" custody-alert "custody check did not pass" custody
@@ -276,6 +274,7 @@ check "go: the old tag runs again and no previous is kept" bash -c '[ "$(cat "$1
 broken "a way back that fails is tried once" "$UNHEALTHY; echo unhealthy >\"\$FAKE/ctl/health-\$OLD\"" "nothing more is tried" "$UP $BACK_OLD"
 broken "a parked new tag is stopped as a container, not by console" "$UNHEALTHY; touch \"\$FAKE/ctl/nodone-\$NEW\"" "old tag is healthy" "$UP stop-worker stop-parked stop-backup up:$OLD"
 broken "after a join on the new tag nothing goes back by itself" "$UNHEALTHY; echo '[1] x logged in with entity id 4' >\"\$FAKE/ctl/extra-\$NEW\"" "a player has joined" "$UP"
+broken "a new tag that logged Done and never hears stop comes back to the old tag" "$UNHEALTHY; touch \"\$FAKE/ctl/deaf-\$NEW\"" "old tag is healthy" "$UP $BACK_OLD"
 broken "a game that fails during the watch goes back once" 'printf "healthy\nunhealthy\n" >"$FAKE/ctl/health-seq-$NEW"' "watch saw.*old tag is healthy" "$UP worker-up $BACK_OLD"
 broken "boot check: LOADS fails" 'touch "$FAKE/ctl/loads-fail"' "does not pass LOADS.*old tag is healthy" "$UP $BACK_OLD"
 broken "boot check: no closed dev gate line" 'touch "$FAKE/ctl/nogate-$NEW"' "dev gate line.*old tag is healthy" "$UP $BACK_OLD"

@@ -1369,11 +1369,13 @@ images loaded and the new tag's tree extracted (`--tree <dir>`, else
   boot checks, worker, five minutes of watching.
 - `back`: the previous tag, GREEN only.
 
-Players on is the larger of the status answer and the log's joins less leaves, and
-a server that answers nothing counts as one. A new tag that is unhealthy or fails
-its boot checks goes back once by itself if nobody has joined. Before the stop,
-nothing has changed. A game that will not stop cleanly, no complete set or a
-refused grants check starts the old tag again once. A failed migration is left as
-it is, with no start and no restore. After a join, or a failed worker, it stops
-and says so. It never kills the game, removes a volume, uses `--remove-orphans`,
-restarts Docker or uses sudo, and a run killed midway keeps its lock.
+Run it detached (`tmux`): a dropped ssh session between the stop and the start would
+leave the game down. Players on is the larger of the status answer and the log's joins
+less leaves, and no answer counts as one. Someone who joins and drops before spawning
+leaves a join and no leave, so the count stays at one until a restart. A new tag that
+fails its boot checks goes back once by itself if nobody has joined, its container
+stopped as a container since a crashed one cannot hear `stop`. A game that will not
+stop cleanly, no complete set or a refused grants check starts the old tag again once.
+A failed migration is left as it is, with no start and no restore. After a join, or a
+failed worker, it stops and says so. It never kills the game, removes a volume, uses
+`--remove-orphans`, restarts Docker or uses sudo, and a killed run keeps its lock.
