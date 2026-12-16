@@ -1334,3 +1334,32 @@ without the 9,000 character box, and `/ask` and `/feedback <text>` as they were 
 this update. A restore of the set from step 2 is only for damaged data, and only until
 the first player has joined; after that it is Nasir's call (When a restore is a
 rollback).
+
+## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
+
+`deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
+script for the service user, with each condition a person read for turned into a
+refusal (riftal-infra#1826). It is carried in the ops image and has only run
+against a fake `docker`. Until Nasir says yes it is installed nowhere, and the
+steps above stay the way to update. It needs the images loaded and the new tag's
+tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home).
+
+- `status`: running and previous tag, health, players on, last set.
+- `plan <tag>`: changes nothing. GREEN is the same migrations, grants, item list,
+  core, levels, MySQL digest, secret names, and compose files and instance
+  definitions apart from the tag. AMBER is changed migrations, grants or item
+  list. RED is anything else. `go` takes GREEN only.
+- `go <tag>`: lock, plan, an empty server (60 seconds at zero, 30 minutes at
+  most; `--now` says one chat line and waits 60 seconds), custody check, worker
+  stopped, game stopped by `stop`, one set, grants check, migrate, start, health,
+  boot checks, worker, five minutes of watching.
+- `back`: the previous tag, GREEN only.
+
+Players on is the larger of the status answer and the log's joins less leaves, and
+a server that answers nothing counts as one. A new tag that is unhealthy or fails
+its boot checks goes back once by itself if nobody has joined. Before the stop,
+nothing has changed. A game that will not stop cleanly, no complete set or a
+refused grants check starts the old tag again once. A failed migration is left as
+it is, with no start and no restore. After a join, or a failed worker, it stops
+and says so. It never kills the game, removes a volume, uses `--remove-orphans`,
+restarts Docker or uses sudo, and a run killed midway keeps its lock.

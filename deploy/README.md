@@ -1005,7 +1005,7 @@ three labels equal the release image's and the two others match their forms,
 that the release image's `org.riftal.backup-image` is the ops image's id, that
 its command is `backup-loop.sh`, that it is `ubuntu:24.04`, that an untracked
 `deploy/*.md` is not in it, and that `HOST_SCRIPTS` is ADR 045's 13,
-`wipe-lib.sh`, `rare-census.sh` and `feedback-report.sh`. It checks that `/opt/riftal/feedback-worker` holds the tracked
+`wipe-lib.sh`, `rare-census.sh`, `feedback-report.sh` and `riftal-deploy.sh`. It checks that `/opt/riftal/feedback-worker` holds the tracked
 files of `images/feedback-worker` but its tests and self-test, and a `vendor/`
 of exactly the packages `composer.lock` names for production, root-owned and
 read-only to `pocketmine`, with no test file, key or webhook, that its label is
@@ -1164,11 +1164,11 @@ container on it never runs without an explicit command, which replaces that
 default. All of it is owned by root,
 scripts 0555, other files 0444, directories 0755.
 
-- `/opt/riftal/ops/`, which mirrors this repository's paths: the 16 scripts of
+- `/opt/riftal/ops/`, which mirrors this repository's paths: the 17 scripts of
   `HOST_SCRIPTS` (`deploy/backup.sh`, `backup-loop.sh`, `restore.sh`, `wipe.sh`,
   `wipe-volumes.sh`, `wipe-check.sh`, `wipe-lib.sh`, `binlog-check.sh`,
   `custody-alert-check.sh`, `grants-revoke-check.sh`, `write-latency-probe.sh`,
-  `write-latency-check.sh`, `rare-census.sh`, `feedback-report.sh`,
+  `write-latency-check.sh`, `rare-census.sh`, `feedback-report.sh`, `riftal-deploy.sh`,
   `migrations/run-migrations.sh` and `images/loads-check.sh`), `deploy/write-latency-probe.php`, every
   `deploy/*.md` that git tracks at the commit (an untracked file is never
   carried), `migrations/README.md`, `images/README.md` and

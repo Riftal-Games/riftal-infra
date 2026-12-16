@@ -124,7 +124,7 @@ HOST_SCRIPTS=(
   deploy/wipe-volumes.sh deploy/wipe-check.sh deploy/wipe-lib.sh deploy/binlog-check.sh
   deploy/custody-alert-check.sh deploy/grants-revoke-check.sh
   deploy/write-latency-probe.sh deploy/write-latency-check.sh deploy/rare-census.sh
-  deploy/feedback-report.sh
+  deploy/feedback-report.sh deploy/riftal-deploy.sh
   migrations/run-migrations.sh images/loads-check.sh
 )
 
@@ -151,6 +151,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/secrets-check.sh deploy/secrets-selftest.sh
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
   deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
+  deploy/riftal-deploy-selftest.sh
 )
 
 # The composer that installs the feedback worker's vendor/. Its hash is the one
