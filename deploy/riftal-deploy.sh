@@ -342,8 +342,9 @@ step_grants() {
 }
 # No restore follows a failure here: ROLLOUT.md, "A migration that fails partway".
 step_migrate() {
-  local log="$STATE_DIR/migrate.log" mysql rc end
-  end="the set is $SET_NAME. To start $CUR_TAG again: cd $CUR_TREE && docker compose ${PROJECT_ARGS[*]} --env-file $SECRETS -f deploy/production/compose.yaml -f deploy/production/feedback.compose.yaml up -d mysql backup instance feedback. Do not use back, its previous tag is an older release."
+  local log="$STATE_DIR/migrate.log" mysql rc end start
+  start="cd $CUR_TREE && docker compose ${PROJECT_ARGS[*]} --env-file $SECRETS -f deploy/production/compose.yaml -f deploy/production/feedback.compose.yaml up -d mysql backup instance feedback"
+  end="the set is $SET_NAME. $CUR_TAG can be started again, unless a migration itself failed (ROLLOUT.md, \"A migration that fails partway\"), with this command:"$'\n'"    $start"$'\n'"  Do not use back, its previous tag is an older release."
   mysql="$(dcf "$NEW_TREE" ps -q mysql 2>/dev/null)"
   dcf "$NEW_TREE" run --rm -T migrate >"$log" 2>&1
   rc=$?

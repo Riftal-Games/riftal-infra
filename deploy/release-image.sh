@@ -151,7 +151,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/secrets-check.sh deploy/secrets-selftest.sh
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
   deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
-  deploy/riftal-deploy-selftest.sh
+  deploy/riftal-deploy-selftest.sh deploy/deploy-rehearsal.sh deploy/deploy-rehearsal-selftest.sh
 )
 
 # The composer that installs the feedback worker's vendor/. Its hash is the one

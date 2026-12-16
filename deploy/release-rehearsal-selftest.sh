@@ -137,6 +137,12 @@ cp "$STUB_REPORT" "$3/report.txt"
 printf 'rollback %s %s mysql=%s\n' "${1##*/}" "${2##*/}" "$MYSQL_IMAGE" >>"$STUB_LOG"
 exit "${STUB_RB:-0}"
 STUB
+cat >"$TMP/deploy" <<'STUB'
+mkdir -p "$2"
+printf 'deploy %s\n' "${1##*/}" >>"$STUB_LOG"
+[ "${STUB_DEPLOY:-0}" = 0 ] || exit "$STUB_DEPLOY"
+[ "${STUB_NO_RESULT:-}" = 1 ] || printf 'riftal-deploy.sh, t0 to t1: GREEN\n' >"$2/result"
+STUB
 chmod +x "$TMP/bin/docker"
 fixture refs N_R=riftal/pocketmine-mp:t1 N_B=riftal/backup:t1 \
   P_R=riftal_smoke_prev/pocketmine-mp:t0 P_B=riftal_smoke_prev/backup:t0
@@ -149,6 +155,7 @@ rehearse() {
   STATUS=0
   PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_REPORT="${REPORT_FIXTURE:-$TMP/rb-pass}" \
     SELFTEST_SCRIPT="$TMP/selftest" ROLLBACK_SCRIPT="$TMP/rollback" TRANSFER_SCRIPT="$TMP/transfer" \
+    DEPLOY_REHEARSAL_SCRIPT="$TMP/deploy" \
     bash "$DIR/release-rehearsal.sh" "$1" >"$TMP/out" 2>&1 || STATUS=$?
 }
 # $1 name, $2 the wanted status, $3 text the output must hold.
@@ -165,6 +172,10 @@ logged "rollback n p mysql=mysql@sha256:" && pass "rollback runs from N to N-1 o
 logged "image rm riftal_smoke_prev/pocketmine-mp:t0" && pass "N-1 is removed" || fail "N-1 was left"
 grep '^image rm' "$TMP/log" | grep -q 'riftal/' && fail "N was removed" || pass "N is not removed"
 logged "run --rm -m 1g --cpus 1 --network none --entrypoint php riftal/pocketmine-mp:t1" && pass "the notice is read with no network from N" || fail "notice read flags"
+ran "the deployer's result line is in the release record" 0 "  riftal-deploy.sh, t0 to t1: GREEN"
+[ "$(grep -n '^rollback \|^deploy ' "$TMP/log" | cut -d: -f2 | cut -d' ' -f1 | tr '\n' ' ')" = "rollback deploy " ] \
+  && pass "the deployer rehearsal runs after the rollback, once" || fail "deploy rehearsal order: $(cat "$TMP/log")"
+logged "deploy refs" && pass "the deployer rehearsal is given the refs file" || fail "deploy rehearsal not given the refs"
 
 STUB_RB=2 REPORT_FIXTURE="$TMP/rb-coupled" rehearse "$TMP/refs"
 ran "a coupled pair passes as the restore path" 0 "RESTORE PATH"
@@ -172,6 +183,14 @@ STUB_RB=1 REPORT_FIXTURE="$TMP/rb-fail" rehearse "$TMP/refs"
 ran "a failed rollback fails the rehearsal" 1 "step 5 failed"
 STUB_RB=2 REPORT_FIXTURE="$TMP/rb-refused" rehearse "$TMP/refs"
 ran "another refusal fails the rehearsal" 1 "step 5 failed"
+STUB_DEPLOY=1 rehearse "$TMP/refs"
+ran "a failing deployer rehearsal fails the rehearsal" 1 "riftal-deploy.sh failed on the throwaway stack"
+grep -q 'RELEASE REHEARSAL PASS' "$TMP/out" && fail "a pass was printed after a failed deployer rehearsal" || pass "no pass is printed after a failed deployer rehearsal"
+logged "image rm riftal_smoke_prev/" && pass "N-1 is removed after a failed deployer rehearsal" || fail "N-1 was left after a failed deployer rehearsal"
+STUB_NO_RESULT=1 rehearse "$TMP/refs"
+ran "a deployer rehearsal with no result line fails the rehearsal" 1 "wrote no result line"
+STUB_RB=1 REPORT_FIXTURE="$TMP/rb-fail" rehearse "$TMP/refs"
+logged "deploy " && fail "the deployer rehearsal ran after a failed rollback" || pass "the deployer rehearsal does not run after a failed rollback"
 STUB_SELFTEST=1 rehearse "$TMP/refs"
 ran "a failed production list fails the rehearsal" 1 "pass list failed"
 logged "rollback " && fail "rollback ran after a failed production list" || pass "nothing runs after a failed production list"
@@ -275,7 +294,7 @@ logged "--network container:abc" && logged "/refused-login.js v26.70 RiftalRefus
 expect "a live read fails on another advertised address" refuse reads "${yml/127.0.0.1/10.0.0.9}" "$TMP/client"
 expect "a live read fails on a client that got in" refuse reads "$yml" "$TMP/client-in"
 grep -qE -- '--privileged|--device|--cap-add|--network[= ]host|--pid[= ]host| -p |--publish' \
-  "$DIR/release-rehearsal.sh" "$DIR/release-rehearsal-lib.sh" \
+  "$DIR/release-rehearsal.sh" "$DIR/release-rehearsal-lib.sh" "$DIR/deploy-rehearsal.sh" \
   && fail "a forbidden docker flag is named" || pass "no privileged, device, capability, host namespace or publish flag"
 
 if [ "$FAILURES" -ne 0 ]; then

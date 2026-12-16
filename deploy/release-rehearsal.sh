@@ -7,9 +7,11 @@
 #
 # It prints N's transfer-images.sh save record, reads step 3's notice from N's
 # image, runs alpha-selftest.sh --production on N (steps 2, 4, 6 and 7 and
-# criterion 2) and rollback-check.sh from N to N-1 (step 5). Nothing is pushed or
-# uploaded, and the only pull is the compose's MySQL by digest. N stays on the
-# daemon; N-1, under riftal_smoke_prev/, is removed with everything else.
+# criterion 2) and rollback-check.sh from N to N-1 (step 5), then runs
+# riftal-deploy.sh on a throwaway production stack of N-1 (deploy-rehearsal.sh).
+# Nothing is pushed or uploaded, and the only pull is the compose's MySQL by
+# digest. N stays on the daemon; N-1, under riftal_smoke_prev/, is removed with
+# everything else.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,6 +22,7 @@ ROOT="$(cd "$DIR/.." && pwd)"
 SELFTEST_SCRIPT="${SELFTEST_SCRIPT:-$DIR/alpha-selftest.sh}"
 ROLLBACK_SCRIPT="${ROLLBACK_SCRIPT:-$DIR/rollback-check.sh}"
 TRANSFER_SCRIPT="${TRANSFER_SCRIPT:-$DIR/transfer-images.sh}"
+DEPLOY_REHEARSAL_SCRIPT="${DEPLOY_REHEARSAL_SCRIPT:-$DIR/deploy-rehearsal.sh}"
 SCRATCH=""
 
 die() {
@@ -97,9 +100,14 @@ main() {
   outcome="$(rollback_outcome "$status" "$SCRATCH/evidence/report.txt")" || die "step 5 failed: ${outcome#::error::}"
   printf '%s\n' "$outcome"
 
+  section "riftal-deploy.sh on a throwaway production stack of N-1"
+  bash "$DEPLOY_REHEARSAL_SCRIPT" "$refs" "$SCRATCH/deploy" || die "riftal-deploy.sh failed on the throwaway stack, read the log above"
+  [ -s "$SCRATCH/deploy/result" ] || die "deploy-rehearsal.sh wrote no result line"
+
   printf '\nRELEASE REHEARSAL PASS: %s on runner %s\n' "$n_r" "${RUNNER_NAME:-unknown}"
   sed 's/^/  /' "$SCRATCH/n/record"
   printf '  %s\n' "$outcome"
+  printf '  %s\n' "$(cat "$SCRATCH/deploy/result")"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
