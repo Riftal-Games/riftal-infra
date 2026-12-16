@@ -725,8 +725,9 @@ but Anvil, Logo and Enchants comes from
 `RIFTAL_DB_PASSWORD_<ACCOUNTS|EFFECTS|ITEMS|MINES|RANKS|CELLS|ECONOMY|GANGS|RIOTS|PLOTS|RARES|WELCOME>`, and a missing one stops the
 boot before PocketMine starts. Anvil, Logo and Enchants have no login, so they get no
 variable and no rendered config. Every boot removes
-`/data/plugin_data/RiftalAnvil/config.yml` and
-`/data/plugin_data/RiftalEnchants/config.yml`, so each of the two plugins saves its
+`/data/plugin_data/RiftalAnvil/config.yml`,
+`/data/plugin_data/RiftalEnchants/config.yml` and
+`/data/plugin_data/RiftalLogo/config.yml`, so each of the three plugins saves its
 phar's own again and the image tag decides their numbers. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
 refused. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with. The instance also sets `INSTANCE_ID`, 1 to
@@ -1055,8 +1056,8 @@ Enchants must enable all eight, render the configs of all but Anvil, Logo and
 Enchants with the
 given host and schema and no password, leave Gangs, Riots and Plots holding the
 image's own `world_index.json`, with nothing mounted under `/etc/riftal`, remove
-the `config.yml` the volume holds for Anvil and Enchants while keeping the other
-file beside each, and write nothing into Logo's data folder. All twelve rendered configs
+the `config.yml` the volume holds for Anvil, Enchants and Logo, among them a Logo one
+holding `enabled: false`, while keeping the other file beside each. All twelve rendered configs
 then carry the given host and schema and no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads

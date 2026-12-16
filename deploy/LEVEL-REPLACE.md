@@ -363,6 +363,56 @@ live server holds the folder open, and a later save writes into whatever is at t
   Observed in the same run: `restore-fence-lowered` (`request_id` and `raised_until`
   both NULL), then `first-run-exit0`, `first-run-complete-line`, `first-run-new-set`.
 
+## The pit without the block letters (riftal-infra#1839)
+
+The pit's committed structure no longer holds the RIFTAL GAMES block letters over the tower:
+34,248 blocks at ring distance 37 or more from the axis are air, and nothing else in the level
+differs. The logo cube (`bbstudio:riftal_cube`, pack 2.1.0, riftal-infra#1838) stands there
+instead. The two ship in one release; the new level on the old pack shows an empty tower, and the
+old level on the new pack shows the letters and the cube together.
+
+**How a host that already runs the pit gets it.** A tag change alone does not. `seed-levels.sh`
+leaves a `worlds/pit` that exists as it is, and the start command only logs
+`LEVEL DIFFERS pit seeded=<sha> tag=<sha>`, `tag` being the new lock's `content_sha256` and
+`seeded` the old one, `ee53935e5c2900038aaa5cfe4f414267adbdb413aadab31ed187e6ab0ddc4030` for a
+host seeded from the lock before this change. A host with no `worlds/pit` is seeded with the new
+level at its first start and needs nothing here. For the rest, in one announced window:
+
+1. Do steps 1 and 2 with `ZONE=pit` on the pit instance's volume: stop every instance, take and
+   verify the set.
+2. Do steps 3 and 4 with the new tag's `/etc/riftal/levels/pit` as the source (Production, below;
+   `riftal_smoke_level_pit` on the dev stack).
+   Step 4 must print the new lock's `content_sha256`, `5147249d6f6ed0ec8282f556ba9f1a6e818572180a318230506489f9cb1f54d8`.
+3. Start the new tag, not the old one (step 5), then step 6.
+
+**What it loses.** The whole `worlds/pit` folder is replaced, so everything stored in it is gone:
+every block changed since the last seed (mines come back freshly built), anything saved in the level's containers and entities, and `level.dat` (time, weather,
+spawn, game rules). The pit's NPCs and floating texts come back, since they are part of the build.
+Nothing outside the folder is touched: `players/`, `plugin_data/` and the shared database
+(balances, stash and vault slots, ranks) stay as they are, so a stash is not lost with the
+level. A saved position that stood on a former letter block is in the air in the new level.
+
+**Going back.** Two things go back, in this order.
+
+1. The level, by Rollback above: before any instance started on it, rename `.replaced-pit-<stamp>`
+   back, which loses nothing; after one ran, rename it back or extract the zone from the step 2 set,
+   and what happened on the new level is lost in the same way.
+2. `RiftalLogo`'s `config.yml`. Every start of the new tag removes
+   `/data/plugin_data/RiftalLogo/config.yml` and the plugin saves its own, which has no `variant`
+   key. The earlier plugin requires one and refuses to start on it, and the earlier start script
+   does not remove the file. Before starting the earlier tag, remove that one file from the
+   instance's volume, as uid 1000, with the instance stopped:
+
+   ```sh
+   docker run --rm -m 1g --cpus 1 --user 1000:1000 -v "$VOL":/data mysql:8 \
+     bash -c 'rm -f /data/plugin_data/RiftalLogo/config.yml'
+   ```
+
+   The earlier plugin then saves its own, with the logo off. Then start the earlier tag.
+
+Rolling the tag back alone leaves the new level in place (ADR 009 item 7): the earlier tag then
+runs on a pit with no letters, which is harmless.
+
 ## Production
 
 Everything above applies, with the differences below. **Going to production is Nasir's,

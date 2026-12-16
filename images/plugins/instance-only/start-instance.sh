@@ -245,9 +245,9 @@ if [ -f "$here/RiftalLogo.phar" ]; then
 	cp "$here/RiftalLogo.phar" "$roster/"
 fi
 
-# RiftalAnvil and RiftalEnchants save their phar's config.yml only where none
-# exists, so a file kept on the volume would override the build being started.
-rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml
+# RiftalAnvil, RiftalEnchants and RiftalLogo save their phar's config.yml only
+# where none exists, so a file kept on the volume would override the build being started.
+rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml /data/plugin_data/RiftalLogo/config.yml
 
 # RIFTAL_RESOURCE_PACK=on stages the packs in /plugins/resource_packs into
 # /data/resource_packs, with the resource_packs.yml that forces them, so a
