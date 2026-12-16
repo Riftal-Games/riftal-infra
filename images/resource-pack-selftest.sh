@@ -11,8 +11,9 @@
 # (the sidebar, the boss-bar name plate and the form text box) with every
 # texture they name. No
 # listed pack describes a block the server does not register. Generated packs
-# prove that the icon check, the version check, the cloud check and the block
-# check can fail.
+# prove that the icon check, the version check, the cloud check, the block
+# check and the cube check can fail. The studio pack draws the pit's logo as
+# bbstudio:riftal_cube, and every file its client entity names is in the pack.
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
@@ -73,7 +74,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((25 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((27 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -366,6 +367,50 @@ print("; ".join(bad) if bad else "ok %d packs" % len(sys.argv[1:]))
 PY
 }
 
+# The pit's logo cube is the client entity bbstudio:riftal_cube. The client
+# draws nothing for an entity whose geometry, texture, render controller or
+# animation the pack lacks, and the server cannot see that it is missing.
+# $1 pack. Prints ok, or what is wrong.
+cube_check() {
+  "$py" -I - "$1" <<'PY' 2>&1 || true
+import json, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+try:
+    desc = json.loads(z.read("entity/riftal_cube.entity.json"))["minecraft:client_entity"]["description"]
+except KeyError:
+    sys.exit("entity/riftal_cube.entity.json is missing")
+bad = []
+if desc["identifier"] != "bbstudio:riftal_cube":
+    bad.append("identifier is %s" % desc["identifier"])
+if "spawn_egg" in desc:
+    bad.append("it carries a spawn_egg")
+if any("riftal_logo" in n for n in names):
+    bad.append("riftal_logo files remain")
+geometry, controllers, animations = set(), set(), set()
+for n in names:
+    if n.startswith("models/entity/") and n.endswith(".json"):
+        geometry |= {g["description"]["identifier"] for g in json.loads(z.read(n)).get("minecraft:geometry", [])}
+    elif n.startswith("render_controllers/"):
+        controllers |= set(json.loads(z.read(n)).get("render_controllers", {}))
+    elif n.startswith("animations/"):
+        animations |= set(json.loads(z.read(n)).get("animations", {}))
+for texture in desc["textures"].values():
+    if texture + ".png" not in names:
+        bad.append("texture %s.png is missing" % texture)
+for geo in desc["geometry"].values():
+    if geo not in geometry:
+        bad.append("geometry %s is missing" % geo)
+for controller in desc["render_controllers"]:
+    if controller not in controllers:
+        bad.append("render controller %s is missing" % controller)
+for anim in desc["animations"].values():
+    if anim not in animations:
+        bad.append("animation %s is missing" % anim)
+print("; ".join(bad) if bad else "ok %d animations" % len(desc["animations"]))
+PY
+}
+
 out="$(clouds_check "$SRC/riftal_items_RP.mcpack")"
 case "$out" in
   "ok "*) pass "the cloud map of riftal_items_RP.mcpack is clear sky, (255,255,255,1), in every pixel (${out#ok })" ;;
@@ -376,9 +421,15 @@ case "$out" in
   "ok "*) pass "no listed pack describes a block the server does not register (${out#ok })" ;;
   *) fail "a listed pack describes an unregistered block: $out" ;;
 esac
+out="$(cube_check "$SRC/bbstudio_RP.mcpack")"
+case "$out" in
+  "ok "*) pass "bbstudio:riftal_cube in bbstudio_RP.mcpack has every geometry, texture, render controller and animation it names, no spawn egg, and no riftal_logo file remains (${out#ok })" ;;
+  *) fail "bbstudio_RP.mcpack logo cube: $out" ;;
+esac
 
-# Generated packs the two checks above must refuse: a cloud map with one cloud
-# pixel in it, and the clay kiln's blocks.json put back in the studio pack.
+# Generated packs the checks above must refuse: a cloud map with one cloud
+# pixel in it, the clay kiln's blocks.json put back in the studio pack, and the
+# studio pack without the cube's render controller.
 "$py" -I - "$SRC" "$DIR/check-icons.py" "$fix" <<'PY'
 import importlib.util, sys, zipfile
 sys.dont_write_bytecode = True
@@ -386,11 +437,12 @@ spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-def variant(pack, path, replace):
+def variant(pack, path, replace, drop=()):
     src = zipfile.ZipFile(sys.argv[1] + "/" + pack)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
         for info in src.infolist():
-            out.writestr(info.filename, replace.get(info.filename, src.read(info.filename)))
+            if info.filename not in drop:
+                out.writestr(info.filename, replace.get(info.filename, src.read(info.filename)))
         for name in replace.keys() - set(src.namelist()):
             out.writestr(name, replace[name])
 
@@ -401,6 +453,8 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/cloudy.mcpack",
         {"textures/environment/clouds.png": ci.write_png(width, height, bytes(cloudy))})
 variant("bbstudio_RP.mcpack", sys.argv[3] + "/kiln.mcpack",
         {"blocks.json": b'{"format_version": "1.21.40", "bbstudio:clay_kiln": {"sound": "stone"}}'})
+variant("bbstudio_RP.mcpack", sys.argv[3] + "/nocontroller.mcpack", {},
+        drop=("render_controllers/riftal_cube.render_controllers.json",))
 PY
 
 out="$(clouds_check "$fix/cloudy.mcpack")"
@@ -414,6 +468,12 @@ if grep -qF -- "kiln.mcpack blocks.json describes bbstudio:clay_kiln" <<<"$out";
   pass "the block check refuses a pack describing bbstudio:clay_kiln, saying '$out'"
 else
   fail "the block check on a pack describing bbstudio:clay_kiln said: $out"
+fi
+out="$(cube_check "$fix/nocontroller.mcpack")"
+if [ "$out" = "render controller controller.render.bbstudio.riftal_cube is missing" ]; then
+  pass "the cube check refuses a pack without the cube's render controller, saying '$out'"
+else
+  fail "the cube check on a pack without the cube's render controller said: $out"
 fi
 
 # A pack whose contents changed needs a higher version than the one at the git

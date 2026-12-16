@@ -1071,9 +1071,9 @@ variable and that the image's own Mines config, unused then, stops no boot.
 
 ### Resource packs
 
-The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo (spec
-028), `riftal_effects_RP.mcpack` holds the effects and `riftal_items_RP.mcpack`
-holds the 19 item icons the server registers (spec 036, pictured in
+The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo cube,
+`bbstudio:riftal_cube` (spec 028), `riftal_effects_RP.mcpack` holds the effects
+and `riftal_items_RP.mcpack` holds the 19 item icons the server registers (spec 036, pictured in
 `docs/glyphs/items_contact.png`), the textures of the two ore blocks it
 retextures (spec 035), the icon glyphs the server's text uses
 (`font/glyph_E3.png`, U+E300 to E30B and E320 to E327, each inside rows 3 to 11
@@ -1119,6 +1119,14 @@ client draws no cloud where the map holds it. Clouds sit at the height of layers
 export must keep that file, and no listed pack may describe a block the server
 does not register, so the clay kiln stays out of `bbstudio_RP.mcpack`. The
 self-test pins both.
+
+**The logo cube.** `bbstudio_RP.mcpack` carries one logo model, the client entity
+`bbstudio:riftal_cube` with its geometry, animations, texture and render
+controller, and no spawn egg. The self-test refuses the pack when any file that
+entity names is missing, when its identifier is another, or when a `riftal_logo`
+file is still in it. A repack lists the members in name order with the fixed
+timestamp 2026-01-01 05:30, mode 0644 and default deflate, which rebuilds the same
+bytes.
 
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
