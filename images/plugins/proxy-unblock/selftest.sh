@@ -40,6 +40,7 @@ BLOCKED_MS=3500
 # QUICK_MS, or from a 4 s block under BLOCKED_MS.
 STEP_MS=500
 ATTEMPTS=3
+EXEC_TRIES=4
 
 FAILURES=0
 PASSES=0
@@ -88,7 +89,9 @@ mutant no-auth-gate ' || $server->requiresAuthentication()' ''
 chmod -R a+rX "$work"
 
 # $1 plugins directory name, $2 server options; leaves the server log in
-# $work/log, the fixture's output in $fixture_out and the exit status in $status
+# $work/log, the fixture's output in $fixture_out, whether docker ever started it
+# in $fixture_ran (yes or no) and the exit status in $status. A refused
+# `docker exec` is tried again while the server lives; a fixture that ran never is.
 boot() {
   local run="$work/run" pid
   rm -rf "$run"
@@ -102,8 +105,20 @@ boot() {
   pid=$!
   exec 3>"$run/stdin"
   fixture_out="the server never reached Done"
+  fixture_ran=no
   for _ in $(seq 1 400); do
-    grep -qF 'Done (' "$work/log" && { fixture_out="$(docker exec "$name" php /fixture/fixture.php 127.0.0.1 19132 2>&1 || true)"; break; }
+    if grep -qF 'Done (' "$work/log"; then
+      # Statuses 1, 125, 126 and 127 are docker's own refusals; the fixture
+      # exits 0 or 2, and a fixture that ran is never run a second time.
+      for _ in $(seq 1 "$EXEC_TRIES"); do
+        exec_status=0
+        fixture_out="$(docker exec "$name" php /fixture/fixture.php 127.0.0.1 19132 2>&1)" || exec_status=$?
+        case "$exec_status" in 1 | 125 | 126 | 127) ;; *) fixture_ran=yes; break ;; esac
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+      done
+      break
+    fi
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.3
   done
@@ -209,7 +224,7 @@ quick_pong() {
 silent_pong() {
   local ms
   ms="$(pong_ms)"
-  [ -z "$ms" ] || [ "$ms" -ge "$BLOCKED_MS" ]
+  [ "$fixture_ran" = yes ] && { [ -z "$ms" ] || [ "$ms" -ge "$BLOCKED_MS" ]; }
 }
 
 handshook() {
@@ -269,8 +284,8 @@ mutated() {
   measure no "$4" "$1" "$3"
   clean "control ($2)"
   blocked "control ($2)"
-  ! "$4" && pass "control ($2): $4 rejects the log (first pong: ${fixture_out##*$'\n'})" \
-    || fail "control ($2): $4 passed the log (first pong: ${fixture_out##*$'\n'})"
+  [ "$fixture_ran" = yes ] && ! "$4" && pass "control ($2): $4 rejects the log (first pong: ${fixture_out##*$'\n'})" \
+    || fail "control ($2): $4 did not reject the log (fixture ran: $fixture_ran; first pong: ${fixture_out##*$'\n'})"
 }
 mutated empty-handler "whose handler does nothing" "$OPEN" quick_pong
 mutated no-unblock-call "that never calls unblockAddress" "$OPEN" quick_pong
