@@ -9,8 +9,8 @@ set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="${RIFTAL_DEPLOY:-$DIR/riftal-deploy.sh}"
-OLD=2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff
-NEW=2026-12-16-corecc65a7f-game1111111-infra2222222
+OLD=2026-01-02-corea1a1a1a-gameb2b2b2b-infrac3c3c3c
+NEW=2026-01-03-corea1a1a1a-gamed4d4d4d-infrae5e5e5e
 FAILURES=0
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
@@ -63,6 +63,10 @@ case "$1" in
   wait) cat "$I/exit" ;;
   run)
     case "$*" in
+      *RiftalItems.phar*)
+        t="$(grep -o 'riftal/pocketmine-mp:[^ ]*' <<<"$*" | head -n 1)"
+        [ -s "$D/tags/${t##*:}/items.yml" ] || exit 1
+        sha256sum <"$D/tags/${t##*:}/items.yml" | cut -d' ' -f1 | tr -d '\n' ;;
       *grants.sql*) echo grants ;;
       *loads-check*) cat >/dev/null; ctl loads-fail && { echo "LOADS FAIL: x"; exit 1; }; echo "LOADS PASS: ok" ;;
       *"bash -s"*) cat >/dev/null; ev custody; ctl custody-alert && { echo "CUSTODY ALERT: x"; exit 1; }; echo "CUSTODY OK: 3" ;;
@@ -155,7 +159,10 @@ world() {
     echo "pit=abc:$(cksum <<<"$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.levels"
     echo g1 >"$FAKE/tags/$t/org.riftal.grants-sha256"
     echo m1 >"$FAKE/tags/$t/org.riftal.migrations-sha256"
-    echo "RiftalItems.phar=i1,RiftalMines.phar=$t" >"$FAKE/tags/$t/org.riftal.phars"
+    echo "registry_version: 3" >"$FAKE/tags/$t/items.yml"
+    echo "RiftalItems.phar=p$(cksum <<<"phar$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.phars"
+    echo "c$(cksum <<<"game$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.game-commit"
+    echo "c$(cksum <<<"infra$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.infra-commit"
   done
   mk_tree "$FAKE/old" "$OLD"
   mk_tree "$FAKE/release-$NEW" "$NEW"
@@ -199,6 +206,8 @@ NT='$FAKE/release-$NEW/deploy/production/compose.yaml'
 
 case_ : "plan $NEW"
 outcome "plan: a green release is classed and changes nothing" 0 "class GREEN" ""
+check "plan: GREEN although every phar digest, level hash and commit differs" bash -c \
+  'for l in org.riftal.phars org.riftal.levels org.riftal.game-commit org.riftal.infra-commit; do ! cmp -s "$1/tags/$2/$l" "$1/tags/$3/$l" || exit 1; done' _ "$FAKE" "$OLD" "$NEW"
 case_ : status
 check "status: the current and previous tag, health, players and the last set" has "current $OLD, previous none.*healthy.*players on 0.*20261216T000000Z"
 
@@ -224,7 +233,9 @@ refused "the ops image is not on the host" RED "not on this host" "touch \"\$FAK
 refused "the tree holds no compose file" RED "no deploy/production" "rm -r \"\$FAKE/release-\$NEW/deploy\""
 refused "the migrations differ" AMBER "migrations differ" "echo m2 >\"\$FAKE/$T/org.riftal.migrations-sha256\""
 refused "the grants differ" AMBER "grants differ" "echo g2 >\"\$FAKE/$T/org.riftal.grants-sha256\""
-refused "the item list differs" AMBER "item list differs" "echo RiftalItems.phar=i2 >\"\$FAKE/$T/org.riftal.phars\""
+refused "the item list differs" AMBER "item list differs" "echo 'registry_version: 4' >\"\$FAKE/$T/items.yml\""
+refused "the new image holds no readable item list" RED "items.yml cannot be read" "rm \"\$FAKE/$T/items.yml\""
+refused "the running image holds an empty item list" RED "items.yml cannot be read" ": >\"\$FAKE/tags/\$OLD/items.yml\""
 
 for c in "$OLD:running tag already" "latest:not a plain tag" "2026-01-01-nothing:no tree"; do
   case_ : "go ${c%%:*}"
@@ -257,7 +268,6 @@ ctlfail "a manifest without the stopped mode and fence brings the old tag back" 
 ctlfail "the grants check after the set brings the old tag back, no migrate" grants-fail "grants check refuses.*old tag is healthy" "custody stop-worker game-stop stop-backup set grants up:$OLD"
 ctlfail "a failed migration changes nothing more, restores nothing, masks addresses" migrate-fail "x\.x\.x\.x.*migrate failed.*Nothing more is done" "custody stop-worker game-stop stop-backup set grants migrate"
 ctlfail "a green release that applies migrations starts nothing" migrate-applies "green release applied migrations" "custody stop-worker game-stop stop-backup set grants migrate"
-
 # $1 a name, $2 a command that breaks the new tag's start, $3 a pattern, $4 the events.
 broken() { case_ "$2" "go $NEW"; outcome "go: $1" 1 "$3" "$4"; }
 UNHEALTHY='echo unhealthy >"$FAKE/ctl/health-$NEW"'
@@ -273,7 +283,6 @@ broken "boot check: a boot refusal line" 'touch "$FAKE/ctl/refusal-$NEW"' "logge
 broken "boot check: a restart" 'echo 1 >"$FAKE/ctl/restarts-$NEW"' "instance restarted.*old tag is healthy" "$UP $BACK_OLD"
 broken "boot check: a publish off the bound address" 'echo "{\"19132/udp\":[{\"HostIp\":\"0.0.0.0\"}]}" >"$FAKE/ctl/ports-$NEW"' "bound address.*old tag is healthy" "$UP $BACK_OLD"
 broken "a worker that does not start leaves the healthy game running" 'touch "$FAKE/ctl/worker-bad"' "worker did not start.*left running" "$UP worker-up"
-
 case_ : "go $NEW"; : >"$FAKE/events"; deploy back
 outcome "back: returns to the previous tag by a tag swap" 0 "back on $OLD, healthy" "$BACK_OLD"
 check "back: the tag it left is now the previous one" bash -c '[ "$(cut -d" " -f1 "$1")" = "$2" ]' _ "$FAKE/state/previous" "$NEW"
@@ -281,7 +290,6 @@ case_ : back
 outcome "back: refuses with no previous tag" 1 "no previous tag" ""
 case_ : "go $NEW"; : >"$FAKE/events"; echo core2 >"$FAKE/tags/$OLD/org.riftal.core-image"; deploy back
 outcome "back: refuses a release that is not green" 1 "not a green release" ""
-
 check "no output line holds a secret or an address" bash -c '! grep -E "hunter2secret|198\.51\.100\.7|192\.0\.2\.3" "$1"' _ "$ALL"
 check "no docker call kills, restarts, removes, brings down or sweeps orphans" \
   bash -c '! cat "$@" | grep -E "remove-orphans|^(kill|rm|restart|volume|system) |compose.* down( |$)"' _ "$W"/w*/calls

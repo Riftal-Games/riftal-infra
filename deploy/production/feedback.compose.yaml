@@ -15,7 +15,7 @@
 # .github/scripts/check_production_compose.py.
 services:
   feedback:
-    image: riftal/pocketmine-mp:2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff
+    image: riftal/pocketmine-mp:2026-12-15-corecc65a7f-game0342eaa-infrae425234
     command: ["php", "/opt/riftal/feedback-worker/worker.php"]
     user: "1000:1000"
     environment:

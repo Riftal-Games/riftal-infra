@@ -447,8 +447,15 @@ Not coupled:
     record the older build purges leaves its message in Discord until then. A
     record the older build saved is posted in full under the privacy note the
     older form carried, which the migration's own `UPDATE` (`0060:13`) kept off
-    Discord for what was saved before it. Marking such records posted first is
-    in This update, The way back.
+    Discord for what was saved before it. Where Nasir does not want those records
+    posted, marking them posted before the newer worker runs again is, as root:
+
+    ```sh
+    dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "UPDATE feedback_record SET posted_revision = revision WHERE posted_revision < revision"'
+    ```
+
+    Those records stay in the database and in `feedback-report.sh`, and are never
+    posted.
   - Records longer than the older build wrote (riftal-game PR #2428 keeps the
     whole text, up to 10240 characters, where the older plugin cut at 500 and
     wrote a safety text of at most 2000) fit every column the older build
@@ -1100,36 +1107,58 @@ An image tag built before `RiftalFeedback` joined the roster stops the boot on a
 of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its login
 and tables stay in the database.
 
+## This update on the live host: feedback in chat only
 
-## This update on the live host: /ask in chat and the 9,000 character form box
+The live host has run `2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff` since 19:29:51Z
+on 2026-12-15, from the tree `OLD`, with the feedback plugin on, the AI on and the worker
+running. This update moves it to `2026-12-15-corecc65a7f-game0342eaa-infrae425234`
+from a tree `NEW`: a tarball of this repository at the commit that pins that tag,
+extracted beside `OLD`, with its `release` directory of images inside it. It has not
+run on the live host. The steps run after Nasir's typed yes, over ssh as the service
+user of rootless Docker, and nothing here uses `--remove-orphans` or restarts Docker.
+The instance is stopped only by `stop` on its stdin, and never killed.
 
-The live host ran `2026-12-15-corecc65a7f-game6c30591-infra46f8ef0` from the tree
-`OLD` before this update, with the feedback plugin on, the AI on and the worker running,
-and has run `2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff` since 19:29:51Z on
-2026-12-15. This update moved it there from a tree `NEW`: a tarball of
-this repository at the commit that pinned that tag, extracted beside `OLD`, with its
-`release` directory of images inside it. The core is unchanged. It ships riftal-game
-`0566ef877c2e1533a117b5d0bbdb8abb177a2a61`: `/ask`, `/feedback <text>` and our own
-`/help` in the client (riftal-game#2431), and the items pack 1.6.2, whose
-`ui/server_form.json` raises a form's text box to 9,000 characters (riftal-infra#1819).
-The steps run after Nasir's typed yes, over ssh as the service user of rootless Docker,
-and nothing here uses `--remove-orphans` or restarts Docker. The instance is stopped
-only by `stop` on its stdin, and never killed.
+What changes is riftal-game `0342eaa345005a639054c7a30cf1e3cd3e1ca702`
+(riftal-game#2433 and #2434), in the `RiftalFeedback` and `RiftalEffects` plugins:
 
-Nothing is added to what the live steps need: no migration (the newest stays 0060, so
-`migrate` has nothing pending), no `grants.sql` change, no secret, setting, mount,
-network or login, and no Compose change but the two image tags. The levels in the
-image are the live tag's: the release run's `org.riftal.levels` fingerprints differ
-from that tag's only in the part after the colon, and the content part is equal.
+- `/feedback` alone asks in chat and takes the next plain chat line as the text. The
+  feedback form is gone.
+- The AI's question about a text comes in chat, and the next plain line answers it.
+  What became of a text is a chat line. The nine `feedback.*` cues leave
+  `RiftalEffects`' config.
+- The safety screens stay, and so do `/ask`, `/help`, `/privacy` and `/feedback <text>`.
 
-In every new shell, with the two directories and the new tag filled in:
+Nothing else changes, read from the release run's log and from `git diff`:
+
+- No migration. riftal-game's diff from `0566ef8` to `0342eaa` names no SQL file, so the
+  newest stays 0060 and `migrate` has nothing pending. The run applied 58 on a fresh
+  database, as the one before did.
+- No `grants.sql` change. The `org.riftal.grants-sha256` label is
+  `80c8ed06ce3ec6eac1ac567ed60727e627f2cf377b0737f2ecdfd5532ec8744e` on the new tag,
+  on its N-1 and on the live tag.
+- No item, pack, setting, secret, mount, network or login. The diff holds no file
+  outside `feedback/` and `effects/`; the `org.riftal.resource-packs`,
+  `org.riftal.script-plugins`, `org.riftal.feedback-worker` and
+  `org.riftal.world-index-sha256` labels equal the live tag's, so the items pack is
+  the same 1.6.2 and the worker is the same. `RiftalFeedback`'s config gains
+  `listen_ticks` and `hold_ticks` and loses `question_min_ticks`; the plugin reads its
+  own `config.yml` for every key the baked config lacks, so none is set by hand.
+- No Compose change but the image tags. riftal-infra's diff from `28cf3ff` to
+  `e425234` holds the `level-venue` workflow and scripts, a skill, the two runbooks and
+  the pins, and no file under `images/`, `migrations/` or `proxy/`.
+- The core is the same (`cc65a7f`). The levels' content part is the live tag's in every
+  `org.riftal.levels` entry; only the part after the colon differs.
+- Every phar's digest differs from the live tag's, the unchanged plugins' too, as it
+  does between any two tags of this release line.
+
+In every new shell, with the two directories filled in:
 
 ```sh
 OLD=<the running tree's directory>
 NEW=<the new tree's directory>
 SECRETS=/etc/riftal/production/secrets.env
-OLDTAG=2026-12-15-corecc65a7f-game6c30591-infra46f8ef0
-TAG=2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff
+OLDTAG=2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff
+TAG=2026-12-15-corecc65a7f-game0342eaa-infrae425234
 dc() { docker compose --env-file "$SECRETS" -f deploy/production/compose.yaml "$@"; }
 dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
 ```
@@ -1147,8 +1176,8 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    docker image inspect --format '{{.Id}}' "riftal/pocketmine-mp:$OLDTAG" "riftal/backup:$OLDTAG"
    ```
 
-   The record holds `R_ID=849ad64c...aded0`, `B_ID=4c6cd5cd...3ab2` and
-   `ARCHIVE_SHA256=f68a33bc...ded3`.
+   The record holds `R_ID=a0d84758...12af4`, `B_ID=36540725...11fa` and
+   `ARCHIVE_SHA256=9ec3342f...175f`.
    The `sha256sum` equals that `ARCHIVE_SHA256`, the `grep -c` prints `1` and `load`
    prints `pair check ok`. The last command prints two ids: the old images stay for the
    way back. Anything else stops here, and nothing has changed on the host.
@@ -1260,12 +1289,13 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
      us, is a stop.
    - `/ask how do I sell`. The same answer shape, and a question the book does not cover
      gets the miss line with a pointer to `/feedback`.
-   - `/feedback` alone opens the form. Type or paste a text of 1,000 to 9,000 characters
-     of plain English into its box, never more, since the core disconnects a client
-     whose answer is over 10 KiB, and send it. The box takes more than 100
-     characters, and within about 10 seconds the item stands in the owner's channel
-     with its words complete, a typed `https://example.com` is not clickable, and
-     nobody is pinged.
+   - `/feedback` alone. No form opens: a chat line asks for the text. Type one plain
+     line and send it. It is shown back to its writer and nobody else sees it, and within
+     about 10 seconds the item stands in the owner's channel with its words complete, a
+     typed `https://example.com` is not clickable, and nobody is pinged. A question
+     about the text, when the AI has one, comes in chat within about 10 seconds, and the
+     next plain line answers it.
+   - `/feedback` with a short text after it: saved, and its outcome is a chat line.
    - `/privacy`: three lines.
 
    A posted item writes no log line: the worker logs only `digest posted`, and a
@@ -1277,34 +1307,16 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    dcf run --rm migrate bash -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --host="$MYSQL_HOST" --port="${MYSQL_PORT:-3306}" --user="${MYSQL_USER:-root}" --database="$MYSQL_DATABASE" -e "SELECT (SELECT COUNT(*) FROM feedback_record WHERE posted_revision < revision) AS due, (SELECT COUNT(*) FROM feedback_message) AS messages"'
    ```
 
-   Before the first `/feedback` of this update `due` is `0`. After the one item `due` is
-   `0` again within a minute and `messages` has risen by one. No item in the channel, no
-   help answer or no join line, a box that stops at 100 characters, or `due` not
+   Before the first `/feedback` of this update `due` is `0`. After each item `due` is
+   `0` again within a minute and `messages` has risen by one. A form that opens for
+   `/feedback`, no item in the channel, no help answer or no join line, or `due` not
    falling to `0` within a minute, is a stop: `dcf stop feedback`, and tell Nasir.
-
-   Live run, filled in after it:
-
-   ```text
-   2026-12-15, on the host, nobody joined:
-     instance down 43 s, from 19:29:08Z to 19:29:51Z
-     set 20261215T192925440220446Z, taken with everything stopped
-     migrate: nothing new applied, 15 logins provisioned, binlog-check: PASS
-     LOADS PASS, 0 lines at ERROR or above, instance healthy
-     worker started, key read, webhook read
-     items pack digest 1a8fbbd1eae9ba761e0415de9395c41d5a8d047cf5c1d6dc8d352115a142eee0
-   Real Windows client 1.26.70 on the live host:
-     join line: "Type /ask for help, /feedback to tell us."
-     /ask how do I sell and /help how do I rank up: answered from the book
-     /feedback alone: a form text of 2,066 characters saved whole and posted to
-       Discord, due 0
-   Not run on the live host: a one-line /feedback <text> was proven on a test copy
-   and /privacy on the release before this one.
-   ```
 
 ### The way back
 
 Nothing in this update touches the database or the grants, so the old tag runs on it
-as it stands and no restore is needed. At any step after 2:
+as it stands, with or without a player having joined, and no restore is needed. At any
+step after 2:
 
 ```sh
 cd "$NEW"
@@ -1329,26 +1341,28 @@ dcf up -d mysql backup instance feedback
 A `backup` replaced in the middle of a run is killed after its 10 seconds, its cleanup
 never runs, the capture fence stays up and refuses stash and vault withdrawals and
 auction collects, and its lock fails the old tag's first run. Skip the `stop` lines of
-the instance where it never started on the new tag. The old tag returns the items pack
-without the 9,000 character box, and `/ask` and `/feedback <text>` as they were before
-this update. A restore of the set from step 2 is only for damaged data, and only until
-the first player has joined; after that it is Nasir's call (When a restore is a
-rollback).
+the instance where it never started on the new tag. The old tag opens the
+feedback form again for `/feedback` alone and for the AI's question, and answers an
+outcome on the action bar. A restore of the set from step 2 is only for damaged data,
+and only until the first player has joined; after that it is Nasir's call (When a
+restore is a rollback).
 
 ## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
 
 `deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
-script for the service user, with each condition a person read for turned into a
-refusal (riftal-infra#1826). It is carried in the ops image and has only run
-against a fake `docker`. Until Nasir says yes it is installed nowhere, and the
-steps above stay the way to update. It needs the images loaded and the new tag's
-tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home).
+script for the service user, each condition a person read for a refusal
+(riftal-infra#1826). It has only run against a fake `docker`. Until Nasir says yes
+it is installed nowhere, and the steps above stay the way to update. It needs the
+images loaded and the new tag's tree extracted (`--tree <dir>`, else
+`release-<tag>` in the service user's home).
 
 - `status`: running and previous tag, health, players on, last set.
-- `plan <tag>`: changes nothing. GREEN is the same migrations, grants, item list,
-  core, levels, MySQL digest, secret names, and compose files and instance
-  definitions apart from the tag. AMBER is changed migrations, grants or item
-  list. RED is anything else. `go` takes GREEN only.
+- `plan <tag>`: changes nothing. GREEN is the same migrations, grants, core,
+  levels, MySQL digest, secret names, and compose files and instance definitions
+  apart from the tag, and the same `items.yml`, read out of each image's phar
+  (phar digests, commits and level hashes always differ, so are not compared).
+  AMBER is changed migrations, grants or items. RED is anything else, an
+  unreadable `items.yml` included. `go` takes GREEN only.
 - `go <tag>`: lock, plan, an empty server (60 seconds at zero, 30 minutes at
   most; `--now` says one chat line and waits 60 seconds), custody check, worker
   stopped, game stopped by `stop`, one set, grants check, migrate, start, health,

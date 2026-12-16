@@ -3,10 +3,8 @@
 # Docker (riftal-infra#1826): status, plan <tag>, go <tag> [--now], back, on images
 # already loaded. --tree <dir> is the new tag's tree (deploy/production/ and
 # instances/), default $RELEASES_DIR/release-<tag>. The running tag and tree come
-# from the instance container's labels. GREEN is the same migrations, grants, item
-# list, core, levels, MySQL digest, secret names, and compose files and instance
-# definitions apart from the tag; AMBER changes migrations, grants or item list;
-# RED is anything else; go takes GREEN only. A run killed midway keeps its lock.
+# from the instance container's labels. GREEN, AMBER and RED are in ROLLOUT.md;
+# go takes GREEN only. A run killed midway keeps its lock.
 set -uo pipefail
 
 STATE_DIR="${RIFTAL_DEPLOY_STATE:-$HOME/.riftal-deploy}"
@@ -152,14 +150,19 @@ bundle() {
 }
 names() { (cd "$1" && grep -ohE '\$\{[A-Za-z_][A-Za-z0-9_]*' deploy/production/*.yaml 2>/dev/null | sort -u); }
 mysql_pin() { sed -n 's/^    image: \(mysql@sha256:[0-9a-f]\{64\}\)$/\1/p' "$1/deploy/production/compose.yaml" 2>/dev/null; }
-# items.yml is inside RiftalItems.phar, whose digest the release image records.
-item_list() { label "$IMAGE:$1" org.riftal.phars | tr ',' '\n' | grep '^RiftalItems.phar='; }
+# The sha256 of items.yml inside the image's phar: the phar's bytes change with
+# every build, the list does not. Prints nothing when it is missing or empty.
+item_hash() {
+  # shellcheck disable=SC2016
+  timeout 120 docker run --rm --network none -m 256m --cpus 1 --entrypoint php "$IMAGE:$1" -r \
+    '$s = @file_get_contents("phar:///opt/riftal/plugins/RiftalItems.phar/resources/items.yml"); if ($s === false || $s === "") exit(1); echo hash("sha256", $s);' 2>/dev/null
+}
 # $1 a label, $2 the image name. Succeeds when both tags carry the same value.
 same_label() { [ "$(label "$2:$CUR_TAG" "$1")" = "$(label "$2:$NEW_TAG" "$1")" ]; }
 
 # Compares the new tag and tree with the running ones and sets CLASS and REASONS.
 classify() {
-  local k
+  local k a b
   CLASS=green
   REASONS=()
   [ -f "$NEW_TREE/deploy/production/compose.yaml" ] || { raise red "the tree holds no deploy/production/compose.yaml"; return; }
@@ -175,7 +178,13 @@ classify() {
   dcf "$NEW_TREE" config --quiet >/dev/null 2>&1 || raise red "the new compose files do not resolve against the secrets file"
   same_label org.riftal.migrations-sha256 "$OPS_IMAGE" || raise amber "the migrations differ"
   same_label org.riftal.grants-sha256 "$OPS_IMAGE" || raise amber "the grants differ"
-  [ "$(item_list "$CUR_TAG")" = "$(item_list "$NEW_TAG")" ] || raise amber "the item list differs"
+  a="$(item_hash "$CUR_TAG")" || a=
+  b="$(item_hash "$NEW_TAG")" || b=
+  if [[ ! "$a" =~ ^[0-9a-f]{64}$ || ! "$b" =~ ^[0-9a-f]{64}$ ]]; then
+    raise red "items.yml cannot be read from both release images"
+  elif [ "$a" != "$b" ]; then
+    raise amber "the item list differs"
+  fi
 }
 
 print_class() {
