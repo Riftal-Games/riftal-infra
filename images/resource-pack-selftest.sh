@@ -370,6 +370,8 @@ PY
 # The pit's logo cube is the client entity bbstudio:riftal_cube. The client
 # draws nothing for an entity whose geometry, texture, render controller or
 # animation the pack lacks, and the server cannot see that it is missing.
+# The studio's own copy of this pack is numbered 1.x, and a client keeps the copy
+# it holds when the uuid and version match, so the served pack is 2.x or above.
 # $1 pack. Prints ok, or what is wrong.
 cube_check() {
   "$py" -I - "$1" <<'PY' 2>&1 || true
@@ -385,6 +387,8 @@ if desc["identifier"] != "bbstudio:riftal_cube":
     bad.append("identifier is %s" % desc["identifier"])
 if "spawn_egg" in desc:
     bad.append("it carries a spawn_egg")
+if json.loads(z.read("manifest.json"))["header"]["version"][0] < 2:
+    bad.append("the version is below 2.0.0")
 if any("riftal_logo" in n for n in names):
     bad.append("riftal_logo files remain")
 geometry, controllers, animations = set(), set(), set()

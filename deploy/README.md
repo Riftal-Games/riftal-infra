@@ -1127,6 +1127,9 @@ entity names is missing, when its identifier is another, or when a `riftal_logo`
 file is still in it. A repack lists the members in name order with the fixed
 timestamp 2026-01-01 05:30, mode 0644 and default deflate, which rebuilds the same
 bytes.
+The pack is numbered 2.x because the studio's own copy of it is numbered 1.x with
+the same uuid, and a client that holds a pack with the same uuid and version keeps
+its own copy and never downloads the served one.
 
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
