@@ -222,7 +222,12 @@ bring_up_previous() {
   ports="$(docker inspect --format '{{json .NetworkSettings.Ports}}' "$(instance_id)" | grep -o '"HostIp":"[^"]*"' | sort -u)"
   [ "$ports" = '"HostIp":"127.0.0.1"' ] || die "N-1 publishes on $ports, not on 127.0.0.1 alone"
   wait_log feedback 'webhook read' 60 && wait_log feedback 'key read' 5 || die "the worker did not log key read and webhook read"
-  wait_log backup 'complete at' 120 || die "the backup service took no first set"
+  wait_log backup 'complete at\|backup-loop: run at .* failed' 120 || die "the backup service logged neither a set nor a failed run"
+  if ! wait_log backup 'complete at' 1; then
+    dc "$TREE_P" stop -t 10 backup >>"$WORK/compose.log" 2>&1 || die "the backup service did not stop"
+    dc "$TREE_P" run --rm -T backup /opt/riftal/ops/deploy/backup.sh >"$log" 2>&1 || die "the first set by hand failed: $(tail -n 5 "$log" | mask)"
+    grep -q 'complete at' "$log" || die "the first set by hand did not end in complete at"
+  fi
   printf 'N-1 %s is up and healthy, the worker reads both files, one set is taken\n' "$TAG_P"
   snapshot
 }

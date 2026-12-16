@@ -88,7 +88,11 @@ case "$1" in
     [ -e "$D/compose.env" ] || env | grep -E '^(PRODUCTION_|FEEDBACK_|INSTANCE_)' >"$D/compose.env"
     verb="$1"; shift
     case "$verb" in
-      run) ctl migrate-fail && { echo "migrate failed"; exit 1; }; echo "binlog-check: PASS" ;;
+      run)
+        case "$*" in
+          *backup.sh*) ctl set-by-hand-fail && { echo "backup: failed"; exit 1; }; touch "$D/hand-set"; echo "backup x: complete at /backups/x" ;;
+          *) ctl migrate-fail && { echo "migrate failed"; exit 1; }; echo "binlog-check: PASS" ;;
+        esac ;;
       up)
         for s in "$@"; do
           case "$s" in -d) continue ;; esac
@@ -109,7 +113,9 @@ case "$1" in
       logs)
         case "$*" in
           *feedback*) cat "$D/worker.log" ;;
-          *backup*) printf 'dumping database x\nbackup: complete at /backups/x\n' ;;
+          *backup*)
+            if ctl first-run-failed && [ ! -e "$D/hand-set" ]; then echo "backup-loop: run at 2026-12-16T00:00:00Z failed"
+            else printf 'dumping database x\nbackup: complete at /backups/x\n'; fi ;;
           *) echo "instance log line from 192.0.2.9" ;;
         esac ;;
     esac ;;
@@ -267,6 +273,12 @@ breaks "a worker with no files logs no key and fails before the deployer runs" '
 breaks "an instance published beyond 127.0.0.1 fails" 'echo "{\"19132/udp\":[{\"HostIp\":\"0.0.0.0\"}]}" >"$FAKE/ports"' "publishes on .*0\.0\.0\.0.*not on 127\.0\.0\.1 alone"
 breaks "a failed migrate on N-1 fails" 'touch "$FAKE/ctl/migrate-fail"' "migrate on N-1 failed"
 breaks "a failed unhealthy-image build fails" 'touch "$FAKE/ctl/build-fail"' "the unhealthy image cannot be built"
+case_ 'touch "$FAKE/ctl/first-run-failed"'
+outcome "a first backup run that failed is replaced by one set taken by hand, and the rehearsal goes on" 0 "DEPLOY REHEARSAL PASS"
+check "the loop is stopped before the set by hand, which is one run of the set script" bash -c \
+  '[ "$(grep -c "deploy/backup.sh" "$1/calls")" = 1 ] && [ "$(grep -n " stop -t 10 " "$1/calls" | head -n 1 | cut -d: -f1)" -lt "$(grep -n "deploy/backup.sh" "$1/calls" | cut -d: -f1)" ]' _ "$FAKE"
+check "a first run that took a set needs no set by hand" bash -c '! grep -q "deploy/backup.sh" "$1/calls"' _ "$GREEN_FAKE"
+breaks "a first backup run that failed and a set by hand that fails fails" 'touch "$FAKE/ctl/first-run-failed" "$FAKE/ctl/set-by-hand-fail"' "the first set by hand failed"
 breaks "a plan that fails fails" 'touch "$FAKE/ctl/plan-bad"' "plan failed"
 
 # $1 a name, $2 the class, $3 the reasons, one a line.
