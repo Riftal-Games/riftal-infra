@@ -1346,3 +1346,40 @@ feedback form again for `/feedback` alone and for the AI's question, and answers
 outcome on the action bar. A restore of the set from step 2 is only for damaged data,
 and only until the first player has joined; after that it is Nasir's call (When a
 restore is a rollback).
+
+## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
+
+`deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
+script for the service user, each condition a person read for a refusal
+(riftal-infra#1826). It has only run against a fake `docker`. Until Nasir says yes
+it is installed nowhere, and the steps above stay the way to update. It needs the
+images loaded and the new tag's tree extracted (`--tree <dir>`, else
+`release-<tag>` in the service user's home).
+
+- `status`: running and previous tag, health, players on, last set.
+- `plan <tag>`: changes nothing. GREEN is the same migrations, grants, core,
+  levels, MySQL digest, secret names, and compose files and instance definitions
+  apart from the tag, and the same `items.yml`, read out of each image's phar
+  (phar digests, commits and level hashes always differ, so are not compared).
+  AMBER is changed migrations, grants or items. RED is anything else, an
+  unreadable `items.yml` included. `go` takes GREEN only.
+- `go <tag>`: lock, plan, an empty server (60 seconds at zero, 30 minutes at
+  most; `--now` says one chat line and waits 60 seconds), custody check, worker
+  stopped, game stopped by `stop`, one set, grants check, migrate, start, health,
+  boot checks, worker, five minutes of watching.
+- `back`: the previous tag, GREEN only.
+
+Run it detached (`tmux`): a dropped ssh session between the stop and the start would
+leave the game down. Players on is the larger of the status answer and the log's joins
+less leaves, and no answer counts as one. Someone who joins and drops before spawning
+leaves a join and no leave, so the count stays at one until a restart. A new tag that
+fails its boot checks goes back once by itself if nobody has joined. Its container is
+stopped as a container, since a crashed one cannot hear `stop`: Docker kills a game
+that has not stopped within 120 seconds, its unsaved progress is lost, and one line
+says when the log holds no `Stopping other threads`. A game that will not stop cleanly
+in `go`, no complete set or a refused grants check starts the old tag again once. A
+failed migration is left as it is, with no start and no restore; the message gives the
+command that starts the stopped tag again, and `back` is not that command. After a
+join, or a failed worker, it stops and says so. It never removes a volume, uses
+`--remove-orphans`, restarts Docker or uses sudo, kills the game in `go`, and a killed
+run keeps its lock.
