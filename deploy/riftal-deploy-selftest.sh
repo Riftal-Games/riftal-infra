@@ -265,7 +265,9 @@ ctlfail "a game that does not stop cleanly brings the old tag back, no set" uncl
 ctlfail "no set brings the old tag back, no migrate" set-fail "no complete set.*old tag is healthy" "custody stop-worker game-stop stop-backup set up:$OLD"
 ctlfail "a manifest without the stopped mode and fence brings the old tag back" manifest-bad "no complete set" "custody stop-worker game-stop stop-backup set up:$OLD"
 ctlfail "the grants check after the set brings the old tag back, no migrate" grants-fail "grants check refuses.*old tag is healthy" "custody stop-worker game-stop stop-backup set grants up:$OLD"
-ctlfail "a failed migration changes nothing more, restores nothing, masks addresses" migrate-fail "x\.x\.x\.x.*migrate failed.*Nothing more is done.*To start $OLD again: cd .*up -d mysql backup instance feedback\. Do not use back" "custody stop-worker game-stop stop-backup set grants migrate"
+ctlfail "a failed migration changes nothing more, restores nothing, masks addresses" migrate-fail "x\.x\.x\.x.*migrate failed.*Nothing more is done.*unless a migration itself failed.*Do not use back" "custody stop-worker game-stop stop-backup set grants migrate"
+check "go: a failed migration prints the start command on a line of its own, with no full stop after it" \
+  bash -c 'grep -qE "^    cd [^ ]+ && docker compose .* up -d mysql backup instance feedback$" "$1"' _ "$FAKE/out"
 ctlfail "a green release that applies migrations starts nothing" migrate-applies "green release applied migrations" "custody stop-worker game-stop stop-backup set grants migrate"
 # $1 a name, $2 a command that breaks the new tag's start, $3 a pattern, $4 the events.
 broken() { case_ "$2" "go $NEW"; outcome "go: $1" 1 "$3" "$4"; }

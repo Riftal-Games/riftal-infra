@@ -1351,7 +1351,10 @@ restore is a rollback).
 
 `deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
 script for the service user, each condition a person read for a refusal
-(riftal-infra#1826). It has only run against a fake `docker`. Until Nasir says yes
+(riftal-infra#1826). The release run rehearses it on a throwaway production stack
+of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status`,
+`plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
+must come back by itself. It has never run on the live host. Until Nasir says yes
 it is installed nowhere, and the steps above stay the way to update. It needs the
 images loaded and the new tag's tree extracted (`--tree <dir>`, else
 `release-<tag>` in the service user's home).
@@ -1379,7 +1382,8 @@ that has not stopped within 120 seconds, its unsaved progress is lost, and one l
 says when the log holds no `Stopping other threads`. A game that will not stop cleanly
 in `go`, no complete set or a refused grants check starts the old tag again once. A
 failed migration is left as it is, with no start and no restore; the message gives the
-command that starts the stopped tag again, and `back` is not that command. After a
-join, or a failed worker, it stops and says so. It never removes a volume, uses
-`--remove-orphans`, restarts Docker or uses sudo, kills the game in `go`, and a killed
-run keeps its lock.
+command that starts the stopped tag again, unless a migration itself failed (see "A
+migration that fails partway"), and `back` is not that command. After a join, or a
+failed worker, it stops and says so. It never removes a volume, uses `--remove-orphans`,
+restarts Docker or uses sudo, kills the running game before the swap, and a killed run
+keeps its lock.
