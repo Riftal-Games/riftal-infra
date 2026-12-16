@@ -210,8 +210,8 @@ printf '\n== start-instance.sh keeps what start-pocketmine does\n'
 # RARES set, RiftalRares.phar, with WELCOME set, RiftalWelcome.phar, and with
 # ENCHANTS set, RiftalEnchants.phar, with RIOTS set, RiftalRiots.phar, and with
 # ANVIL set, RiftalAnvil.phar. With KEPT set, the volume holds a
-# config.yml and one other file in the RiftalAnvil and RiftalEnchants data
-# folders. With
+# config.yml and one other file in the RiftalAnvil, RiftalEnchants and RiftalLogo
+# data folders. With
 # ITEMS set, RiftalItems.phar sits at the top of /plugins, and with UNSTAGED set
 # its config is not beside the script.
 ROOT_PW=rootPasswordFromAnEarlierBoot
@@ -272,7 +272,7 @@ boot() {
     : > "$root/RiftalEnchants.phar"
   fi
   if [ -n "${KEPT:-}" ]; then
-    for kept in RiftalAnvil RiftalEnchants; do
+    for kept in RiftalAnvil RiftalEnchants RiftalLogo; do
       mkdir -p "$root/data/plugin_data/$kept"
       printf 'enchants: {}\n' > "$root/data/plugin_data/$kept/config.yml"
       : > "$root/data/plugin_data/$kept/other"
@@ -477,11 +477,11 @@ check "with RiftalEnchants.phar built it joins the roster and needs no password"
   'ENCHANTS=1 boot "$me" && grep -qx RiftalEnchants.phar "$b/roster"'
 check "without RiftalEnchants.phar the roster has no enchants and the boot still reaches php" \
   'boot "$me" && ! grep -q RiftalEnchants "$b/roster"'
-check "no config.yml of RiftalEnchants or RiftalAnvil on the volume survives a start" \
+check "no config.yml of RiftalEnchants, RiftalAnvil or RiftalLogo on the volume survives a start" \
   'KEPT=1 ENCHANTS=1 boot "$me" && [ ! -e "$b/data/plugin_data/RiftalEnchants/config.yml" ] &&
-    [ ! -e "$b/data/plugin_data/RiftalAnvil/config.yml" ]'
-check "every other file in those two data folders is kept" \
-  '[ -e "$b/data/plugin_data/RiftalEnchants/other" ] && [ -e "$b/data/plugin_data/RiftalAnvil/other" ]'
+    [ ! -e "$b/data/plugin_data/RiftalAnvil/config.yml" ] && [ ! -e "$b/data/plugin_data/RiftalLogo/config.yml" ]'
+check "every other file in those three data folders is kept" \
+  '[ -e "$b/data/plugin_data/RiftalEnchants/other" ] && [ -e "$b/data/plugin_data/RiftalAnvil/other" ] && [ -e "$b/data/plugin_data/RiftalLogo/other" ]'
 
 printf '\n== RiftalAnvil joins the roster when built, with no login (riftal-infra#1714)\n'
 check "with RiftalAnvil.phar built it joins the roster and needs no password" \

@@ -12,8 +12,8 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "ee53935e5c2900038aaa5cfe4f414267adbdb413aadab31ed187e6ab0ddc4030",
-  "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
+  "content_sha256": "5147249d6f6ed0ec8282f556ba9f1a6e818572180a318230506489f9cb1f54d8",
+  "core_image": "sha256:82e5a78f1122fcf9ac0c33dc5aea625d432a1c3addfc7b3236b871c454c3ef0c",
   "counts": {
     "pit_matches_handoff": {
       "01_read_back": {
@@ -105,12 +105,12 @@
       }
     }
   },
-  "designbridge_commit": "4735452d0f6abdced6dc5c6e6d44d10bc8394afa",
+  "designbridge_commit": "b3d95016756f02c72c26731f021754b0bc2ba4ef",
   "generator": "void",
   "inputs": {
     "levels/pit.json": "fb9735a8ec37f6ea6e5b73e98d1aed52b857b1250453b5741316272069c5ab17",
     "pit/pit.sha256": "f0f8a34224e91323788a27327969e6fe947971dd734958a20ce76caaee673f71",
-    "sources/rift_prison/pins.json": "2466be07b232a605aae6de03331a0a377e1963310bc453b6656665eb519ac538",
+    "sources/rift_prison/pins.json": "619c63d14ef14239abef15b330c7e3ae718ac936bd74ea455aa40378f8ad411c",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
     "specs/pit_clear.json": "2a18390914868207f9bd7a26be28b65b31e9364848e7017ac7840605f3f62acf",
     "specs/pit_courtyard_arches.json": "66a0950b631617655111a00ca2c330517899b6906a6fcba99c678870d0157764",
@@ -154,10 +154,10 @@
     "specs/pit_ways_clear.json": "c2c554abb04129eb052767b4582c21cd531e4f1239639af263c149c4e9985300"
   },
   "seed": 0,
-  "size_bytes": 12185607,
+  "size_bytes": 11153233,
   "structure": {
-    "cells": 4388,
-    "cells_sha256": "c28a059d40e74f2bedb67bfa9eeab12ae1dc7febe7437916cdc5dcfe242c0721",
+    "cells": 4304,
+    "cells_sha256": "615038ccf9e08d2702bd837607ced0fbc2c4b43d698bda6062d0cf355b1662b5",
     "dropped_block_entities": {
       "Barrel": 52,
       "Campfire": 4,
@@ -165,7 +165,7 @@
       "Chest": 1869,
       "Hopper": 54
     },
-    "structure_sha256": "0b25137d2a7120347de0caf1b1283cd2ed8c2acfd4c449b2e3df3a1a461159df",
+    "structure_sha256": "0e4bc958662bc2a074e86282232711cd4e8b5867ab19acbe53f6d808653b18e0",
     "substituted": {
       "minecraft:dripstone_block": 65679,
       "minecraft:moss_block": 6254,
@@ -177,6 +177,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "b7cbb0dd865ebf784d73cc3d264471d161d85ca5",
+  "toolkit_commit": "20506a3e332a1ecb35755c7eb379337cd9b3a77d",
   "zone": "pit"
 }

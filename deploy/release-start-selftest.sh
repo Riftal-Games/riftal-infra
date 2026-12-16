@@ -24,9 +24,9 @@
 # Welcome configs with the given host and schema and no password, hold in each of
 # the first four a world_index.json equal to the image's own, with nothing
 # mounted at or below /etc/riftal, remove the config.yml the volume holds for
-# Anvil and Enchants, keeping the other file beside each, and write nothing into
-# Logo's data folder. All thirteen rendered configs then carry the given host and schema and no comment
-# line, riftal_dev or "mysql".
+# Anvil, Enchants and Logo, keeping the other file beside each, a Logo one holding
+# `enabled: false` among them. All thirteen rendered configs then carry the given
+# host and schema and no comment line, riftal_dev or "mysql".
 #
 # The tags carry two zones, built from one level the core image generates into
 # riftal_smoke_ volumes of this test's own, never the dev stack's. The first boot
@@ -636,7 +636,7 @@ fi
 # A config.yml an earlier build saved, which the boot below must not keep. The
 # stub plugins save none, so any left afterwards is this one.
 docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
-  'for p in RiftalAnvil RiftalEnchants; do mkdir -p /data/plugin_data/$p && echo "enchants: {}" >/data/plugin_data/$p/config.yml && touch /data/plugin_data/$p/other; done'
+  'for p in RiftalAnvil RiftalEnchants RiftalLogo; do mkdir -p /data/plugin_data/$p && echo "enchants: {}" >/data/plugin_data/$p/config.yml && touch /data/plugin_data/$p/other; done; printf "enabled: false\n" >/data/plugin_data/RiftalLogo/config.yml'
 check_boot "$tag_n" "RiftalGangs RiftalRiots RiftalPlots RiftalAnvil RiftalLogo RiftalRares RiftalWelcome RiftalEnchants RiftalFeedback" 1.0.0
 cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint cat "$image:$tag_n" \
   /data/plugin_data/RiftalGangs/config.yml /data/plugin_data/RiftalRiots/config.yml /data/plugin_data/RiftalPlots/config.yml \
@@ -681,8 +681,8 @@ else
 fi
 stray="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c \
   'find /data/plugin_data/RiftalAnvil /data/plugin_data/RiftalLogo /data/plugin_data/RiftalEnchants -type f 2>/dev/null; true' | sort)"
-if [ "$stray" = "$(printf '%s\n' /data/plugin_data/RiftalAnvil/other /data/plugin_data/RiftalEnchants/other)" ]; then
-  pass "the Anvil and Enchants config.yml did not survive the boot, the file beside each did, and Logo has none"
+if [ "$stray" = "$(printf '%s\n' /data/plugin_data/RiftalAnvil/other /data/plugin_data/RiftalEnchants/other /data/plugin_data/RiftalLogo/other)" ]; then
+  pass "the Anvil, Enchants and Logo config.yml did not survive the boot, and the file beside each did"
 else
   fail "the files in the Anvil, Logo and Enchants data folders are: $stray"
 fi

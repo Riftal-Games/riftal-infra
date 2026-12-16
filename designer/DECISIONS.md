@@ -1212,3 +1212,12 @@ The same specs put a flight's own stair over its full-block top step on all eigh
 floor ring flights that climb to the wall walkway. Where the middle lane's step is the source's flush light, the light
 moves one block on. The ring's other four flights end among its mine blocks, and stay: a stair there would take cells
 out of the layer 14 set.
+
+## 2026-12-16 The pinned pit structure has no block letters over the tower (riftal-infra#1839)
+
+The logo cube replaces the RIFTAL GAMES block letters (riftal-infra#1837). `rift_prison_bedrock.mcstructure.gz` turns
+34,248 blocks to air, all at ring distance 37 or more from the axis, and changes nothing else: its 5,731 block entities
+are the same. `pins.json`, `census.json` and `levels/pit.lock.json` follow from it, and no recipe or spec changes, so the
+pit checks and their counts are the ones the lock already held. The recipe keeps its bounds, up to y 318, and the content hash
+covers them. The hand-off's own structure is the file at the commit
+before this one. A host that already runs the pit takes the new level only by `deploy/LEVEL-REPLACE.md`.

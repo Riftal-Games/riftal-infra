@@ -400,8 +400,8 @@ copy loop and `enchants:instance-only/RiftalEnchants` in place of the `mines`
 pair. It declares `depend: [RiftalContracts, RiftalItems]`, both met at the top
 of `plugins/`. It holds no table, so it has no login, no password and no
 tracked config. `start-instance.sh` and the release image's `start-release.sh`
-remove `config.yml` from the data folders of `RiftalEnchants` and `RiftalAnvil`
-on every boot, so each plugin saves its own phar's again and an edit to that
+remove `config.yml` from the data folders of `RiftalEnchants`, `RiftalAnvil` and
+`RiftalLogo` on every boot, so each plugin saves its own phar's again and an edit to that
 file does not survive a restart.
 
 ## `RiftalGangs` and the `gangs` login

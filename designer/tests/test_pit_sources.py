@@ -139,11 +139,12 @@ def test_committed_census_holds_the_hand_off_headline() -> None:
     assert census["size"] == [369, 382, 369]
 
 
-def test_committed_census_holds_the_fall_guards_and_the_letters() -> None:
+def test_committed_census_holds_the_fall_guards_and_no_letters() -> None:
     names = json.loads((SOURCES / "census.json").read_text())["block_names"]
     assert names["minecraft:barrier"] == 293143
-    assert names["minecraft:iron_block"] == 11410
-    assert names["minecraft:polished_blackstone"] == 64742
+    assert names["minecraft:iron_block"] == 122
+    assert names["minecraft:polished_blackstone"] == 51470
+    assert names["minecraft:air"] == 5976879
 
 
 def test_committed_resolution_names_exactly_the_listed_unresolved_states() -> None:

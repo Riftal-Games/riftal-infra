@@ -380,9 +380,9 @@ for name in "${with_login[@]}"; do
 		"$config" >"/data/plugin_data/$name/config.yml"
 done
 
-# RiftalAnvil and RiftalEnchants save their phar's config.yml only where none
-# exists, so a file kept on the volume would override this image's.
-rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml
+# RiftalAnvil, RiftalEnchants and RiftalLogo save their phar's config.yml only
+# where none exists, so a file kept on the volume would override this image's.
+rm -f /data/plugin_data/RiftalAnvil/config.yml /data/plugin_data/RiftalEnchants/config.yml /data/plugin_data/RiftalLogo/config.yml
 
 for zone in "${zones[@]}"; do
 	if [ -e "/data/worlds/$zone" ]; then
