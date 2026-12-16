@@ -1123,8 +1123,10 @@ self-test pins both.
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
 edges only (every pixel opaque or clear), then raise the version and write the
-new `.sha256`. The self-test pins the size. The same logo is centred on Pit
-`#14121A` in `pack_icon.png`, 256 x 256.
+new `.sha256`. The self-test pins the size. The logo is the stone cube with its
+glowing violet crack and RIFTAL GAMES beside it, and the slot holds both.
+`pack_icon.png`, 256 x 256, is the cube alone. Both are the studio's delivered
+files, copied byte for byte.
 
 **The version rule.** A pack whose contents change must carry a higher version.
 `images/check-pack-version.py`, run by the self-test, compares each committed pack
