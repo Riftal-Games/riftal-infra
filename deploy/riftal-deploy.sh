@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # The release update on the production host, run by the service user of rootless
-# Docker (riftal-infra#1826): status, plan <tag>, go <tag> [--now], back, on images
-# already loaded. --tree <dir> is the new tag's tree (deploy/production/ and
-# instances/), default $RELEASES_DIR/release-<tag>. The running tag and tree come
-# from the instance container's labels. GREEN, AMBER and RED are in ROLLOUT.md;
-# go takes GREEN only. A run killed midway keeps its lock.
+# Docker (riftal-infra#1826): status, fetch <tag> <release digest> <ops digest>,
+# plan <tag>, go <tag> [--now], back, on images already loaded. fetch is how they
+# get loaded from the private registry: it pulls both by digest, checks them and
+# gives them their local names, and touches nothing that runs. --tree <dir> is the
+# new tag's tree (deploy/production/ and instances/), default
+# $RELEASES_DIR/release-<tag>. The running tag and tree come from the instance
+# container's labels. GREEN, AMBER and RED are in ROLLOUT.md; go takes GREEN only.
+# A run killed midway keeps its lock.
 set -uo pipefail
 
 STATE_DIR="${RIFTAL_DEPLOY_STATE:-$HOME/.riftal-deploy}"
@@ -13,6 +16,9 @@ RELEASES_DIR="${RIFTAL_DEPLOY_RELEASES:-$HOME}"
 PROJECT="${RIFTAL_DEPLOY_PROJECT:-}"
 IMAGE="${RIFTAL_DEPLOY_IMAGE:-riftal/pocketmine-mp}"
 OPS_IMAGE="${RIFTAL_DEPLOY_OPS_IMAGE:-riftal/backup}"
+# The packages deploy/registry-push.sh sends to.
+REGISTRY_RELEASE=ghcr.io/riftal-games/riftal-release
+REGISTRY_OPS=ghcr.io/riftal-games/riftal-ops
 DATA_VOLUME="${PRODUCTION_DATA_VOLUME:-riftal-world}"
 SETS_VOLUME="${PRODUCTION_SETS_VOLUME:-riftal-sets}"
 POLL="${RIFTAL_DEPLOY_POLL:-5}"
@@ -33,7 +39,7 @@ LOCKED=0 CLASS=green LOG=/dev/null
 REASONS=()
 say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
 stop_run() { say "STOP: $*"; exit 1; }
-usage() { echo 'usage: riftal-deploy.sh status | plan <tag> [--tree <dir>] | go <tag> [--now] [--tree <dir>] | back' >&2; exit 2; }
+usage() { echo 'usage: riftal-deploy.sh status | fetch <tag> <release digest> <ops digest> | plan <tag> [--tree <dir>] | go <tag> [--now] [--tree <dir>] | back' >&2; exit 2; }
 tail_log() { tail -n "$2" "$1" 2>/dev/null | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/x.x.x.x/g' | cut -c1-160 | sed 's/^/    /'; }
 polls() { echo $((($1 + POLL - 1) / POLL)); }
 # $1 a tree, then compose arguments.
@@ -257,8 +263,10 @@ switched_fail() {
   stop_run "$1; a player has joined, no automatic way back, back is the owner's word"
 }
 
+plain_tag() { [ "$1" != latest ] && [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; }
+
 resolve_new() {
-  if [ "$1" = latest ] || [[ ! "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then stop_run "'$1' is not a plain tag"; fi
+  plain_tag "$1" || stop_run "'$1' is not a plain tag"
   NEW_TAG="$1"
   NEW_TREE="${TREE_ARG:-$RELEASES_DIR/release-$1}"
   [ "$NEW_TAG" != "$CUR_TAG" ] || stop_run "$1 is the running tag already"
@@ -395,6 +403,52 @@ cmd_status() {
   say "instance $(health "$CUR_ID"), restarts $(restarts "$CUR_ID"), players on $(players_on "$CUR_ID")"
   say "last saved set ${sets:-unreadable}"
 }
+
+# $1 a pulled reference by digest, $2 its digest. The image's own RepoDigests
+# must name the reference, so a pull that landed on other content is caught.
+digest_held() {
+  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$1" 2>/dev/null | grep -qxF "$1"
+}
+# $1 a pulled reference, $2 the local one. An existing tag is left as it is when
+# it holds the same image and is never moved to another.
+adopt() {
+  local want have
+  want="$(docker image inspect --format '{{.Id}}' "$1" 2>/dev/null)" || stop_run "cannot read the id of $1"
+  if have="$(docker image inspect --format '{{.Id}}' "$2" 2>/dev/null)"; then
+    [ "$have" = "$want" ] || stop_run "$2 is on this host as $have and the pulled image is $want; a tag is never moved, nothing more is tagged"
+    return 0
+  fi
+  docker tag "$1" "$2" || stop_run "cannot tag $2"
+}
+# $1 the tag, $2 and $3 the registry's digests of the release and the ops image.
+# Pulls both by digest, checks their digests, that the release image names the ops
+# image's id and that both come from one build, and only then gives them their
+# local names. It never stops, starts or recreates a container, and the login it
+# pulls with is the one the owner typed on this host.
+cmd_fetch() {
+  local tag="${1:-}" rd="${2:-}" od="${3:-}" r o k want bid out="$STATE_DIR/fetch.log"
+  [ $# -eq 3 ] || usage
+  plain_tag "$tag" || stop_run "'$tag' is not a plain tag"
+  [[ "$rd" =~ ^sha256:[0-9a-f]{64}$ && "$od" =~ ^sha256:[0-9a-f]{64}$ ]] || stop_run "a digest is not sha256:<64 hex>"
+  [ ! -d "$STATE_DIR/lock" ] || stop_run "another run holds the lock; nothing pulled"
+  { mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"; } || stop_run "cannot create the state directory"
+  r="$REGISTRY_RELEASE@$rd" o="$REGISTRY_OPS@$od"
+  for k in "$r" "$o"; do
+    docker pull "$k" >"$out" 2>&1 || { tail_log "$out" 3; stop_run "cannot pull $k; the owner's docker login to ghcr.io must be in place, nothing tagged"; }
+    digest_held "$k" || stop_run "$k is not held under that digest after the pull, nothing tagged"
+  done
+  for k in org.riftal.infra-commit org.riftal.game-commit org.riftal.grants-sha256; do
+    want="$(label "$r" "$k")"
+    [ -n "$want" ] && [ "$want" = "$(label "$o" "$k")" ] || stop_run "the two images do not come from one build: $k differs, nothing tagged"
+  done
+  bid="$(docker image inspect --format '{{.Id}}' "$o" 2>/dev/null)"
+  want="$(label "$r" org.riftal.backup-image)"
+  [ -n "$bid" ] && [ "${want#sha256:}" = "${bid#sha256:}" ] || stop_run "the release image names ops image '$want' and the pulled one is '$bid', nothing tagged"
+  adopt "$r" "$IMAGE:$tag"
+  adopt "$o" "$OPS_IMAGE:$tag"
+  say "fetched $tag: release $rd, ops $od"
+  say "$IMAGE:$tag and $OPS_IMAGE:$tag are on this host; plan $tag reads them, nothing running was touched"
+}
 cmd_plan() {
   parse_release_args "$@"
   current
@@ -433,6 +487,7 @@ cmd_back() {
 
 case "${1:-}" in
   status) cmd_status ;;
+  fetch) shift; cmd_fetch "$@" ;;
   plan) shift; cmd_plan "$@" ;;
   go) shift; cmd_go "$@" ;;
   back) cmd_back ;;

@@ -1356,10 +1356,15 @@ of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status
 `plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
 must come back by itself. It has never run on the live host. Until Nasir says yes
 it is installed nowhere, and the steps above stay the way to update. It needs the
-images loaded and the new tag's tree extracted (`--tree <dir>`, else
-`release-<tag>` in the service user's home).
+images loaded (`transfer-images.sh load`, or its own `fetch`) and the new tag's
+tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home).
 
 - `status`: running and previous tag, health, players on, last set.
+- `fetch <tag> <release digest> <ops digest>`: pulls both images from the private
+  registry by digest (`README.md`, "Private registry"), checks each digest, that
+  the two come from one build and that no local tag would move, then tags them.
+  It stops, starts and recreates nothing, so it runs while the game is up. The two
+  digests are in the release run's `REGISTRY RECORD`.
 - `plan <tag>`: changes nothing. GREEN is the same migrations, grants, core,
   levels, MySQL digest, secret names, and compose files and instance definitions
   apart from the tag, and the same `items.yml`, read out of each image's phar

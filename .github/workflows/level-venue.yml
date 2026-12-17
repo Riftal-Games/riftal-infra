@@ -5,9 +5,18 @@ name: Level venue
 # commit. release refuses any zone whose level differs from its committed lock,
 # then builds the release and ops images, builds the rollback tag N-1 from
 # previous_game_commit and rehearses GO-LIVE.md's real-image steps on the two
-# (deploy/release-rehearsal.sh). Nothing is pushed or uploaded, the only pull of
-# the rehearsal is MySQL by the compose's digest, and the release and ops images
-# stay on the sidecar of the runner the log names.
+# (deploy/release-rehearsal.sh). The only pull of the rehearsal is MySQL by the
+# compose's digest, nothing is uploaded as an artifact, and the release and ops
+# images stay on the sidecar of the runner the log names.
+#
+# With the repository variable RIFTAL_REGISTRY_PUSH set to on, a second job sends
+# the two images to the organisation's private container registry
+# (deploy/registry-push.sh) once the rehearsal has passed. It holds
+# packages: write and nothing else holds it, it must run on the runner that built
+# the images, which a runner_label naming one runner guarantees, and it never
+# fails the run: a push that fails leaves the images on the sidecar for the tar
+# path (deploy/transfer-images.sh). It fails itself unless every package reads
+# private.
 #
 # A release builds riftal-game at the commit pinned in the checkout step below,
 # or, with game_commit set, at that commit and no other, with no pull request to
@@ -75,6 +84,11 @@ jobs:
     name: level venue
     runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', inputs.runner_label || 'riftal')) }}
     timeout-minutes: 240
+    outputs:
+      RELEASE_REF: ${{ steps.images.outputs.RELEASE_REF }}
+      RELEASE_ID: ${{ steps.images.outputs.RELEASE_ID }}
+      OPS_REF: ${{ steps.images.outputs.OPS_REF }}
+      OPS_ID: ${{ steps.images.outputs.OPS_ID }}
     steps:
       - name: Only main builds levels
         env:
@@ -372,9 +386,47 @@ jobs:
         timeout-minutes: 60
         run: bash deploy/release-rehearsal.sh "$REFS_FILE"
 
+      - name: Name the images a push would send
+        id: images
+        if: inputs.mode == 'release'
+        run: bash deploy/registry-push.sh refs "$REFS_FILE" | tee -a "$GITHUB_OUTPUT"
+
       # A cancelled run leaves a compose project and containers no trap removed.
       - name: Remove what the rehearsal left
         if: always() && inputs.mode == 'release'
         run: |
           bash deploy/alpha-selftest.sh --production --reap
           bash deploy/release-rehearsal.sh --reap
+
+  push:
+    name: push to the private registry
+    needs: venue
+    if: inputs.mode == 'release' && vars.RIFTAL_REGISTRY_PUSH == 'on'
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', inputs.runner_label || 'riftal')) }}
+    continue-on-error: true
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Ensure runner tooling
+        run: |
+          set -euo pipefail
+          for tool in docker curl sed tar; do
+            command -v "$tool" >/dev/null || { printf '::error::the runner has no %s\n' "$tool"; exit 1; }
+          done
+
+      # The token reaches this one step, and the script hands it to docker and
+      # curl on stdin. Every package must read private before and after its push.
+      - name: Push both images, each package read back as private
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ needs.venue.outputs.RELEASE_REF }}
+          RELEASE_ID: ${{ needs.venue.outputs.RELEASE_ID }}
+          OPS_REF: ${{ needs.venue.outputs.OPS_REF }}
+          OPS_ID: ${{ needs.venue.outputs.OPS_ID }}
+        run: bash deploy/registry-push.sh push "$RELEASE_REF" "$RELEASE_ID" "$OPS_REF" "$OPS_ID"
