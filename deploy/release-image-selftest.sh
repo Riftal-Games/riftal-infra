@@ -977,6 +977,10 @@ if docker image inspect "$image:$tag" >/dev/null 2>&1; then
   else
     fail "the release image has ${#first_layers[@]} and ${#next_layers[@]} layers over the core image's $base"
   fi
+  for index in 0 1 2 3 4 5; do
+    printf '  info  layer %s: %s %s\n' "$index" "${first_layers[$((base + index))]:-none}" "${next_layers[$((base + index))]:-none}"
+  done
+  docker image history --no-trunc --format '{{.Size}} {{.CreatedBy}}' "$image:$tag" | sed -n 1,10p | sed 's/^/  info  history: /'
   same=""
   for index in 0 1 3 4; do
     [ "${first_layers[$((base + index))]:-x}" = "${next_layers[$((base + index))]:-y}" ] || same+=" $index"

@@ -170,10 +170,12 @@ MINES_CONFIG=mines/resources/config.yml
 # The toolkit, its recipes, specs and locks.
 INFRA_TREE_PATHS=(designer)
 
-# What images/feedback-worker/selftest.sh reads: the worker and the pin of the
-# core image whose PHP runs it, then riftal-game's feedback plugin and the
-# migrations and grants it loads into MySQL.
-FEEDBACK_INFRA_PATHS=(images/feedback-worker images/core-image.sha)
+# Every file of this repository that images/feedback-worker/selftest.sh and
+# report-selftest.sh read or run: the worker, deploy/feedback-report.sh that
+# the report test executes against the migrated schema, and the scripts that
+# choose the core image whose PHP runs them. Then riftal-game's feedback plugin
+# and the migrations and grants it loads into MySQL.
+FEEDBACK_INFRA_PATHS=(images/feedback-worker deploy/feedback-report.sh images/core-image.sh images/core-image.sha)
 FEEDBACK_GAME_PATHS=(feedback lib/resources/sql)
 
 # $1 a level folder. Prints the tree hash seed-levels.sh checks it against,

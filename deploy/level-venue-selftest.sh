@@ -608,6 +608,8 @@ fg_repo="$TMP/fbgame"
 mkdir -p "$fi_repo/images/feedback-worker/src" "$fi_repo/deploy" "$fg_repo/feedback" "$fg_repo/lib/resources/sql/migrations" "$fg_repo/mines"
 printf 'a\n' > "$fi_repo/images/feedback-worker/src/Worker.php"
 printf '%s\n' "$PIN" > "$fi_repo/images/core-image.sha"
+printf 'a\n' > "$fi_repo/images/core-image.sh"
+printf 'a\n' > "$fi_repo/deploy/feedback-report.sh"
 printf 'a\n' > "$fi_repo/deploy/other.sh"
 printf 'a\n' > "$fg_repo/feedback/plugin.yml"
 printf 'a\n' > "$fg_repo/lib/resources/sql/grants.sql"
@@ -669,6 +671,14 @@ feedback_suite() {
   printf '%s\n' "$OTHER_PIN" > "$fi_repo/images/core-image.sha"
   fgit "$fi_repo" commit -q -a -m pin
   feedback_expect "$tag: a new core pin runs them" "$script" run=yes "images/core-image.sha changed" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  printf 'b\n' > "$fi_repo/deploy/feedback-report.sh"
+  fgit "$fi_repo" commit -q -a -m report
+  feedback_expect "$tag: a changed feedback-report.sh alone runs them" "$script" run=yes "deploy/feedback-report.sh changed since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  printf 'b\n' > "$fi_repo/images/core-image.sh"
+  fgit "$fi_repo" commit -q -a -m coreimage
+  feedback_expect "$tag: a changed core-image.sh alone runs them" "$script" run=yes "images/core-image.sh changed since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
   fgit "$fi_repo" checkout -q -B work "$FI1"
   fgit "$fi_repo" mv images/feedback-worker images/old-worker
   fgit "$fi_repo" commit -q -m moved
