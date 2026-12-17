@@ -47,8 +47,8 @@ unstable_ore:
 riot:
   # Design plan §6.4 states the 30-second alarm outright, so no docs/tuning-numbers.md row.
   alarm_seconds: 30
-  # docs/tuning-numbers.md "Riot duration (10-15 min)", the PvP window.
-  duration_seconds: 600
+  # docs/tuning-numbers.md "Riot duration" (5 minutes), the PvP window.
+  duration_seconds: 300
   # docs/tuning-numbers.md "Riot cooldown, per mine".
   cooldown_seconds: 900
   # docs/tuning-numbers.md "Riot yield boost", multiplying each drop's count.
