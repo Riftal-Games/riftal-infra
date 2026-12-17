@@ -35,10 +35,12 @@
 # newest release image this daemon holds, in place of building it, when
 # nothing that builds it changed since that image: the zone's committed lock
 # holds the content_sha256 the image records for it, the image sits on the
-# pinned core image's layers, and the trees of the paths in GAME_TREE_PATHS and
-# INFRA_TREE_PATHS, with the worlds list of the mines config, are the same at
-# the image's riftal-game and riftal-infra commits as at the commits being
-# built. Anything missing, unreadable or different builds that zone. The copy
+# pinned core image's layers, the trees of the paths in GAME_TREE_PATHS, with
+# the worlds list of the mines config, and riftal-infra's shared key (see "What
+# a zone's key holds" below) are the same at the image's riftal-game and
+# riftal-infra commits as at the commits being built, and the zone's own key is
+# the same there too. Anything missing, unreadable or different builds that
+# zone, and a different shared key builds every zone. The copy
 # is checked on the way: its manifest must hold the lock's content_sha256 and
 # the tree_sha256 the image's levels label records, and its files must hash to
 # that tree_sha256, or the run fails. release-image.sh then checks the build volume
@@ -62,8 +64,9 @@
 #       key=value lines tag, game and infra of the release image levels would
 #       be copied from, nothing when there is none
 #   level-venue.sh trees game|infra <git work tree> <revision>
-#       the commit and the tree of each compared path there, on one line, or
-#       a failure when git cannot read them
+#       the commit and the tree of each compared path there, or for infra its
+#       shared key and each zone's key, on one line, or a failure when git
+#       cannot read them
 #
 # The pin is the tag local-pocketmine-mp:<sha>. It must resolve to the given
 # image id on this daemon, or nothing is built. A release is built only on the
@@ -161,8 +164,25 @@ build_zone() {
 # compare whole. Nothing else in riftal-game changes a built level.
 GAME_TREE_PATHS=(designbridge lib/src/RiftalGames/Lib/Block mines/resources/worlds)
 MINES_CONFIG=mines/resources/config.yml
-# The toolkit, its recipes, specs and locks.
-INFRA_TREE_PATHS=(designer)
+# What a zone's key holds. A level is built from designer/ alone, and
+# infra_fingerprint splits it in two:
+#
+#   zone-<zone>       the zone's recipe, each spec its steps name, the folder a
+#                     step's spec names as its source or its sets, the zone's own
+#                     entries in world_index.json and the checks in checks.yaml
+#                     that carry its zone
+#   designer-shared   every other file of designer/ a build can read: the
+#                     toolkit, the palettes, the stack, the specs and folders no
+#                     recipe names, the rest of the index and the checks no zone
+#                     owns
+#
+# A file two recipes name sits in both zones' keys. Locks, tests, the reports
+# and snapshots folders and markdown files are read by no build and sit in
+# neither. A path that cannot be shown to belong to a zone is shared.
+INFRA_INERT_DIRS=(designer/tests designer/reports designer/snapshots)
+# A source or sets folder inside one of these would claim the toolkit or other
+# zones' files, so it is refused and every zone is built.
+INFRA_UNOWNED_DIRS=(designer levels specs stack tests reports snapshots)
 
 # $1 a level folder. Prints the tree hash seed-levels.sh checks it against,
 # computed as release-image.sh does.
@@ -222,6 +242,192 @@ game_fingerprint() {
   printf '%s mines-worlds=%s\n' "$fp" "$digest"
 }
 
+# $1 a git work tree, $2 a commit. Prints "<path> <blob>" for every file under
+# designer/, and fails when there is none or a path holds a newline.
+designer_files() {
+  local rec meta path type sha n=0
+  while IFS= read -r -d '' rec; do
+    meta="${rec%%$'\t'*}"
+    path="${rec#*$'\t'}"
+    read -r _ type sha <<<"$meta"
+    [ "$type" = blob ] || continue
+    [[ "$path" != *$'\n'* ]] || return 1
+    printf '%s %s\n' "$path" "$sha"
+    n=$((n + 1))
+  done < <(git -C "$1" ls-tree -r -z --full-tree "$2" designer/)
+  [ "$n" -gt 0 ]
+}
+
+# $1 a path under designer/. Succeeds for a file no build reads.
+infra_inert() {
+  local dir
+  [[ "$1" == *.md ]] && return 0
+  [[ "$1" =~ ^designer/levels/[^/]+\.lock\.json$ ]] && return 0
+  for dir in "${INFRA_INERT_DIRS[@]}"; do
+    [[ "$1" == "$dir"/* ]] && return 0
+  done
+  return 1
+}
+
+# $1 the zones, comma separated, stdin checks.yaml. Prints each line of the file
+# behind its part and a tab: a check carrying a zone: line is that zone's when
+# the zone is one of the zones, and every other line, a check that carries no
+# zone included, is shared.
+checks_parts() {
+  awk -v zones=",$1," '
+    function flush(   label, i) {
+      if (inItem) {
+        label = (zone != "" && index(zones, "," zone ",") > 0) ? zone : "shared"
+        for (i = 1; i <= n; i++) print label "\t" held[i]
+      }
+      n = 0; zone = ""; inItem = 0
+    }
+    /^  - / { flush(); inItem = 1 }
+    /^[^ \t#]/ { flush() }
+    {
+      if (!inItem) {
+        print "shared\t" $0
+      } else {
+        held[++n] = $0
+        if ($0 ~ /^(  - |    )zone: *[a-z0-9_]+ *$/) {
+          zone = $0
+          sub(/^(  - |    )zone: */, "", zone)
+          sub(/ *$/, "", zone)
+        }
+      }
+    }
+    END { flush() }
+  '
+}
+
+# jq filters. A path or folder a recipe or spec names is plain and stays in
+# designer/, or the filter fails.
+JQ_OK='def ok: type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_./-]*$") and (contains("..") | not);'
+JQ_SPECS="$JQ_OK"'[.steps[].spec | if ok then . else error("spec") end] | if length > 0 then join(" ") else error("steps") end'
+JQ_FOLDERS="$JQ_OK"'if type == "object" then [.source?, .sets?] | map(select(. != null)) | if all(ok) then join(" ") else error("folder") end else "" end'
+
+# $1 a git work tree, $2 a revision. Prints the revision's commit, the key of
+# what every zone shares and the key of each zone's own inputs, on one line,
+# "<commit> designer-shared=<sha1> zone-<zone>=<sha1> ...", the keys that "What
+# a zone's key holds" describes. Fails when git cannot name the commit, a
+# recipe, a spec or a folder a spec names, or when a folder would claim the
+# toolkit, so that every zone is built.
+infra_fingerprint() {
+  local dir="$1" rev="$2" commit files line path spec folder d found tmp out i zone
+  local index_body checks_body zones_json zones_csv shared_files shared_index
+  local -A blob=() claimed=() own=() spec_folders=() chk=()
+  local -a zones=() recipe_sha=() recipes=() spec_names=() spec_sha=() spec_dirs=() sorted=() idx_zone=() keys=() words=()
+  commit="$(git -C "$dir" rev-parse --verify --quiet "$rev^{commit}")" || return 1
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+  files="$(designer_files "$dir" "$commit")" || return 1
+  while IFS= read -r line; do
+    blob["${line% *}"]="${line##* }"
+  done <<<"$files"
+  mapfile -t sorted < <(printf '%s\n' "${!blob[@]}" | LC_ALL=C sort)
+  for path in "${sorted[@]}"; do
+    if [[ "$path" =~ ^designer/levels/([a-z0-9_]+)\.json$ ]]; then
+      zones+=("${BASH_REMATCH[1]}")
+      recipe_sha+=("${blob["$path"]}")
+    fi
+  done
+  [ "${#zones[@]}" -gt 0 ] || return 1
+
+  mapfile -t recipes < <(git -C "$dir" show "${recipe_sha[@]}" | jq -r "$JQ_SPECS" | tr -d '\r')
+  [ "${#recipes[@]}" -eq "${#zones[@]}" ] || return 1
+  local -A seen=()
+  for i in "${!zones[@]}"; do
+    own["${zones[i]}|designer/levels/${zones[i]}.json"]=1
+    claimed["designer/levels/${zones[i]}.json"]=1
+    read -ra words <<<"${recipes[i]}"
+    for spec in "${words[@]}"; do
+      path="designer/$spec"
+      [ -n "${blob["$path"]:-}" ] || return 1
+      own["${zones[i]}|$path"]=1
+      claimed["$path"]=1
+      if [ -z "${seen["$path"]:-}" ]; then
+        seen["$path"]=1
+        spec_names+=("$path")
+        spec_sha+=("${blob["$path"]}")
+      fi
+    done
+  done
+
+  mapfile -t spec_dirs < <(git -C "$dir" show "${spec_sha[@]}" | jq -r "$JQ_FOLDERS" | tr -d '\r')
+  [ "${#spec_dirs[@]}" -eq "${#spec_names[@]}" ] || return 1
+  for i in "${!spec_names[@]}"; do
+    read -ra words <<<"${spec_dirs[i]}"
+    for folder in "${words[@]}"; do
+      folder="${folder%/}"
+      for d in "${INFRA_UNOWNED_DIRS[@]}"; do
+        [ "${folder%%/*}" != "$d" ] || return 1
+      done
+      spec_folders["${spec_names[i]}"]+="$folder "
+    done
+  done
+  for zone in "${zones[@]}"; do
+    for spec in "${spec_names[@]}"; do
+      [ -n "${own["$zone|$spec"]:-}" ] || continue
+      for folder in ${spec_folders["$spec"]:-}; do
+        found=0
+        for path in "${sorted[@]}"; do
+          if [[ "$path" == "designer/$folder/"* ]]; then
+            own["$zone|$path"]=1
+            claimed["$path"]=1
+            found=1
+          fi
+        done
+        [ "$found" -eq 1 ] || return 1
+      done
+    done
+  done
+
+  [ -n "${blob[designer/world_index.json]:-}" ] && [ -n "${blob[designer/checks.yaml]:-}" ] || return 1
+  index_body="$(git -C "$dir" cat-file blob "${blob[designer/world_index.json]}")" || return 1
+  checks_body="$(git -C "$dir" cat-file blob "${blob[designer/checks.yaml]}")" || return 1
+  zones_csv="$(IFS=,; printf '%s' "${zones[*]}")"
+  zones_json="[\"${zones_csv//,/\",\"}\"]"
+  shared_index="$(jq -S -c --argjson z "$zones_json" '
+    del(.updated)
+    | .locations |= map(select((.world | IN($z[])) | not))
+    | .regions |= map(select((.world | IN($z[])) | not))
+    | .worlds |= map(select((.name | IN($z[])) | not))' <<<"$index_body")" || return 1
+  mapfile -t idx_zone < <(jq -S -c --argjson z "$zones_json" '$z[] as $zone | {
+    locations: [.locations[] | select(.world == $zone)],
+    regions: [.regions[] | select(.world == $zone)],
+    worlds: [.worlds[] | select(.name == $zone)]}' <<<"$index_body")
+  [ "${#idx_zone[@]}" -eq "${#zones[@]}" ] || return 1
+  while IFS= read -r line; do
+    chk["${line%%$'\t'*}"]+="${line#*$'\t'}"$'\n'
+  done < <(checks_parts "$zones_csv" <<<"$checks_body")
+
+  tmp="$(mktemp -d)" || return 1
+  shared_files=""
+  for path in "${sorted[@]}"; do
+    [ -z "${claimed["$path"]:-}" ] || continue
+    [ "$path" != designer/world_index.json ] && [ "$path" != designer/checks.yaml ] || continue
+    infra_inert "$path" || shared_files+="$path ${blob["$path"]}"$'\n'
+  done
+  printf 'files\n%sindex\n%s\nchecks\n%s' "$shared_files" "$shared_index" "${chk[shared]:-}" > "$tmp/shared"
+  keys=(shared)
+  for i in "${!zones[@]}"; do
+    shared_files=""
+    for path in "${sorted[@]}"; do
+      [ -n "${own["${zones[i]}|$path"]:-}" ] || continue
+      infra_inert "$path" || shared_files+="$path ${blob["$path"]}"$'\n'
+    done
+    printf 'files\n%sindex\n%s\nchecks\n%s' "$shared_files" "${idx_zone[i]}" "${chk["${zones[i]}"]:-}" > "$tmp/zone-$i"
+    keys+=("zone-$i")
+  done
+  mapfile -t keys < <(printf '%s\n' "${keys[@]}" | (cd "$tmp" && git hash-object --no-filters --stdin-paths))
+  rm -rf "$tmp"
+  [ "${#keys[@]}" -eq $((${#zones[@]} + 1)) ] || return 1
+  out="$commit designer-shared=${keys[0]}"
+  for i in "${!zones[@]}"; do
+    out+=" zone-${zones[i]}=${keys[i + 1]}"
+  done
+  printf '%s\n' "$out"
+}
+
 # Prints the newest image of the release repository on this daemon, nothing
 # when it holds none. Any image picked is checked in full before a level is
 # taken from it, so an order that is not exact only costs a build.
@@ -272,7 +478,8 @@ built_on() {
 # $1 a repository's name, $2 and $3 what tree_fingerprint printed for the
 # commit being built and for the donor's, $4 the donor's commit, $5 the commit
 # being built, empty to take it from $2. Prints why the two differ, nothing when
-# every compared tree is the same.
+# every compared tree is the same. The zone-<zone> entries of riftal-infra are
+# each zone's own and are read by zone_inputs_differ.
 trees_differ() {
   local name="$1" now="$2" then="$3" donor="$4" built="${5:-${2%% *}}" entry differ=""
   if [ -z "$now" ] || [ "${now%% *}" != "$built" ]; then
@@ -287,6 +494,7 @@ trees_differ() {
     return 0
   fi
   for entry in ${now#* }; do
+    case "$entry" in zone-*) continue ;; esac
     case " ${then#* } " in
       *" $entry "*) ;;
       *) differ+="${differ:+, }${entry%%=*}" ;;
@@ -300,7 +508,7 @@ trees_differ() {
 # REUSE_TAG empty and REUSE_WHY naming what stops every zone from being copied.
 decide_reuse() {
   local tag game infra core why
-  REUSE_TAG="" REUSE_LEVELS="" REUSE_WHY=""
+  REUSE_TAG="" REUSE_LEVELS="" REUSE_WHY="" REUSE_INFRA_DONOR=""
   case "${LEVELS_MODE:-reuse}" in
     reuse) ;;
     rebuild) REUSE_WHY="levels is rebuild"; return 0 ;;
@@ -317,6 +525,7 @@ decide_reuse() {
   fi
   game="$(image_label "$tag" org.riftal.game-commit)"
   infra="$(image_label "$tag" org.riftal.infra-commit)"
+  REUSE_INFRA_DONOR="$infra"
   core="$(image_label "$tag" org.riftal.core-image)"
   REUSE_LEVELS="$(image_label "$tag" org.riftal.levels)"
   if ! [[ "$game" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$infra" =~ ^[0-9a-f]{40}$ ]] || [ -z "$core" ] || [ -z "$REUSE_LEVELS" ]; then
@@ -340,6 +549,26 @@ decide_reuse() {
     return 0
   fi
   REUSE_TAG="$tag"
+}
+
+# $1 a zone. Prints why its own key, which "What a zone's key holds" describes,
+# differs between the release image's riftal-infra commit and the commit being
+# built, nothing when it is the same or when both are the one commit.
+zone_inputs_differ() {
+  local key="zone-$1" all_now="${REUSE_INFRA_NOW:-}" all_then="${REUSE_INFRA_THEN:-}" now="" then="" entry
+  local built="${all_now%% *}"
+  [ "$REUSE_INFRA_DONOR" != "$built" ] || return 0
+  for entry in ${all_now#* }; do
+    if [ "${entry%%=*}" = "$key" ]; then now="${entry#*=}"; fi
+  done
+  for entry in ${all_then#* }; do
+    if [ "${entry%%=*}" = "$key" ]; then then="${entry#*=}"; fi
+  done
+  if [ -z "$now" ] || [ -z "$then" ]; then
+    printf 'its inputs could not be read at riftal-infra %s or %s' "$REUSE_INFRA_DONOR" "$built"
+  elif [ "$now" != "$then" ]; then
+    printf 'its recipe, specs, data or checks differ between riftal-infra %s and %s' "$REUSE_INFRA_DONOR" "$built"
+  fi
 }
 
 # $1 the zone. Prints "<content_sha256>:<tree_sha256>" as the donor's levels
@@ -368,6 +597,8 @@ zone_reuse_why() {
     printf '%s records no level for it' "$REUSE_TAG"
   elif [ "$have" != "$want" ]; then
     printf 'its lock holds content_sha256 %s and %s holds %s' "$want" "$REUSE_TAG" "$have"
+  else
+    zone_inputs_differ "$1"
   fi
 }
 
@@ -720,7 +951,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     trees)
       case "${2:-}" in
         game) game_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" ;;
-        infra) tree_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" "${INFRA_TREE_PATHS[@]}" ;;
+        infra) infra_fingerprint "${3:?usage: level-venue.sh trees game|infra <git work tree> <revision>}" "${4:?revision}" ;;
         *) printf 'usage: level-venue.sh trees game|infra <git work tree> <revision>\n' >&2; exit 2 ;;
       esac ;;
     *) main "$@" ;;
