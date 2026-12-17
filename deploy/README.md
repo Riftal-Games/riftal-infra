@@ -1275,6 +1275,54 @@ each daemon as a directory, so it needs no daemon and runs before any container
 step in CI. It checks each refusal above, and that dropping a pair label from
 the script fails it.
 
+## Private registry
+
+ADR 045 left a registry out because it might cost money. The registry is used
+only after the owner has checked that the organisation's billing page shows a
+zero spending limit and has set the repository variable `RIFTAL_REGISTRY_PUSH`
+to `on`. Until then the `push` job of `level-venue.yml` is skipped, and the tar
+path above is the way to a host. The tar path stays when the variable is on.
+
+`registry-push.sh` runs only in that `push` job, after the rehearsal has passed,
+on the runner that built the images (dispatch with a `runner_label` naming one
+runner). It sends R and B to `ghcr.io/riftal-games/riftal-release` and
+`ghcr.io/riftal-games/riftal-ops`, tagged with the release tag, and prints a
+`REGISTRY RECORD` of the tag and the two digests the registry reports. The
+job's own `GITHUB_TOKEN` is the only credential, with `packages: write` on that
+job alone, and it reaches docker and curl on stdin. Each package's visibility
+is read through the API before its push and after it, and anything but
+`private` ends the run: before a push nothing is sent, and after one no record
+is printed and the package is not to be pulled. A package that does not exist
+yet is first created by a one-file image under the tag `probe`, which has to
+read private before a release image follows. The job never fails the run, so a
+refused push leaves the images on the runner for `transfer-images.sh`, and no
+image is ever attached to a run as an artifact.
+
+On the host, `riftal-deploy.sh fetch <tag> <release digest> <ops digest>` pulls
+both by digest with the docker login the owner typed there. It checks that each
+image's `RepoDigests` carry its digest and that the two came from one build (the
+three pair labels, and R's `org.riftal.backup-image` is B's id), and only then
+gives them `riftal/pocketmine-mp:<tag>` and `riftal/backup:<tag>`. It refuses to
+move a tag that holds another image and never stops, starts or recreates a
+container. `riftal-deploy.sh plan <tag>` reads them from there.
+
+What the owner does once, before the first push:
+
+1. Check that the organisation's billing page shows a zero spending limit, so
+   an overage is a refused push and not a bill.
+2. Block public packages in the organisation's package settings.
+3. Create a read-only packages token and run `docker login ghcr.io` on the host
+   as the service user. No agent creates, reads or prints it.
+4. Set the repository variable `RIFTAL_REGISTRY_PUSH` to `on`.
+
+The first push creates both packages through the probe. The owner reads the two
+packages' visibility on the organisation's packages page before the first pull.
+
+`registry-push-selftest.sh` runs the script against a fake docker and a fake
+curl. It checks that a package reading public, internal or unreadable, before
+or after its push, fails the run, that the token is on no command line and in no
+log, and that the package names are the ones `riftal-deploy.sh` pulls.
+
 ## Production compose
 
 `production/compose.yaml` is the launch topology: `mysql`, one release-image
