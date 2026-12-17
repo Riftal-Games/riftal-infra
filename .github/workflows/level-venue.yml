@@ -360,15 +360,16 @@ jobs:
           install-path: ./bin
           pm-version-major: 5
 
+      # A plugin whose tree, lib, contracts, build script, PHP, composer and
+      # pharynx are unchanged since a build on this runner is taken from the
+      # runner's cache, kept outside the checkout (deploy/plugin-cache.sh). The
+      # script prints how many plugins came from it and how long it took.
       - name: Build every plugin's phar with pharynx
         if: inputs.mode == 'release'
         run: |
           set -euo pipefail
-          curl -fsSLo "$RUNNER_TEMP/pharynx.phar" \
-            https://github.com/SOF3/pharynx/releases/download/0.3.8/pharynx.phar
-          echo "de84964df51d595a9d521ee42df010cf6e817b1e5ceef17de6ef884c41b28133  $RUNNER_TEMP/pharynx.phar" | sha256sum -c -
-          bash "$GAME_DIR/.github/scripts/packages.sh" phar "$GAME_DIR" "$RUNNER_TEMP/pharynx.phar" "$PHARS_DIR"
-          bash "$PREV_GAME_DIR/.github/scripts/packages.sh" phar "$PREV_GAME_DIR" "$RUNNER_TEMP/pharynx.phar" "$PREV_PHARS_DIR"
+          bash deploy/plugin-cache.sh build "$GAME_DIR" "$PHARS_DIR"
+          bash deploy/plugin-cache.sh build "$PREV_GAME_DIR" "$PREV_PHARS_DIR"
 
       - name: Rebuild the levels
         env:
