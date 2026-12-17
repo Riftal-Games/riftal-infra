@@ -383,8 +383,8 @@ std_donor() {
 fp() { printf '%s designbridge=%s lib/src/RiftalGames/Lib/Block=%s mines/resources/worlds=%s mines-worlds=%s' "$1" "$2" "$3" "${4:-$T_C}" "${5:-$T_B}"; }
 GN="$(fp "$GAME" "$T_A" "$T_B")"
 GT="$(fp "$G_DONOR" "$T_A" "$T_B")"
-IN="$I_BUILT designer=$T_C"
-IT="$I_DONOR designer=$T_C"
+IN="$I_BUILT designer-shared=$T_C zone-lumber=$T_A zone-pit=$T_B"
+IT="$I_DONOR designer-shared=$T_C zone-lumber=$T_A zone-pit=$T_B"
 # Runs a release that matches every lock, with the trees GN, GT, IN and IT.
 reuse_run() {
   BUILT="$OLD" REUSE_GAME_NOW="$GN" REUSE_GAME_THEN="$GT" REUSE_INFRA_NOW="$IN" REUSE_INFRA_THEN="$IT" \
@@ -445,8 +445,32 @@ std_donor
 GT="$(fp "$G_DONOR" "$T_A" "$T_B" "$T_C" "$T_A")" reuse_run
 all_built "a changed worlds list in the mines config builds every zone, and names it alone" "riftal-game mines-worlds differs between $G_DONOR and $GAME"
 std_donor
-IT="$I_DONOR designer=$T_A" reuse_run
-all_built "a changed designer tree builds every zone" "riftal-infra designer differs between $I_DONOR and $I_BUILT"
+IT="$I_DONOR designer-shared=$T_A zone-lumber=$T_A zone-pit=$T_B" reuse_run
+all_built "a changed shared key builds every zone" "riftal-infra designer-shared differs between $I_DONOR and $I_BUILT"
+std_donor
+IT="$I_DONOR designer-shared=$T_C zone-lumber=$T_B zone-pit=$T_B" reuse_run
+expect "a changed zone key builds that zone alone" 0 "zone lumber: built, its recipe, specs, data or checks differ between riftal-infra $I_DONOR and $I_BUILT"
+has "zone pit: copied from $DONOR" && logged "^build lumber" && ! logged "^build pit " && pass "the zone whose key is the same is copied" || fail "the other zone was not copied: $(cat "$TMP/out")"
+std_donor
+IT="$I_DONOR designer-shared=$T_C zone-lumber=$T_A zone-pit=$T_C" reuse_run
+expect "a changed key of the other zone builds that zone alone" 0 "zone pit: built, its recipe, specs, data or checks differ between riftal-infra"
+has "zone lumber: copied from $DONOR" && logged "^build pit " && ! logged "^build lumber" && pass "the zone whose key is the same is copied, whichever it is" || fail "lumber was not copied: $(cat "$TMP/out")"
+std_donor
+IT="$I_DONOR designer-shared=$T_C zone-lumber=$T_A" reuse_run
+expect "a zone with no key at the image's commit is built" 0 "zone pit: built, its inputs could not be read at riftal-infra $I_DONOR or $I_BUILT"
+has "zone lumber: copied from $DONOR" && pass "a zone that has a key is still copied" || fail "lumber was not copied: $(cat "$TMP/out")"
+std_donor
+IN="$I_BUILT designer-shared=$T_C zone-lumber=$T_A" reuse_run
+expect "a zone with no key at the commit being built is built" 0 "zone pit: built, its inputs could not be read at riftal-infra"
+std_donor
+sed -i "s/^org.riftal.infra-commit=.*/org.riftal.infra-commit=$I_BUILT/" "$(img_dir "$DONOR")/labels"
+IT="" reuse_run
+expect "an image of the riftal-infra commit being built needs no second read of its keys" 0 "zone pit: copied from $DONOR"
+std_donor
+sed -i "s/lumber=$OLD:/lumber=$NEW:/" "$(img_dir "$DONOR")/labels"
+IT="$I_DONOR designer-shared=$T_C zone-lumber=$T_A zone-pit=$T_A" reuse_run
+expect "a lock that does not match the image's level builds that zone though its key is the same" 0 "zone lumber: built, its lock holds content_sha256 $OLD and $DONOR holds $NEW"
+has "zone pit: built, its recipe, specs, data or checks differ" && pass "the other zone is judged on its key" || fail "unexpected reasons: $(cat "$TMP/out")"
 std_donor
 GT="" reuse_run
 all_built "unread trees of the image's riftal-game commit build every zone" "the trees of riftal-game $G_DONOR, the release image's, could not be read"
@@ -577,8 +601,6 @@ t1="$(trees game "$C1")"
 [ "$(tail_of "$t1")" = "$(tail_of "$(trees game "$C2")")" ] && pass "a commit that changed neither path leaves the trees equal" || fail "an unrelated commit changed the trees"
 [ "$(tail_of "$t1")" != "$(tail_of "$(trees game "$C3")")" ] && pass "a commit that changed designbridge changes the trees" || fail "a designbridge change left the trees equal"
 t3="$(trees game "$C3")"
-[ "$(tail_of "$(trees infra "$C3")")" = "$(tail_of "$(trees infra "$C1")")" ] && [ "$(tail_of "$(trees infra "$C4")")" != "$(tail_of "$(trees infra "$C1")")" ] \
-  && [[ "$(tail_of "$(trees infra "$C1")")" =~ ^designer=[0-9a-f]{40}$ ]] && pass "trees infra compares designer/ alone" || fail "trees infra did not isolate designer/"
 git clone -q --depth 1 "file://$(cd "$repo" && pwd)" "$TMP/shallow" 2>/dev/null
 [ -n "$(bash "$SCRIPT" trees game "$TMP/shallow" HEAD 2>/dev/null)" ] && pass "a shallow checkout reads its own commit" || fail "a shallow checkout could not read its own commit"
 bash "$SCRIPT" trees game "$TMP/shallow" "$C1" >/dev/null 2>&1 && fail "a shallow checkout read an older commit" || pass "a shallow checkout cannot read an older commit, so the zones would be built"
@@ -600,6 +622,145 @@ git -C "$repo" rm -q -r designer
 gitc commit -q -m five
 bash "$SCRIPT" trees infra "$repo" HEAD >/dev/null 2>&1 && fail "a commit without designer/ was read" || pass "a commit without a compared path is unreadable"
 bash "$SCRIPT" trees both "$repo" HEAD >/dev/null 2>&1 && fail "trees took an unknown repository name" || pass "trees refuses an unknown repository name"
+
+# The riftal-infra keys read from git. Two zones: alpha, whose steps are a spec
+# of its own and one both zones name, and beta, which also builds a structure
+# from a source folder. A change is judged by which of designer-shared and the
+# zone keys it moves.
+irepo="$TMP/infrarepo"
+mkdir -p "$irepo/designer/levels" "$irepo/designer/specs" "$irepo/designer/sources/beta_src" "$irepo/designer/designer" "$irepo/designer/tests" "$irepo/designer/reports"
+git -C "$irepo" init -q
+igit() { git -C "$irepo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.autocrlf=false "$@"; }
+iput() { mkdir -p "$(dirname "$irepo/$1")"; printf '%s\n' "$2" > "$irepo/$1"; }
+iput designer/levels/alpha.json '{"steps":[{"build":"fill_box","spec":"specs/alpha.json"},{"build":"fill_box","spec":"specs/both.json"}]}'
+iput designer/levels/beta.json '{"steps":[{"build":"structure","spec":"specs/beta_structure.json"},{"build":"fill_box","spec":"specs/beta.json"},{"build":"fill_box","spec":"specs/both.json"}]}'
+iput designer/levels/alpha.lock.json '{"content_sha256":"1"}'
+iput designer/levels/beta.lock.json '{"content_sha256":"2"}'
+iput designer/levels/README.md 'recipes'
+iput designer/specs/alpha.json '{"world":"alpha","n":1}'
+iput designer/specs/beta.json '{"world":"beta","n":1}'
+iput designer/specs/both.json '{"world":"alpha","n":1}'
+iput designer/specs/beta_structure.json '{"world":"beta","source":"sources/beta_src","file":"b.bin"}'
+iput designer/specs/unnamed.json '{"n":1}'
+iput designer/sources/beta_src/pins.json '{"pin":1}'
+iput designer/sources/beta_src/data.bin 'cells 1'
+iput designer/designer/code.py 'print(1)'
+iput designer/tests/t.py 'assert 1'
+iput designer/DECISIONS.md 'notes 1'
+iput designer/reports/.gitkeep ''
+printf 'version: 1\ndefaults:\n  max_seconds: 10\nchecks:\n  - check: warp_safe\n    zone: alpha\n    at: a\n  - check: warp_safe\n    zone: beta\n    at: b\n  - check: no_holes\n    world: alpha\n' > "$irepo/designer/checks.yaml"
+cat > "$irepo/designer/world_index.json" <<'JSON'
+{"default_world": "design", "locations": [{"name": "a", "pos": [0, 0, 0], "world": "alpha"}, {"name": "b", "pos": [0, 0, 0], "world": "beta"}, {"name": "d", "pos": [0, 0, 0], "world": "design"}], "regions": [], "updated": "1", "version": 1, "worlds": [{"name": "alpha"}, {"name": "beta"}, {"name": "design"}]}
+JSON
+# Commits what is staged under a message and prints the new commit.
+icommit() { igit add -A; igit commit -q -m "$1"; git -C "$irepo" rev-parse HEAD; }
+declare -A IFPC
+ifp() {
+  if [ -z "${IFPC[$1]:-}" ]; then IFPC[$1]="$(bash "$SCRIPT" trees infra "$irepo" "$1")"; fi
+  printf '%s' "${IFPC[$1]}"
+}
+# $1 a line of keys, $2 a name. Prints the key of that name.
+ikey() {
+  local entry
+  for entry in ${1#* }; do
+    if [ "${entry%%=*}" = "$2" ]; then printf '%s' "${entry#*=}"; fi
+  done
+}
+# $1 a case, $2 the commit before, $3 the commit after, then the keys that must
+# differ between them, in the order designer-shared, zone-alpha, zone-beta.
+imoves() {
+  local name="$1" before after key got="" want
+  before="$(ifp "$2")"
+  after="$(ifp "$3")"
+  shift 3
+  for key in designer-shared zone-alpha zone-beta; do
+    if [ -z "$(ikey "$before" "$key")" ] || [ "$(ikey "$before" "$key")" != "$(ikey "$after" "$key")" ]; then got+="$key "; fi
+  done
+  want="$*"
+  want="${want:+$want }"
+  [ "$got" = "$want" ] && pass "$name" || fail "$name: moved '${got}', wanted '${want}'"
+}
+# $1 a case, then the arguments of icommit. A commit that cannot be read.
+iunreadable() {
+  local name="$1" commit
+  commit="$(icommit "$name")"
+  bash "$SCRIPT" trees infra "$irepo" "$commit" >/dev/null 2>&1 && fail "$name was read" || pass "$name is unreadable, so every zone is built"
+}
+
+P0="$(icommit base)"
+[[ "$(ifp "$P0")" =~ ^$P0\ designer-shared=[0-9a-f]{40}\ zone-alpha=[0-9a-f]{40}\ zone-beta=[0-9a-f]{40}$ ]] \
+  && pass "trees infra prints the commit, the shared key and one key per recipe" || fail "trees infra printed: $(ifp "$P0")"
+
+iput designer/levels/alpha.json '{"steps":[{"build":"fill_box","spec":"specs/alpha.json"},{"build":"fill_box","spec":"specs/both.json"}],"seed":2}'
+P1="$(icommit recipe-alpha)"
+imoves "a changed recipe moves its zone's key alone" "$P0" "$P1" zone-alpha
+iput designer/specs/beta.json '{"world":"beta","n":2}'
+P2="$(icommit spec-beta)"
+imoves "a changed spec of one zone moves that zone's key alone" "$P1" "$P2" zone-beta
+iput designer/specs/both.json '{"world":"alpha","n":2}'
+P3="$(icommit spec-both)"
+imoves "a spec two recipes name moves both zones' keys and not the shared one" "$P2" "$P3" zone-alpha zone-beta
+iput designer/sources/beta_src/data.bin 'cells 2'
+P4="$(icommit source-file)"
+imoves "a file in a folder a spec names as its source moves that zone's key alone" "$P3" "$P4" zone-beta
+iput designer/sources/beta_src/extra.json '{"x":1}'
+P5="$(icommit source-new)"
+imoves "a file added to that folder moves that zone's key alone" "$P4" "$P5" zone-beta
+printf 'version: 1\ndefaults:\n  max_seconds: 10\nchecks:\n  - check: warp_safe\n    zone: alpha\n    at: a2\n  - check: warp_safe\n    zone: beta\n    at: b\n  - check: no_holes\n    world: alpha\n' > "$irepo/designer/checks.yaml"
+P6="$(icommit check-alpha)"
+imoves "a changed check carrying a zone moves that zone's key alone" "$P5" "$P6" zone-alpha
+printf 'version: 1\ndefaults:\n  max_seconds: 10\nchecks:\n  - check: warp_safe\n    zone: alpha\n    at: a2\n  - check: warp_safe\n    zone: beta\n    at: b\n  - check: no_holes\n    world: beta\n' > "$irepo/designer/checks.yaml"
+P7="$(icommit check-unzoned)"
+imoves "a changed check with no zone moves the shared key" "$P6" "$P7" designer-shared
+printf 'version: 1\ndefaults:\n  max_seconds: 20\nchecks:\n  - check: warp_safe\n    zone: alpha\n    at: a2\n  - check: warp_safe\n    zone: beta\n    at: b\n  - check: no_holes\n    world: beta\n' > "$irepo/designer/checks.yaml"
+P8="$(icommit check-defaults)"
+imoves "changed check defaults move the shared key" "$P7" "$P8" designer-shared
+sed -i 's/"name": "a", "pos": \[0, 0, 0\]/"name": "a", "pos": [1, 0, 0]/' "$irepo/designer/world_index.json"
+P9="$(icommit index-alpha)"
+imoves "a changed index entry of a zone's world moves that zone's key alone" "$P8" "$P9" zone-alpha
+sed -i 's/"name": "d", "pos": \[0, 0, 0\]/"name": "d", "pos": [1, 0, 0]/' "$irepo/designer/world_index.json"
+P10="$(icommit index-design)"
+imoves "a changed index entry of a world no recipe builds moves the shared key" "$P9" "$P10" designer-shared
+sed -i 's/"updated": "1"/"updated": "2"/' "$irepo/designer/world_index.json"
+P11="$(icommit index-stamp)"
+imoves "the index's updated stamp moves no key" "$P10" "$P11"
+iput designer/designer/code.py 'print(2)'
+P12="$(icommit code)"
+imoves "a changed file of the toolkit moves the shared key" "$P11" "$P12" designer-shared
+iput designer/specs/unnamed.json '{"n":2}'
+P13="$(icommit unnamed-spec)"
+imoves "a spec no recipe names moves the shared key" "$P12" "$P13" designer-shared
+iput designer/tests/t.py 'assert 2'
+iput designer/DECISIONS.md 'notes 2'
+iput designer/levels/README.md 'recipes 2'
+iput designer/levels/alpha.lock.json '{"content_sha256":"3"}'
+iput designer/reports/r.png 'png'
+P14="$(icommit inert)"
+imoves "tests, markdown, a lock and the reports folder move no key" "$P13" "$P14"
+iput designer/levels/gamma.json '{"steps":[{"build":"fill_box","spec":"specs/gamma.json"}]}'
+iput designer/specs/gamma.json '{"world":"gamma"}'
+P15="$(icommit new-zone)"
+imoves "a new zone moves no other key" "$P14" "$P15"
+[ -n "$(ikey "$(ifp "$P15")" zone-gamma)" ] && pass "the new zone has a key of its own" || fail "the new zone has no key"
+git -C "$irepo" rm -q designer/levels/gamma.json designer/specs/gamma.json
+igit commit -q -m drop-zone
+
+iput designer/levels/alpha.json '{"steps":[{"build":"fill_box","spec":"specs/missing.json"}]}'
+iunreadable "a recipe naming a spec that is not committed"
+iput designer/levels/alpha.json '{"steps":[{"build":"fill_box","spec":"../specs/alpha.json"}]}'
+iunreadable "a recipe naming a spec outside designer/"
+iput designer/levels/alpha.json '{"steps":[]}'
+iunreadable "a recipe with no steps"
+iput designer/levels/alpha.json '{"steps":[{"build":"fill_box","spec":"specs/alpha.json"}]}'
+iput designer/specs/beta_structure.json '{"world":"beta","source":"."}'
+iunreadable "a spec whose source is the whole of designer/"
+iput designer/specs/beta_structure.json '{"world":"beta","source":"specs"}'
+iunreadable "a spec whose source is the folder of the specs"
+iput designer/specs/beta_structure.json '{"world":"beta","source":"sources/none"}'
+iunreadable "a spec whose source folder holds nothing"
+iput designer/specs/beta_structure.json '{"world":"beta","source":"sources/beta_src"}'
+git -C "$irepo" rm -q designer/world_index.json
+iunreadable "a commit with no index"
 
 STATUS=0
 bash "$SCRIPT" resolve-commit "$WORKFLOW" relock "$NAMED" > "$TMP/out" 2> "$TMP/err" || STATUS=$?
