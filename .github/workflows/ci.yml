@@ -144,6 +144,10 @@ jobs:
       - name: Registry push self-test
         run: bash deploy/registry-push-selftest.sh
 
+      # Fixture files and tar only, so no daemon is involved.
+      - name: Release image layer tars self-test
+        run: bash deploy/layer-pack-selftest.sh
+
       # Fixture text and /usr/bin/jq only, so it also runs before any container
       # step.
       - name: Alpha compose self-test checks, prove each can fail

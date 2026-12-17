@@ -665,6 +665,15 @@ keep an older tag's copies. `/plugins` in the image holds no phar. The script
 uses only the local Docker daemon and pushes nowhere. A registry is a separate
 decision, because a paid one costs money.
 
+The image's own layers are six tars `release-image.sh` packs, the layer that
+changes least first: the levels, the resource packs, the feedback worker, the
+plugins, the scripts and the plugin configs. Every entry has root as owner, every
+directory 0755 and every file one fixed modification time, so a release built
+from the same levels and packs has the same digests for those layers as the last
+one, and a registry or a tar copy has nothing of them to send again.
+`layer-pack-selftest.sh` checks the tars without a daemon, and
+`release-image-selftest.sh` builds the image twice and compares the digests.
+
 The image also carries what an instance needs to join a level (ADR 043):
 
 - `/etc/riftal/world_index.json`, byte for byte `../designer/world_index.json` at

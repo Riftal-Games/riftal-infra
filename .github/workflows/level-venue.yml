@@ -22,7 +22,8 @@ name: Level venue
 # or, with game_commit set, at that commit and no other, with no pull request to
 # move the pin first. That run also refuses a commit that is not riftal-game
 # main's head or whose shipped configs differ from images/riftal-game-snapshot,
-# and runs the feedback worker tests against it before any image is built.
+# and runs the feedback worker tests against it before any image is built,
+# unless their inputs are the same as at the last release image's commits.
 # Those tests download composer's packages and pull mysql:8, which is all a
 # named commit adds to what the run fetches.
 #
@@ -150,7 +151,7 @@ jobs:
       # them names none and every zone is built.
       - name: The release image the levels can be copied from
         id: donor
-        if: inputs.mode == 'release' && inputs.levels != 'rebuild'
+        if: inputs.mode == 'release'
         env:
           CORE_PIN: ${{ inputs.core_pin }}
         run: |
@@ -232,7 +233,7 @@ jobs:
       # zones are built.
       - name: riftal-game source of the last release image
         id: game-donor
-        if: steps.donor.outputs.game != '' && steps.donor.outputs.game != steps.commit.outputs.commit
+        if: inputs.levels != 'rebuild' && steps.donor.outputs.game != '' && steps.donor.outputs.game != steps.commit.outputs.commit
         continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -242,16 +243,42 @@ jobs:
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
+      # The tests read the feedback worker, the core pin, riftal-game's feedback
+      # plugin and the SQL it loads (deploy/level-venue.sh, FEEDBACK_*_PATHS).
+      # They are skipped only when all of those are the same as at the last
+      # release image's commits. A tree that cannot be read, or a last release
+      # image that names no commits, runs them.
+      - name: Did the feedback worker tests' inputs change since the last release
+        id: feedback
+        if: inputs.mode == 'release' && inputs.game_commit != ''
+        env:
+          BUILT: ${{ steps.commit.outputs.commit }}
+          DONOR_GAME: ${{ steps.donor.outputs.game }}
+          DONOR_INFRA: ${{ steps.donor.outputs.infra }}
+          GAME_DONOR_READ: ${{ steps.game-donor.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$DONOR_INFRA" =~ ^[0-9a-f]{40}$ ]] && [ "$DONOR_INFRA" != "$(git rev-parse HEAD)" ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$DONOR_INFRA" || true
+          fi
+          then_dir=""
+          if [ -n "$DONOR_GAME" ] && [ "$DONOR_GAME" = "$BUILT" ]; then
+            then_dir=.game-src
+          elif [ "$GAME_DONOR_READ" = success ]; then
+            then_dir=.game-donor
+          fi
+          bash deploy/level-venue.sh feedback-tests . "$DONOR_INFRA" .game-src "$DONOR_GAME" "$then_dir" | tee -a "$GITHUB_OUTPUT"
+
       # Runs against the named commit before any image is built. The self-test
       # removes its own container on exit, and the stop below catches one left
       # by a runner that died, without the shim and sweep ci.yml uses, which
       # would label and remove containers across the rest of this job.
       - name: Pull mysql:8 for the feedback worker tests
-        if: inputs.mode == 'release' && inputs.game_commit != ''
+        if: inputs.mode == 'release' && inputs.game_commit != '' && steps.feedback.outputs.run != 'no'
         run: bash .github/scripts/pull-mysql.sh
 
       - name: Feedback worker tests at game_commit
-        if: inputs.mode == 'release' && inputs.game_commit != ''
+        if: inputs.mode == 'release' && inputs.game_commit != '' && steps.feedback.outputs.run != 'no'
         timeout-minutes: 20
         run: bash images/feedback-worker/selftest.sh .game-src .game-src
 

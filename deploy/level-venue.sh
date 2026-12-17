@@ -64,6 +64,12 @@
 #   level-venue.sh trees game|infra <git work tree> <revision>
 #       the commit and the tree of each compared path there, on one line, or
 #       a failure when git cannot read them
+#   level-venue.sh feedback-tests <riftal-infra tree> <infra commit of the last
+#       release image> <riftal-game tree> <game commit of the last release
+#       image> <tree holding that game commit, or empty>
+#       run=no when every input of the feedback worker tests is the same at
+#       the last release image's commits as now, run=yes otherwise and when a
+#       tree cannot be read; the reason goes to stderr
 #
 # The pin is the tag local-pocketmine-mp:<sha>. It must resolve to the given
 # image id on this daemon, or nothing is built. A release is built only on the
@@ -164,6 +170,14 @@ MINES_CONFIG=mines/resources/config.yml
 # The toolkit, its recipes, specs and locks.
 INFRA_TREE_PATHS=(designer)
 
+# Every file of this repository that images/feedback-worker/selftest.sh and
+# report-selftest.sh read or run: the worker, deploy/feedback-report.sh that
+# the report test executes against the migrated schema, and the scripts that
+# choose the core image whose PHP runs them. Then riftal-game's feedback plugin
+# and the migrations and grants it loads into MySQL.
+FEEDBACK_INFRA_PATHS=(images/feedback-worker deploy/feedback-report.sh images/core-image.sh images/core-image.sha)
+FEEDBACK_GAME_PATHS=(feedback lib/resources/sql)
+
 # $1 a level folder. Prints the tree hash seed-levels.sh checks it against,
 # computed as release-image.sh does.
 tree_sha256() {
@@ -213,6 +227,19 @@ mines_worlds_digest() {
   printf '%s\n' "$block" | sha256sum | cut -d' ' -f1
 }
 
+# $1 and $2 what tree_fingerprint printed. Prints the paths whose trees differ,
+# comma separated, nothing when they are the same.
+differing_paths() {
+  local entry differ=""
+  for entry in ${1#* }; do
+    case " ${2#* } " in
+      *" $entry "*) ;;
+      *) differ+="${differ:+, }${entry%%=*}" ;;
+    esac
+  done
+  printf '%s' "$differ"
+}
+
 # $1 a git work tree, $2 a revision. tree_fingerprint of GAME_TREE_PATHS, then
 # mines-worlds=<mines_worlds_digest>.
 game_fingerprint() {
@@ -220,6 +247,38 @@ game_fingerprint() {
   fp="$(tree_fingerprint "$1" "$2" "${GAME_TREE_PATHS[@]}")" || return 1
   digest="$(mines_worlds_digest "$1" "${fp%% *}")" || return 1
   printf '%s mines-worlds=%s\n' "$fp" "$digest"
+}
+
+# $1 the riftal-infra work tree, $2 the riftal-infra commit of the last release
+# image, $3 the riftal-game work tree, $4 the riftal-game commit of that image,
+# $5 a work tree holding that commit, empty when none could be read. Prints
+# run=no when the trees of FEEDBACK_INFRA_PATHS and FEEDBACK_GAME_PATHS are the
+# same now and there, run=yes otherwise, and the reason on stderr.
+feedback_tests() {
+  local infra_now infra_then game_now game_then why="" paths
+  if ! [[ "$2" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$4" =~ ^[0-9a-f]{40}$ ]]; then
+    why="the last release image names no full riftal-infra and riftal-game commit"
+  elif [ -z "$5" ]; then
+    why="riftal-game $4, the release image's, could not be read"
+  elif ! infra_now="$(tree_fingerprint "$1" HEAD "${FEEDBACK_INFRA_PATHS[@]}")" \
+    || ! infra_then="$(tree_fingerprint "$1" "$2" "${FEEDBACK_INFRA_PATHS[@]}")"; then
+    why="the riftal-infra trees of HEAD and $2 could not be read"
+  elif ! game_now="$(tree_fingerprint "$3" HEAD "${FEEDBACK_GAME_PATHS[@]}")" \
+    || ! game_then="$(tree_fingerprint "$5" "$4" "${FEEDBACK_GAME_PATHS[@]}")"; then
+    why="the riftal-game trees of HEAD and $4 could not be read"
+  else
+    paths="$(differing_paths "$infra_now" "$infra_then")"
+    paths+="$(differing_paths "$game_now" "$game_then" | sed 's/^./, &/')"
+    paths="${paths#, }"
+    [ -z "$paths" ] || why="${paths} changed since $2"
+  fi
+  if [ -n "$why" ]; then
+    printf 'feedback worker tests: run, %s\n' "$why" >&2
+    printf 'run=yes\n'
+  else
+    printf 'feedback worker tests: skipped, unchanged since %s\n' "$2" >&2
+    printf 'run=no\n'
+  fi
 }
 
 # Prints the newest image of the release repository on this daemon, nothing
@@ -716,6 +775,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     check-snapshot) check_snapshot "${2:?usage: level-venue.sh check-snapshot <riftal-game tree> [<snapshot>]}" "${3:-}" ;;
     check-head) check_head "${2:?usage: level-venue.sh check-head <commit> <main head or empty>}" "${3-}" ;;
     check-label) check_label "${2-}" ;;
+    feedback-tests) feedback_tests "${2:?usage: level-venue.sh feedback-tests <infra tree> <infra commit> <game tree> <game commit> <tree of that commit>}" "${3-}" "${4:?game tree}" "${5-}" "${6-}" ;;
     donor) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::pin "%s" is not a full 40-character sha\n' "${2:-}" >&2; exit 1; }; donor_commits ;;
     trees)
       case "${2:-}" in
