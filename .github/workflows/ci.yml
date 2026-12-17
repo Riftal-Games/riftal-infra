@@ -244,6 +244,9 @@ jobs:
       - name: Level venue self-test
         run: bash deploy/level-venue-selftest.sh
 
+      - name: Plugin cache self-test
+        run: bash deploy/plugin-cache-selftest.sh
+
       - name: Bot proofs pre-container checks and devtools pin self-test
         run: bash .github/scripts/bot-proofs-selftest.sh
 
