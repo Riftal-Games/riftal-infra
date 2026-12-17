@@ -1134,6 +1134,23 @@ The pack is numbered 2.x because the studio's own copy of it is numbered 1.x wit
 the same uuid, and a client that holds a pack with the same uuid and version keeps
 its own copy and never downloads the served one.
 
+**The pit's sounds.** `riftal_effects_RP.mcpack` carries the pit's ambience under
+`sounds/riftal/pit/`: the hums `riftal.hum.top`, `riftal.hum.mid`, `riftal.hum.low`
+and `riftal.hum.cell`, the far sounds `riftal.far.pick`, `riftal.far.chain`,
+`riftal.far.iron`, `riftal.far.groan`, `riftal.far.boom` and `riftal.far.stones`
+(each kind's files are variations under one id), and `riftal.welcome.join`. All 11
+are 2D (`"is3D": false`) in the `ambient` category, so a pass keeps its level while
+the player walks. The 16 `.ogg` files are the delivered files, copied byte for byte
+and never passed through the studio's build, which changes their loudness. The pack
+holds no sound that no definition names, and the self-test refuses one. The old
+looping beds `riftal.amb.*`, `riftal.crowd.*` and `riftal.machine.*` are gone with
+their files. The pack is 2.0.0, and its size fell from 2,823,910 to 1,109,642
+bytes. It is numbered 2.x because the studio's own copy of it is numbered 1.x with
+the same uuid, and a client that holds a pack with the same uuid and version keeps
+its own copy and never downloads the served one. No other pack lists this one as a
+dependency. A repack lists the members in name order with the fixed timestamp
+2026-01-01 05:30, mode 0644 and default deflate, which rebuilds the same bytes.
+
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
 edges only (every pixel opaque or clear), then raise the version and write the
