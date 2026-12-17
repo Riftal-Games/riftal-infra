@@ -140,6 +140,10 @@ jobs:
       - name: Host deployer rehearsal self-test
         run: bash deploy/deploy-rehearsal-selftest.sh
 
+      # A fake docker and a fake curl, so no daemon and no network are involved.
+      - name: Registry push self-test
+        run: bash deploy/registry-push-selftest.sh
+
       # Fixture text and /usr/bin/jq only, so it also runs before any container
       # step.
       - name: Alpha compose self-test checks, prove each can fail

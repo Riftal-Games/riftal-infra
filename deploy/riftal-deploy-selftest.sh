@@ -41,8 +41,26 @@ case "$1" in
       '{{.RestartCount}}') val "restarts-$(tag)" || echo 0 ;;
       '{{json .NetworkSettings.Ports}}') val "ports-$(tag)" || echo '{"19132/udp":[{"HostIp":"198.51.100.7","HostPort":"19132"}]}' ;;
     esac ;;
+  pull)
+    ctl pull-fail && { echo "Error response from daemon: unauthorized at 192.0.2.9" >&2; exit 1; }
+    h="${2##*:}"
+    [ -d "$D/reg/$h" ] || { echo "not found" >&2; exit 1; }
+    mkdir -p "$D/tags/$h"
+    cp -R "$D/reg/$h/." "$D/tags/$h/" ;;
+  tag) cat "$D/tags/${2##*:}/id" >"$D/local/${3//[\/:]/_}" ;;
   image)
     shift 2
+    if [ "$1" = --format ] && [ "$2" = '{{.Id}}' ]; then
+      [ ! -e "$D/local/${3//[\/:]/_}" ] || { cat "$D/local/${3//[\/:]/_}"; exit 0; }
+      [ "${3#ghcr.io/}" != "$3" ] && [ -d "$D/tags/${3##*:}" ] || exit 1
+      cat "$D/tags/${3##*:}/id"
+      exit 0
+    fi
+    if [ "$1" = --format ] && [[ "$2" == *RepoDigests* ]]; then
+      [ -d "$D/tags/${3##*:}" ] || exit 1
+      if ctl wrong-digest; then echo "${3%@*}@sha256:$(printf 'f%.0s' {1..64})"; else echo "$3"; fi
+      exit 0
+    fi
     if [ "$1" = --format ]; then key="${2#*\"}"; key="${key%\"*}"; img="$3"; else key=""; img="$1"; fi
     [ -d "$D/tags/${img##*:}" ] || exit 1
     [ "${img%%:*}" != riftal/backup ] || ! ctl "no-ops-${img##*:}" || exit 1
@@ -147,7 +165,7 @@ world() {
   local t
   N=$((N + 1))
   FAKE="$W/w$N"
-  mkdir -p "$FAKE/ctl" "$FAKE/inst" "$FAKE/state" "$FAKE/tags/$OLD" "$FAKE/tags/$NEW" \
+  mkdir -p "$FAKE/ctl" "$FAKE/inst" "$FAKE/state" "$FAKE/tags/$OLD" "$FAKE/tags/$NEW" "$FAKE/local" \
     "$FAKE/sets/20261215T192925440220446Z" "$FAKE/sets/20261216T000000000000000Z.partial"
   export FAKE
   : >"$FAKE/events"
@@ -292,7 +310,70 @@ case_ : back
 outcome "back: refuses with no previous tag" 1 "no previous tag" ""
 case_ : "go $NEW"; : >"$FAKE/events"; echo core2 >"$FAKE/tags/$OLD/org.riftal.core-image"; deploy back
 outcome "back: refuses a release that is not green" 1 "not a green release" ""
-check "no output line holds a secret or an address" bash -c '! grep -E "hunter2secret|198\.51\.100\.7|192\.0\.2\.3" "$1"' _ "$ALL"
+# The registry: the two images sit in $FAKE/reg by hex digest and a pull copies
+# one in. A tag the host holds is a file under $FAKE/local named for the reference
+# with / and : as _.
+FTAG=2026-01-04-corea1a1a1a-gamef6f6f6f-infra0a0a0a0
+RREG=ghcr.io/riftal-games/riftal-release
+OREG=ghcr.io/riftal-games/riftal-ops
+RHEX="$(printf '%064d' 0 | tr 0 a)"
+OHEX="$(printf '%064d' 0 | tr 0 b)"
+RDIG="sha256:$RHEX"
+ODIG="sha256:$OHEX"
+RID="sha256:$(printf '%064d' 0 | tr 0 c)"
+OID="sha256:$(printf '%064d' 0 | tr 0 d)"
+# $1 a command that changes the fake once the registry holds both images.
+registry() {
+  local k
+  world
+  mkdir -p "$FAKE/reg/$RHEX" "$FAKE/reg/$OHEX"
+  echo "$RID" >"$FAKE/reg/$RHEX/id"
+  echo "$OID" >"$FAKE/reg/$OHEX/id"
+  echo "$OID" >"$FAKE/reg/$RHEX/org.riftal.backup-image"
+  for k in org.riftal.infra-commit org.riftal.game-commit org.riftal.grants-sha256; do
+    echo "v-$k" | tee "$FAKE/reg/$RHEX/$k" >"$FAKE/reg/$OHEX/$k"
+  done
+  eval "$1"
+}
+# $1 a name, $2 a command, $3 a pattern, then the arguments of fetch.
+refused_fetch() {
+  local name="$1" change="$2" pattern="$3"
+  shift 3
+  registry "$change"
+  deploy fetch "$@"
+  outcome "fetch refuses $name" 1 "$pattern" ""
+  check "fetch refuses $name, so no tag is written" bash -c '[ -z "$(ls "$1/local")" ] || [ -n "$2" ]' _ "$FAKE" "${KEEP_LOCAL:-}"
+}
+registry :
+deploy fetch "$FTAG" "$RDIG" "$ODIG"
+outcome "fetch: pulls both by digest and gives them their local names" 0 "fetched $FTAG: release $RDIG, ops $ODIG" ""
+check "fetch: the pulls name the digests and the local tags hold the pulled ids" bash -c \
+  'grep -qxF "pull $2@$4" "$1/calls" && grep -qxF "pull $3@$5" "$1/calls" && [ "$(cat "$1/local/riftal_pocketmine-mp_$6")" = "$7" ] && [ "$(cat "$1/local/riftal_backup_$6")" = "$8" ]' \
+  _ "$FAKE" "$RREG" "$OREG" "$RDIG" "$ODIG" "$FTAG" "$RID" "$OID"
+check "fetch: nothing that runs is asked for, stopped, started or recreated" bash -c '! grep -vE "^(pull|tag|image) " "$1/calls" && [ ! -s "$1/events" ] && [ "$(cat "$1/inst/tag")" = "$2" ] && [ "$(cat "$1/inst/running")" = true ]' _ "$FAKE" "$OLD"
+check "fetch: leaves no lock" test ! -e "$FAKE/state/lock"
+registry 'echo "$RID" >"$FAKE/local/riftal_pocketmine-mp_$FTAG"'
+deploy fetch "$FTAG" "$RDIG" "$ODIG"
+outcome "fetch: a local tag that already holds the same image is kept" 0 "fetched" ""
+KEEP_LOCAL=1 refused_fetch "a local tag that holds another image, which is never moved" 'echo sha256:eee >"$FAKE/local/riftal_pocketmine-mp_$FTAG"' "never moved" "$FTAG" "$RDIG" "$ODIG"
+check "fetch: the other image's tag is as it was and the ops tag was not written" bash -c '[ "$(cat "$1/local/riftal_pocketmine-mp_$2")" = sha256:eee ] && [ ! -e "$1/local/riftal_backup_$2" ]' _ "$FAKE" "$FTAG"
+refused_fetch "a pull the registry denies" 'touch "$FAKE/ctl/pull-fail"' "cannot pull.*docker login.*nothing tagged" "$FTAG" "$RDIG" "$ODIG"
+check "fetch: a refused pull masks the address in its output" bash -c '! grep -q "192.0.2.9" "$1" && grep -q "x.x.x.x" "$1"' _ "$FAKE/out"
+refused_fetch "a digest the registry does not hold" ':' "cannot pull" "$FTAG" "sha256:$(printf '%064d' 0 | tr 0 9)" "$ODIG"
+refused_fetch "an image that does not report the digest it was pulled by" 'touch "$FAKE/ctl/wrong-digest"' "not held under that digest" "$FTAG" "$RDIG" "$ODIG"
+refused_fetch "two images from different builds" 'echo other >"$FAKE/reg/$OHEX/org.riftal.game-commit"' "one build.*game-commit" "$FTAG" "$RDIG" "$ODIG"
+refused_fetch "images with no build labels" 'rm "$FAKE/reg/$RHEX/org.riftal.infra-commit" "$FAKE/reg/$OHEX/org.riftal.infra-commit"' "one build.*infra-commit" "$FTAG" "$RDIG" "$ODIG"
+refused_fetch "a release image that names another ops image" 'echo sha256:eee >"$FAKE/reg/$RHEX/org.riftal.backup-image"' "names ops image" "$FTAG" "$RDIG" "$ODIG"
+refused_fetch "while another run holds the lock" 'mkdir "$FAKE/state/lock"' "another run holds the lock" "$FTAG" "$RDIG" "$ODIG"
+check "fetch: a refusal for the lock pulls nothing" bash -c '! grep -q "^pull" "$1/calls"' _ "$FAKE"
+refused_fetch "the tag latest" ':' "not a plain tag" latest "$RDIG" "$ODIG"
+refused_fetch "a tag that is a path" ':' "not a plain tag" ../x "$RDIG" "$ODIG"
+refused_fetch "a digest with no sha256 prefix" ':' "is not sha256" "$FTAG" "$RHEX" "$ODIG"
+refused_fetch "an upper case digest" ':' "is not sha256" "$FTAG" "sha256:${RHEX^^}" "$ODIG"
+registry :
+deploy fetch "$FTAG" "$RDIG"
+check "fetch: a missing digest prints the usage and exits 2" bash -c '[ "$1" = 2 ] && grep -q "usage:.*fetch" "$2"' _ "$RC" "$FAKE/out"
+check "no output line holds a secret or an address" bash -c '! grep -E "hunter2secret|198\.51\.100\.7|192\.0\.2\.[39]" "$1"' _ "$ALL"
 check "no docker call kills, restarts, removes, brings down or sweeps orphans" \
   bash -c '! cat "$@" | grep -E "remove-orphans|^(kill|rm|restart|volume|system) |compose.* down( |$)"' _ "$W"/w*/calls
 

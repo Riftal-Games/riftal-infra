@@ -642,7 +642,22 @@ else
   pass "no forbidden flag, upload or registry in the workflow or script"
 fi
 grep -q 'group: level-venue' "$WORKFLOW" && pass "one concurrency group" || fail "workflow shape"
-[ "$(sed -n '/^jobs:/,$p' "$WORKFLOW" | grep -c '^    runs-on:')" -eq 1 ] && pass "everything is one job" || fail "the workflow has more than one job"
+[ "$(sed -n '/^jobs:/,$p' "$WORKFLOW" | grep -c '^    runs-on:')" -eq 2 ] && pass "the workflow is two jobs, venue and push" || fail "the workflow is not two jobs"
+CODE="$(grep -v '^ *#' "$WORKFLOW")"
+VENUE_JOB="$(sed -n '/^  venue:/,/^  push:/p' <<<"$CODE")"
+PUSH_JOB="$(sed -n '/^  push:/,$p' <<<"$CODE")"
+[ "$(grep -c 'packages: write' <<<"$CODE")" -eq 1 ] && grep -q 'packages: write' <<<"$PUSH_JOB" && ! grep -q 'packages:' <<<"$VENUE_JOB" \
+  && [ "$(sed -n '1,/^jobs:/p' <<<"$CODE" | grep -c 'packages:')" -eq 0 ] && pass "packages: write is on the push job alone" || fail "packages: write is not on the push job alone"
+grep -q '^    needs: venue$' <<<"$PUSH_JOB" && grep -q '^    continue-on-error: true$' <<<"$PUSH_JOB" && ! grep -q '^    continue-on-error' <<<"$VENUE_JOB" \
+  && pass "the push job follows a passed venue and a failed push never fails the run" || fail "the push job is not a continue-on-error job after venue"
+grep -q "if: inputs.mode == 'release' && vars.RIFTAL_REGISTRY_PUSH == 'on'" <<<"$PUSH_JOB" && pass "the push waits for a release and for the owner's variable" || fail "the push is not gated on a release and RIFTAL_REGISTRY_PUSH"
+[ "$(grep -c 'github.token' <<<"$CODE")" -eq 1 ] && grep -q 'GITHUB_TOKEN: \${{ github.token }}' <<<"$PUSH_JOB" && pass "the token is read once, into the push step's environment" || fail "the token is read somewhere else than the push step"
+grep -q 'bash deploy/registry-push.sh push "\$RELEASE_REF" "\$RELEASE_ID" "\$OPS_REF" "\$OPS_ID"' <<<"$PUSH_JOB" \
+  && grep -q 'bash deploy/registry-push.sh refs "\$REFS_FILE"' <<<"$VENUE_JOB" && pass "the push sends the images and ids the venue job named" || fail "the push and the venue job do not agree on the images"
+! grep -q 'docker login\|docker push\|upload-artifact\|persist-credentials: true' "$WORKFLOW" && pass "the workflow itself never logs in, pushes or uploads an artifact" || fail "the workflow logs in, pushes or uploads"
+refs_line="$(grep -n 'name: Name the images a push would send' "$WORKFLOW" | cut -d: -f1)"
+rehearse_line="$(grep -n 'name: Rehearse GO-LIVE' "$WORKFLOW" | cut -d: -f1)"
+[ -n "$refs_line" ] && [ "$refs_line" -gt "$rehearse_line" ] && pass "images are named only after the rehearsal that must pass" || fail "the images are named before the rehearsal"
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s check(s) failed\n' "$FAILURES"
