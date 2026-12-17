@@ -961,7 +961,7 @@ fi
 # and the resource packs are the layers a release should never have to send
 # again.
 tag_next="${tag/2026-10-21/2026-10-22}"
-layer_ids() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1"; }
+layer_ids() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1" | grep .; }
 if docker image inspect "$image:$tag" >/dev/null 2>&1; then
   mapfile -t core_layers < <(layer_ids "$CORE_IMAGE")
   mapfile -t first_layers < <(layer_ids "$image:$tag")
@@ -977,21 +977,22 @@ if docker image inspect "$image:$tag" >/dev/null 2>&1; then
   else
     fail "the release image has ${#first_layers[@]} and ${#next_layers[@]} layers over the core image's $base"
   fi
+  layer_names=(levels resource-packs feedback-worker plugins scripts plugin-data)
   for index in 0 1 2 3 4 5; do
-    printf '  info  layer %s: %s %s\n' "$index" "${first_layers[$((base + index))]:-none}" "${next_layers[$((base + index))]:-none}"
+    printf '  info  layer %s: %s %s\n' "${layer_names[$index]}" "${first_layers[$((base + index))]:-none}" "${next_layers[$((base + index))]:-none}"
   done
-  docker image history --no-trunc --format '{{.Size}} {{.CreatedBy}}' "$image:$tag" | sed -n 1,10p | sed 's/^/  info  history: /'
   same=""
   for index in 0 1 3 4; do
-    [ "${first_layers[$((base + index))]:-x}" = "${next_layers[$((base + index))]:-y}" ] || same+=" $index"
+    [ "${first_layers[$((base + index))]:-x}" = "${next_layers[$((base + index))]:-y}" ] || same+=" ${layer_names[$index]}"
   done
   if [ -z "$same" ]; then
     pass "two builds of the same inputs give the same digests for the levels, resource packs, plugins and scripts layers"
   else
-    fail "layers $same of the two builds differ, counted from the first above the core image"
+    fail "the layers$same differ between two builds of the same inputs"
   fi
   printf '  info  feedback worker layer: %s\n' "$([ "${first_layers[$((base + 2))]:-x}" = "${next_layers[$((base + 2))]:-y}" ] && echo same || echo differs)"
-  if [ "${first_layers[$((base + 5))]:-x}" != "${next_layers[$((base + 5))]:-x}" ]; then
+  if [ -n "${first_layers[$((base + 5))]:-}" ] && [ -n "${next_layers[$((base + 5))]:-}" ] \
+    && [ "${first_layers[$((base + 5))]}" != "${next_layers[$((base + 5))]}" ]; then
     pass "the plugin configs layer, which holds the release tag, is the one that differs"
   else
     fail "the plugin configs layer is the same under two tags, so the comparison above compares nothing"
