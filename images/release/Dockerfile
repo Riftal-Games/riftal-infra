@@ -18,10 +18,14 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # them: a replacement would survive a restart in the container's writable layer
 # and the tag would stop deciding which build runs. PocketMine loads a copy of
 # the roster that this user can write; start-release.sh makes a new one from
-# /opt/riftal on every boot, so a change to a copy reaches no later boot. The
-# file modes are set in the build context by deploy/release-image.sh, and the
-# directory modes are set here so the umask of whoever built the image does not
-# decide them.
+# /opt/riftal on every boot, so a change to a copy reaches no later boot.
+# deploy/release-image.sh packs each layer below into its own tar, ordered by how
+# rarely it changes: the levels, the resource packs, the feedback worker, the
+# plugins, the scripts the image starts and the plugin configs. A tar names
+# root as owner, 0755 on every directory including the ones above the layer's
+# own, and one fixed modification time, so neither the umask nor the clock of
+# whoever builds the image reaches a layer, and a layer whose files did not
+# change keeps its digest from one release to the next.
 # /etc/riftal holds the world index, the pit files and every built zone, and
 # /opt/riftal/boot the scripts start-release.sh runs, level-args.sh, the
 # digest list it checks the index and each zone's manifest against and the
@@ -29,16 +33,12 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # holds the feedback worker's script and its vendor/, again owned by root. The
 # image's command never starts it: the worker runs only where a service names
 # its command, and it reads its phar from /opt/riftal/plugins.
-COPY --chown=0:0 plugins/ /opt/riftal/plugins/
-COPY --chown=0:0 plugin_data/ /opt/riftal/plugin_data/
-COPY --chown=0:0 resource_packs/ /opt/riftal/resource_packs/
-COPY --chown=0:0 start-release.sh /opt/riftal/start-release.sh
-COPY --chown=0:0 boot/ /opt/riftal/boot/
-COPY --chown=0:0 feedback-worker/ /opt/riftal/feedback-worker/
-COPY --chown=0:0 etc/ /etc/riftal/
-USER root
-RUN chmod 0755 /opt/riftal /opt/riftal/plugins /opt/riftal/plugin_data /opt/riftal/plugin_data/* /opt/riftal/resource_packs \
- && find /etc/riftal /opt/riftal/boot /opt/riftal/feedback-worker -type d -exec chmod 0755 {} +
+ADD levels.tar /
+ADD resource-packs.tar /
+ADD feedback-worker.tar /
+ADD plugins.tar /
+ADD scripts.tar /
+ADD plugin-data.tar /
 USER pocketmine
 
 # The values images/compose.yaml gives the dev stack's instances, carried by

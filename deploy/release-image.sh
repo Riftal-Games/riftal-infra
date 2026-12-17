@@ -69,6 +69,12 @@
 # that whole tree, vendor/ included. Nothing in the image starts the worker, and
 # it reads its phar from /opt/riftal/plugins/RiftalFeedback.phar.
 #
+# The image's own layers are six tars, packed by pack_layers in the order the
+# layers change least first: the levels, the resource packs, the feedback
+# worker, the plugins, the scripts and the plugin configs. Each tar has root as
+# owner, 0755 on every directory and one fixed modification time, so building
+# the same files again gives the same layer digests.
+#
 # The tag is <date>-core<first 7 of the pinned pmmp-core sha>-game<first 7 of
 # GAME_COMMIT>-infra<first 7 of the riftal-infra HEAD>, so it follows every
 # input that changes the image. The commit, the Dockerfile and the core pin
@@ -152,7 +158,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
   deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
   deploy/riftal-deploy-selftest.sh deploy/deploy-rehearsal.sh deploy/deploy-rehearsal-selftest.sh
-  deploy/registry-push.sh deploy/registry-push-selftest.sh
+  deploy/registry-push.sh deploy/registry-push-selftest.sh deploy/layer-pack-selftest.sh
 )
 
 # The composer that installs the feedback worker's vendor/. Its hash is the one
@@ -571,6 +577,57 @@ bake_feedback_worker() {
   WORKER_SHA="$(tree_sha256 "$dir")" || return 1
 }
 
+# The modification time every file and directory in a layer carries.
+LAYER_TIME='2000-01-01 00:00:00 UTC'
+
+# $1 the stage, $2 the tar to write, then paths in the stage. Writes the paths
+# and every directory above them, in name order, with root as owner, 0755 on
+# each directory and LAYER_TIME on everything. A directory above a path is in
+# the tar so that unpacking it never creates one with the time of the build.
+# The same files make the same tar, so the layer ADD makes of it has the same
+# digest from one release to the next.
+pack_layer() {
+  local stage="$1" out="$2" path part dir
+  shift 2
+  for path in "$@"; do
+    dir=""
+    for part in $(tr '/' ' ' <<<"${path%/*}"); do
+      dir+="${dir:+/}$part"
+      [ -d "$stage/$dir" ] || mkdir "$stage/$dir" || return 1
+    done
+  done
+  find "$stage" -type d -exec chmod 0755 {} + || return 1
+  {
+    for path in "$@"; do
+      dir=""
+      for part in $(tr '/' ' ' <<<"${path%/*}"); do
+        dir+="${dir:+/}$part"
+        printf '%s\0' "$dir"
+      done
+      (cd "$stage" && find "$path" -print0)
+    done
+  } | LC_ALL=C sort -zu | tar -C "$stage" --null --no-recursion -T - -cf "$out" \
+    --mtime="$LAYER_TIME" --owner=0 --group=0 --numeric-owner --format=gnu
+}
+
+# $1 the build context, $2 an empty scratch directory. Moves what the baking
+# steps laid out in the context into the tars images/release/Dockerfile adds,
+# one per layer, the least changing first: the levels, the resource packs, the
+# feedback worker, the plugins, the scripts the image starts and the plugin
+# configs.
+pack_layers() {
+  local ctx="$1" stage="$2"
+  mkdir -p "$stage/etc" "$stage/opt/riftal" || return 1
+  mv "$ctx/etc" "$stage/etc/riftal" || return 1
+  mv "$ctx/resource_packs" "$ctx/feedback-worker" "$ctx/plugins" "$ctx/boot" "$ctx/plugin_data" "$ctx/start-release.sh" "$stage/opt/riftal/" || return 1
+  pack_layer "$stage" "$ctx/levels.tar" etc/riftal || return 1
+  pack_layer "$stage" "$ctx/resource-packs.tar" opt/riftal/resource_packs || return 1
+  pack_layer "$stage" "$ctx/feedback-worker.tar" opt/riftal/feedback-worker || return 1
+  pack_layer "$stage" "$ctx/plugins.tar" opt/riftal/plugins || return 1
+  pack_layer "$stage" "$ctx/scripts.tar" opt/riftal/boot opt/riftal/start-release.sh || return 1
+  pack_layer "$stage" "$ctx/plugin-data.tar" opt/riftal/plugin_data || return 1
+}
+
 # $1 an item, then a list. Succeeds when the item is in the list.
 in_list() {
   local item="$1" entry
@@ -676,7 +733,7 @@ main() {
   local image="${RELEASE_IMAGE:-riftal/pocketmine-mp}"
   local backup_image="${BACKUP_IMAGE:-riftal/backup}"
   local date="${RELEASE_DATE:-$(date -u +%F)}"
-  local name tag ref bref ctx bctx sums="" scripts="" packs="" id bid
+  local name tag ref bref ctx bctx stage sums="" scripts="" packs="" id bid
   local commit="${GAME_COMMIT:-}" grants="${GRANTS_SQL:-}" migrations="${MIGRATIONS_DIR:-}" infra
 
   for name in "${REQUIRED_PHARS[@]}"; do
@@ -723,7 +780,8 @@ main() {
 
   ctx="$(mktemp -d)"
   bctx="$(mktemp -d)"
-  trap 'chmod -R u+rwX "$ctx" "$bctx" 2>/dev/null; rm -rf "$ctx" "$bctx"' RETURN
+  stage="$(mktemp -d)"
+  trap 'chmod -R u+rwX "$ctx" "$bctx" "$stage" 2>/dev/null; rm -rf "$ctx" "$bctx" "$stage"' RETURN
   mkdir "$ctx/plugins"
   cp "$SCRIPT_DIR/../images/release/Dockerfile" "$ctx/Dockerfile"
   for name in "${REQUIRED_PHARS[@]}"; do
@@ -764,6 +822,7 @@ main() {
 
   bake_levels "$ctx" || return 1
   bake_feedback_worker "$ctx" || return 1
+  pack_layers "$ctx" "$stage" || return 1
   build_ops_image "$bref" "$backup_image-base:$tag" "$bctx" "$migrations" "$grants" "$infra" "$commit" || return 1
   bid="$BID"
 

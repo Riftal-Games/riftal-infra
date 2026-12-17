@@ -57,6 +57,9 @@
 # that cannot be copied, and an existing ops image tag is refused. The ops image
 # is on ubuntu 24.04, carries the runbooks git tracks and no untracked one, and
 # HOST_SCRIPTS is ADR 045's list of 13, wipe-lib.sh, rare-census.sh, feedback-report.sh and riftal-deploy.sh.
+# Built again under the next day's tag, the image has the same layer digests for
+# the levels, resource packs, plugins and scripts and a different one for the
+# configs, which hold the tag (riftal-infra#1847).
 # Builds on the local daemon under riftal_smoke_ names and removes them. Needs
 # the core image pinned in images/core-image.sha.
 set -euo pipefail
@@ -66,7 +69,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=135
+EXPECTED_ASSERTIONS=138
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -951,6 +954,47 @@ else
   else
     fail "the ops image's command and entrypoint are: $cmd"
   fi
+fi
+
+# The same inputs built again, seconds later and under the next day's tag, give
+# the same digests for every layer but the one that holds the tag. The levels
+# and the resource packs are the layers a release should never have to send
+# again.
+tag_next="${tag/2026-10-21/2026-10-22}"
+layer_ids() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1"; }
+if docker image inspect "$image:$tag" >/dev/null 2>&1; then
+  mapfile -t core_layers < <(layer_ids "$CORE_IMAGE")
+  mapfile -t first_layers < <(layer_ids "$image:$tag")
+  sleep 3
+  if ! out="$(RELEASE_IMAGE=$image BACKUP_IMAGE=$bimage RELEASE_DATE=2026-10-22 bash "$infra/deploy/release-image.sh" "$phars" 2>&1)"; then
+    fail "the build under the next day's tag failed: $out"
+    first_layers=()
+  fi
+  mapfile -t next_layers < <(layer_ids "$image:$tag_next")
+  base=${#core_layers[@]}
+  if [ "${#first_layers[@]}" -eq $((base + 6)) ] && [ "${#next_layers[@]}" -eq $((base + 6)) ]; then
+    pass "the release image adds six layers to the core image's, one for each tar of images/release/Dockerfile"
+  else
+    fail "the release image has ${#first_layers[@]} and ${#next_layers[@]} layers over the core image's $base"
+  fi
+  same=""
+  for index in 0 1 3 4; do
+    [ "${first_layers[$((base + index))]:-x}" = "${next_layers[$((base + index))]:-y}" ] || same+=" $index"
+  done
+  if [ -z "$same" ]; then
+    pass "two builds of the same inputs give the same digests for the levels, resource packs, plugins and scripts layers"
+  else
+    fail "layers $same of the two builds differ, counted from the first above the core image"
+  fi
+  printf '  info  feedback worker layer: %s\n' "$([ "${first_layers[$((base + 2))]:-x}" = "${next_layers[$((base + 2))]:-y}" ] && echo same || echo differs)"
+  if [ "${first_layers[$((base + 5))]:-x}" != "${next_layers[$((base + 5))]:-x}" ]; then
+    pass "the plugin configs layer, which holds the release tag, is the one that differs"
+  else
+    fail "the plugin configs layer is the same under two tags, so the comparison above compares nothing"
+  fi
+  docker image rm "$image:$tag_next" "$bimage:$tag_next" >/dev/null 2>&1 || true
+else
+  fail "$image:$tag is not on the daemon to build again"
 fi
 
 if out="$(release_from "$infra" 2>&1)"; then

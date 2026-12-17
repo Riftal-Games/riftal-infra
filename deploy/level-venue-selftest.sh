@@ -601,6 +601,103 @@ gitc commit -q -m five
 bash "$SCRIPT" trees infra "$repo" HEAD >/dev/null 2>&1 && fail "a commit without designer/ was read" || pass "a commit without a compared path is unreadable"
 bash "$SCRIPT" trees both "$repo" HEAD >/dev/null 2>&1 && fail "trees took an unknown repository name" || pass "trees refuses an unknown repository name"
 
+# The feedback worker tests run when one of their inputs differs from the last
+# release image's commits, and when that cannot be told.
+fi_repo="$TMP/fbinfra"
+fg_repo="$TMP/fbgame"
+mkdir -p "$fi_repo/images/feedback-worker/src" "$fi_repo/deploy" "$fg_repo/feedback" "$fg_repo/lib/resources/sql/migrations" "$fg_repo/mines"
+printf 'a\n' > "$fi_repo/images/feedback-worker/src/Worker.php"
+printf '%s\n' "$PIN" > "$fi_repo/images/core-image.sha"
+printf 'a\n' > "$fi_repo/deploy/other.sh"
+printf 'a\n' > "$fg_repo/feedback/plugin.yml"
+printf 'a\n' > "$fg_repo/lib/resources/sql/grants.sql"
+printf 'a\n' > "$fg_repo/lib/resources/sql/migrations/001.sql"
+printf 'a\n' > "$fg_repo/mines/other"
+fgit() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.autocrlf=false "${@:2}"; }
+git -C "$fi_repo" init -q
+git -C "$fg_repo" init -q
+fgit "$fi_repo" add -A
+fgit "$fi_repo" commit -q -m one
+fgit "$fg_repo" add -A
+fgit "$fg_repo" commit -q -m one
+FI1="$(git -C "$fi_repo" rev-parse HEAD)"
+FG1="$(git -C "$fg_repo" rev-parse HEAD)"
+git clone -q "$fg_repo" "$TMP/fbgame-then"
+NO_SUCH="$(printf 'c%.0s' $(seq 40))"
+# $1 the script to run, $2 the infra commit, $3 the game commit, $4 the tree of
+# that game commit. Prints stdout, then stderr, on two lines.
+feedback_run() {
+  local out err
+  out="$(bash "$1" feedback-tests "$fi_repo" "$2" "$fg_repo" "$3" "$4" 2>"$TMP/fb-err")"
+  err="$(cat "$TMP/fb-err")"
+  printf '%s\n%s\n' "$out" "$err"
+}
+# $1 a test name, $2 the script, $3 the expected first line, $4 a fragment of the
+# reason, then the arguments of feedback_run.
+feedback_expect() {
+  local name="$1" script="$2" want="$3" reason="$4" got
+  shift 4
+  got="$(feedback_run "$script" "$@")"
+  if [ "$(sed -n 1p <<<"$got")" = "$want" ] && [[ "$(sed -n 2p <<<"$got")" == *"$reason"* ]]; then
+    pass "$name"
+  else
+    fail "$name: got $(tr '\n' '|' <<<"$got")"
+  fi
+}
+# Both repositories are put back on their first commit after each change.
+feedback_suite() {
+  local script="$1" tag="$2"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  fgit "$fg_repo" checkout -q -B work "$FG1"
+  feedback_expect "$tag: nothing the tests read changed, so they are skipped" "$script" run=no "feedback worker tests: skipped, unchanged since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
+  printf 'b\n' > "$fi_repo/deploy/other.sh"
+  printf 'b\n' > "$fg_repo/mines/other"
+  fgit "$fi_repo" commit -q -a -m unrelated
+  fgit "$fg_repo" commit -q -a -m unrelated
+  feedback_expect "$tag: a commit that touched only other files still skips them" "$script" run=no "unchanged since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
+  feedback_expect "$tag: an unknown infra commit runs them" "$script" run=yes "no full riftal-infra and riftal-game commit" "" "$FG1" "$TMP/fbgame-then"
+  feedback_expect "$tag: a malformed infra commit runs them" "$script" run=yes "no full riftal-infra and riftal-game commit" "main" "$FG1" "$TMP/fbgame-then"
+  feedback_expect "$tag: an unknown game commit runs them" "$script" run=yes "no full riftal-infra and riftal-game commit" "$FI1" "" "$TMP/fbgame-then"
+  feedback_expect "$tag: a game tree that could not be read runs them" "$script" run=yes "could not be read" "$FI1" "$FG1" ""
+  feedback_expect "$tag: an infra commit this checkout does not hold runs them" "$script" run=yes "riftal-infra trees" "$NO_SUCH" "$FG1" "$TMP/fbgame-then"
+  feedback_expect "$tag: a game commit its tree does not hold runs them" "$script" run=yes "riftal-game trees" "$FI1" "$NO_SUCH" "$TMP/fbgame-then"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  printf 'b\n' > "$fi_repo/images/feedback-worker/src/Worker.php"
+  fgit "$fi_repo" commit -q -a -m worker
+  feedback_expect "$tag: a changed worker file runs them" "$script" run=yes "images/feedback-worker changed since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  printf '%s\n' "$OTHER_PIN" > "$fi_repo/images/core-image.sha"
+  fgit "$fi_repo" commit -q -a -m pin
+  feedback_expect "$tag: a new core pin runs them" "$script" run=yes "images/core-image.sha changed" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  fgit "$fi_repo" mv images/feedback-worker images/old-worker
+  fgit "$fi_repo" commit -q -m moved
+  feedback_expect "$tag: a worker folder missing now runs them" "$script" run=yes "riftal-infra trees" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fi_repo" checkout -q -B work "$FI1"
+  printf 'b\n' > "$fg_repo/feedback/plugin.yml"
+  fgit "$fg_repo" commit -q -a -m plugin
+  feedback_expect "$tag: a changed feedback plugin runs them" "$script" run=yes "feedback changed since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fg_repo" checkout -q -B work "$FG1"
+  printf 'b\n' > "$fg_repo/lib/resources/sql/migrations/001.sql"
+  fgit "$fg_repo" commit -q -a -m sql
+  feedback_expect "$tag: a changed migration runs them" "$script" run=yes "lib/resources/sql changed since $FI1" "$FI1" "$FG1" "$TMP/fbgame-then"
+  fgit "$fg_repo" checkout -q -B work "$FG1"
+}
+feedback_suite "$SCRIPT" feedback-tests
+
+# A copy that decides the same way every time must fail the cases, so they
+# cannot pass on a script that never looks.
+mkdir -p "$TMP/forced"
+for forced in yes no; do
+  sed -e "s/printf 'run=yes\\\\n'/printf 'run=$forced\\\\n'/" -e "s/printf 'run=no\\\\n'/printf 'run=$forced\\\\n'/" "$SCRIPT" > "$TMP/forced/level-venue.sh"
+  if [ "$(grep -c "run=$forced" "$TMP/forced/level-venue.sh")" -ge 3 ] \
+    && [ "$(feedback_suite "$TMP/forced/level-venue.sh" forced | grep -c '^FAIL')" -gt 0 ]; then
+    pass "a script that always prints run=$forced fails the feedback decision cases"
+  else
+    fail "a script that always prints run=$forced passed the feedback decision cases"
+  fi
+done
+
 STATUS=0
 bash "$SCRIPT" resolve-commit "$WORKFLOW" relock "$NAMED" > "$TMP/out" 2> "$TMP/err" || STATUS=$?
 [ "$STATUS" -eq 1 ] && [ ! -s "$TMP/out" ] && grep -q 'game_commit names the commit of a release' "$TMP/err" && pass "a refused game_commit leaves its reason on stderr, where a command substitution does not take it" || fail "resolve-commit wrote its refusal to stdout"
@@ -620,6 +717,20 @@ grep -q 'bash deploy/level-venue.sh donor "\$CORE_PIN"' "$WORKFLOW" && grep -q '
   && pass "the donor's riftal-infra commit is fetched only when it is a full sha, from an environment value" || fail "the fetch of the donor's riftal-infra commit is not guarded"
 sed -n '/name: riftal-game source of the last release image/,/persist-credentials/p' "$WORKFLOW" | grep -q 'continue-on-error: true' \
   && grep -q '/.game-donor/' "$WORKFLOW" && pass "a donor checkout that fails does not fail the run, and its folder is excluded from git status" || fail "the donor checkout can fail the run"
+
+feedback_line="$(grep -n 'id: feedback' "$WORKFLOW" | cut -d: -f1)"
+pull_line="$(grep -n 'name: Pull mysql:8 for the feedback worker tests' "$WORKFLOW" | cut -d: -f1)"
+tests_line="$(grep -n 'name: Feedback worker tests at game_commit' "$WORKFLOW" | cut -d: -f1)"
+[ -n "$feedback_line" ] && [ "$feedback_line" -lt "$pull_line" ] && [ "$pull_line" -lt "$tests_line" ] \
+  && [ "$(grep -c "steps.feedback.outputs.run != 'no'" "$WORKFLOW")" -eq 2 ] \
+  && sed -n '/name: Pull mysql:8 for the feedback/,/run: bash/p' "$WORKFLOW" | grep -q "steps.feedback.outputs.run != 'no'" \
+  && sed -n '/name: Feedback worker tests at game_commit/,/timeout-minutes/p' "$WORKFLOW" | grep -q "steps.feedback.outputs.run != 'no'" \
+  && pass "the decision is made before the mysql pull and the tests, and only an explicit no skips them" || fail "the feedback decision does not gate the pull and the tests"
+grep -q 'bash deploy/level-venue.sh feedback-tests . "\$DONOR_INFRA" .game-src "\$DONOR_GAME" "\$then_dir"' "$WORKFLOW" \
+  && pass "the workflow hands the decision the last release image's commits as environment values" || fail "the workflow does not call the feedback decision as expected"
+sed -n '/name: The release image the levels can be copied from/,/run:/p' "$WORKFLOW" | grep -q "if: inputs.mode == 'release'\$" \
+  && grep -q "if: inputs.levels != 'rebuild' && steps.donor.outputs.game != ''" "$WORKFLOW" \
+  && pass "the last release image is read for every release, and its game tree is fetched only when levels are reused" || fail "the last release image is not read for every release"
 
 grep -q 'runs-on: \${{ fromJSON(format(.\["self-hosted","linux","{0}"\]., inputs.runner_label || .riftal.)) }}' "$WORKFLOW" && pass "the job runs on the riftal runners unless a runner_label is given" || fail "runs-on does not fall back to the riftal runners"
 grep -q 'ref: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q "if: inputs.game_commit != ''" "$WORKFLOW" && grep -q "if: inputs.game_commit == ''" "$WORKFLOW" && pass "the checkout is the resolved commit when game_commit is set, the pin when it is not" || fail "the game checkout is not tied to game_commit"
