@@ -74,7 +74,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((30 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((32 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -459,6 +459,41 @@ print("; ".join(bad) if bad else "ok %d definitions, %d sounds" % (len(defs), le
 PY
 }
 
+# The effects pack's place icon: the particle names a texture the pack holds,
+# the texture is the 4-icon strip its uv reads (48 x 12, four 12 x 12 tiles),
+# and every tile has opaque pixels, so no tile draws as an empty quad.
+# $1 pack, $2 check-icons.py. Prints ok, or what is wrong.
+icon_check() {
+  "$py" -I - "$1" "$2" <<'PY' 2>&1 || true
+import importlib.util, json, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+z = zipfile.ZipFile(sys.argv[1])
+try:
+    effect = json.loads(z.read("particles/place_icon.particle.json"))["particle_effect"]
+except KeyError:
+    sys.exit("particles/place_icon.particle.json is missing")
+bad = []
+if effect["description"]["identifier"] != "riftal:place_icon":
+    bad.append("identifier is %s" % effect["description"]["identifier"])
+texture = effect["description"]["basic_render_parameters"]["texture"] + ".png"
+if texture not in z.namelist():
+    sys.exit("%s is missing" % texture)
+width, height, rgba = ci.read_png(z.read(texture))
+uv = effect["components"]["minecraft:particle_appearance_billboard"]["uv"]
+if (width, height) != (uv["texture_width"], uv["texture_height"]) or (width, height) != (48, 12):
+    bad.append("%s is %d x %d, not the 48 x 12 its uv reads" % (texture, width, height))
+else:
+    for tile in range(4):
+        opaque = sum(1 for y in range(12) for x in range(12) if rgba[(y * width + tile * 12 + x) * 4 + 3])
+        if opaque == 0:
+            bad.append("icon %d is empty" % tile)
+print("; ".join(bad) if bad else "ok 4 icons")
+PY
+}
+
 out="$(clouds_check "$SRC/riftal_items_RP.mcpack")"
 case "$out" in
   "ok "*) pass "the cloud map of riftal_items_RP.mcpack is clear sky, (255,255,255,1), in every pixel (${out#ok })" ;;
@@ -479,11 +514,17 @@ case "$out" in
   "ok "*) pass "riftal_effects_RP.mcpack holds the pit's 11 sound ids as 2D ambient sounds, every definition has its files, no .ogg is unused and no amb, crowd or machine id remains (${out#ok })" ;;
   *) fail "riftal_effects_RP.mcpack sounds: $out" ;;
 esac
+out="$(icon_check "$SRC/riftal_effects_RP.mcpack" "$DIR/check-icons.py")"
+case "$out" in
+  "ok "*) pass "riftal:place_icon in riftal_effects_RP.mcpack reads a 48 x 12 strip with all four icons drawn (${out#ok })" ;;
+  *) fail "riftal_effects_RP.mcpack place icon: $out" ;;
+esac
 
 # Generated packs the checks above must refuse: a cloud map with one cloud
 # pixel in it, the clay kiln's blocks.json put back in the studio pack, and the
 # studio pack without the cube's render controller, the effects pack with a
-# sound no definition names, and with a definition whose file is gone.
+# sound no definition names, with a definition whose file is gone, and without
+# the place icon's texture.
 "$py" -I - "$SRC" "$DIR/check-icons.py" "$fix" <<'PY'
 import importlib.util, sys, zipfile
 sys.dont_write_bytecode = True
@@ -513,6 +554,8 @@ variant("riftal_effects_RP.mcpack", sys.argv[3] + "/unusedsound.mcpack",
         {"sounds/riftal/pit/spare.ogg": b"OggS"})
 variant("riftal_effects_RP.mcpack", sys.argv[3] + "/nosound.mcpack", {},
         drop=("sounds/riftal/pit/hum_top.ogg",))
+variant("riftal_effects_RP.mcpack", sys.argv[3] + "/noicon.mcpack", {},
+        drop=("textures/particle/riftal/place_icon.png",))
 PY
 
 out="$(clouds_check "$fix/cloudy.mcpack")"
@@ -544,6 +587,12 @@ if [ "$out" = "riftal.hum.top names sounds/riftal/pit/hum_top.ogg, which the pac
   pass "the sound check refuses a definition whose file is gone, saying '$out'"
 else
   fail "the sound check on a definition whose file is gone said: $out"
+fi
+out="$(icon_check "$fix/noicon.mcpack" "$DIR/check-icons.py")"
+if [ "$out" = "textures/particle/riftal/place_icon.png is missing" ]; then
+  pass "the icon check refuses a pack whose place icon texture is gone, saying '$out'"
+else
+  fail "the icon check on a pack whose place icon texture is gone said: $out"
 fi
 
 # A pack whose contents changed needs a higher version than the one at the git
