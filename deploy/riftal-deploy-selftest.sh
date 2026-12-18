@@ -377,6 +377,21 @@ check "no output line holds a secret or an address" bash -c '! grep -E "hunter2s
 check "no docker call kills, restarts, removes, brings down or sweeps orphans" \
   bash -c '! cat "$@" | grep -E "remove-orphans|^(kill|rm|restart|volume|system) |compose.* down( |$)"' _ "$W"/w*/calls
 
+mkdir "$W/deaf-bin"
+cat >"$W/deaf-bin/docker" <<'EOF'
+#!/usr/bin/env bash
+trap '' TERM
+while :; do sleep 1; done
+EOF
+chmod +x "$W/deaf-bin/docker"
+# console is read out of the script, which cannot be sourced. The outer KILL
+# keeps a console that never returns from hanging this test.
+CONSOLE_FN="$(grep -E '^console\(\)' "$SCRIPT")"
+check "console: a docker attach that ignores TERM is cut off within its time limit" bash -c '
+  start=$SECONDS
+  PATH="$2:$PATH" timeout -s KILL 15 bash -c "$1; console cid-inst stop 2"
+  [ $((SECONDS - start)) -le 8 ]' _ "$CONSOLE_FN" "$W/deaf-bin"
+
 if [ "$FAILURES" -ne 0 ]; then
   printf '%d check(s) failed\n' "$FAILURES"
   exit 1
