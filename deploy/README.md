@@ -1144,12 +1144,22 @@ the player walks. The 16 `.ogg` files are the delivered files, copied byte for b
 and never passed through the studio's build, which changes their loudness. The pack
 holds no sound that no definition names, and the self-test refuses one. The old
 looping beds `riftal.amb.*`, `riftal.crowd.*` and `riftal.machine.*` are gone with
-their files. The pack is 2.0.0, and its size fell from 2,823,910 to 1,109,642
-bytes. It is numbered 2.x because the studio's own copy of it is numbered 1.x with
-the same uuid, and a client that holds a pack with the same uuid and version keeps
+their files. The pack is 2.1.0. It is numbered 2.x because the studio's own copy of
+it is numbered 1.x with the same uuid, and a client that holds a pack with the same uuid and version keeps
 its own copy and never downloads the served one. No other pack lists this one as a
 dependency. A repack lists the members in name order with the fixed timestamp
 2026-01-01 05:30, mode 0644 and default deflate, which rebuilds the same bytes.
+
+**The place icon.** `riftal:place_icon` is the big glyph drawn above a place label
+(riftal-game#2471): one upright 1 x 1 block billboard that turns to face the viewer
+about the vertical axis, hard pixels, no motion, living 1.25 s so a copy sent every
+second never blinks. The game sets the Molang variable `variable.icon` to the
+glyph's low byte, 1 pickaxe, 6 purse, 7 rank up, 9 hammer, and the particle reads
+the tile of `textures/particle/riftal/place_icon.png` for it. That PNG is a 48 x 12
+strip of four 12 x 12 tiles cut from the items pack's `font/glyph_E3` cells, so the
+particle does not depend on another pack's texture path resolving. No value draws
+the pickaxe and any other draws the hammer. The self-test refuses a pack without
+the texture or with an empty tile.
 
 **The logo slot.** The sidebar shows `textures/ui/riftal_logo.png` in a 64 x 16
 slot. To swap the logo, replace that file in the pack with a 256 x 64 PNG, hard
