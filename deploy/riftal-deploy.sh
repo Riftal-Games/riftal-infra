@@ -54,8 +54,9 @@ label() { docker image inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2
 health() { docker inspect --format '{{.State.Health.Status}}' "$1" 2>/dev/null; }
 restarts() { docker inspect --format '{{.RestartCount}}' "$1" 2>/dev/null; }
 # attach returns only when the container exits, so a line that does not stop it
-# is cut off after $3 seconds.
-console() { printf '%s\n' "$2" | timeout "$3" docker attach --sig-proxy=false "$1" >/dev/null 2>&1; }
+# is cut off after $3 seconds. docker attach ignores TERM, so the cut is a KILL,
+# which ends only the attach client and leaves the container running.
+console() { printf '%s\n' "$2" | timeout -s KILL "$3" docker attach --sig-proxy=false "$1" >/dev/null 2>&1; }
 lock_take() {
   { mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"; } || stop_run "cannot create the state directory"
   mkdir "$STATE_DIR/lock" 2>/dev/null || stop_run "another run holds the lock (process $(cat "$STATE_DIR/lock/pid" 2>/dev/null || echo unknown)); nothing changed"
