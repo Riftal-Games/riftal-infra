@@ -69,6 +69,15 @@ hud_lease_seconds: 86400
 # less than this many milliseconds does not count toward the milestone.
 anti_afk_min_break_interval_ms: 100
 
+# Each chat line, riftal-game#2471 spec 3: {rank} is the sender's rank,
+# {name} their name and {message} what they typed, with every § code taken
+# out so a typed code styles nothing. unranked is the line while the
+# sender's rank has not loaded, and holds no {rank}. The glyph is the rank
+# icon on the sidebar's rank line.
+chat_line:
+  ranked: " {rank} §7{name}:§f {message}"
+  unranked: "§7{name}:§f {message}"
+
 # Seconds between a failed rank load and the next try, one per failure in a
 # row. The last repeats while the player is online
 # (ranks/docs/tuning-numbers.md).
