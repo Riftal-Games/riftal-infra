@@ -41,6 +41,10 @@ hud_lease_seconds: 86400
 
 anti_afk_min_break_interval_ms: 100
 
+chat_line:
+  ranked: " {rank} §7{name}:§f {message}"
+  unranked: "§7{name}:§f {message}"
+
 rank_load_retry_seconds: [1, 2, 5, 10, 15]
 
 rankup:

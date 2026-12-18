@@ -41,3 +41,7 @@ stash-slots: 27
 door-open-seconds: 12
 assign-timeout-seconds: 15
 finding-notice-seconds: 1.5
+label-height: 2.75
+label-out: 0.5
+label-renew-seconds: 5
+label-lease-seconds: 15

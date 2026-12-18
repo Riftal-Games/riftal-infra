@@ -48,3 +48,14 @@ assign-timeout-seconds: 15
 # How long after the join a player with no cell yet is told one is being
 # found. A cell comes well inside it, so only a slow database shows the line.
 finding-notice-seconds: 1.5
+
+# riftal-game#2471 spec 2: RiftalEffects' cell.label, "Your cell" over the
+# holder's door, sent to the holder alone. It stands label-out blocks out from
+# the walkway face of the door's wall and label-height blocks above the
+# walkway floor there, three quarters of a block over the door's top. It is
+# renewed every label-renew-seconds on a lease of label-lease-seconds, so a
+# label still standing when cells stops goes within the lease.
+label-height: 2.75
+label-out: 0.5
+label-renew-seconds: 5
+label-lease-seconds: 15
