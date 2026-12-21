@@ -623,13 +623,15 @@ jobs:
 
       # riftal-game is private and this job's token cannot read it, so the
       # clone uses a read-only deploy key, as level-venue.yml does. The ref is a
-      # full commit, riftal-game main's head with the feedback plugin, whose
-      # migrations, grants, texts and numbers the tests read.
+      # full commit with the feedback plugin, whose migrations, grants, texts and
+      # numbers the tests read. It is the head of game/b5-help-wire, the one
+      # place migrations 0061 and 0062 and help's caps in its worker.yml are
+      # until the AI release puts them on riftal-game main.
       - name: riftal-game migrations, grants, texts and numbers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Riftal-Games/riftal-game
-          ref: 0566ef877c2e1533a117b5d0bbdb8abb177a2a61
+          ref: 8f21888629a8c833ee3559facb095f55512dbb4b
           path: .game-src
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false

@@ -38,6 +38,9 @@ abstract class WorkerCase extends TestCase{
 	/** What FEEDBACK_ALERT_SCALE is for the next start(). The digest's day is 86400 seconds over it. */
 	protected int $scale = self::SCALE;
 
+	/** The plugin's phar the next start() runs on, the tests' own when null. */
+	protected ?string $phar = null;
+
 	public static function setUpBeforeClass() : void{
 		self::$folder = sys_get_temp_dir() . "/" . uniqid("fake");
 		mkdir(self::$folder);
@@ -59,6 +62,9 @@ abstract class WorkerCase extends TestCase{
 	protected function setUp() : void{
 		foreach(["conversation", "attempt", "account", "limit", "budget", "message"] as $table){
 			self::$root->query("DELETE FROM feedback_$table");
+		}
+		foreach(["turn", "attempt", "limit", "budget"] as $table){
+			self::$root->query("DELETE FROM help_$table");
 		}
 		self::$root->query("UPDATE feedback_control SET heartbeat_at = NULL, ai_ready = 0, breaker_reason = NULL, breaker_until = NULL");
 		foreach(["requests", "hold", "log", "key/anthropic_api_key", "key/alert_webhook", "discord/requests", "discord/hold"] as $file){
@@ -84,7 +90,7 @@ abstract class WorkerCase extends TestCase{
 	protected function start(string $key = KeyFile::TEST_KEY, int $ready = 1, ?string $webhook = null) : void{
 		file_put_contents(self::$folder . "/key/anthropic_api_key", $key);
 		$webhook === null || file_put_contents(self::$folder . "/key/alert_webhook", $webhook);
-		$this->worker = proc_open([PHP_BINARY, __DIR__ . "/../worker.php", (string) getenv("GAME_PHAR"), self::$folder . "/key"],
+		$this->worker = proc_open([PHP_BINARY, __DIR__ . "/../worker.php", $this->phar ?? (string) getenv("GAME_PHAR"), self::$folder . "/key"],
 			[1 => ["file", self::$folder . "/log", "a"], 2 => ["file", self::$folder . "/log", "a"]], $pipes, null, getenv() + ["ANTHROPIC_BASE_URL" => "http://" . self::API,
 				"DISCORD_BASE_URL" => "http://" . self::HOOK, "FEEDBACK_ALERT_SCALE" => (string) $this->scale]);
 		self::await("stand-in API", fn() => @fsockopen("tcp://" . self::API) !== false);
