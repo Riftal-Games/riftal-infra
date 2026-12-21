@@ -98,6 +98,24 @@ REQUIRED_PHARS=(
   RiftalEnchants.phar RiftalFeedback.phar
 )
 
+# The files the feedback worker reads from the plugin's phar to answer /ask
+# questions (spec 041), under resources/help. Without them the worker logs that
+# /ask is left to the plugin's matcher and answers none, so a phar built
+# without them is named in the build's output and not refused: a rollback tag is
+# built from an older riftal-game commit that has none.
+FEEDBACK_HELP_FILES=(book.yml brief.md schema.json system.md worker.yml)
+
+# $1 a built RiftalFeedback.phar. Prints each of FEEDBACK_HELP_FILES the phar
+# does not name. A phar lists its files' names uncompressed whatever its files
+# are stored as, so a search of its bytes finds them with no PHP on the host.
+feedback_help_missing() {
+  local name
+  for name in "${FEEDBACK_HELP_FILES[@]}"; do
+    grep -aqF -- "resources/help/$name" "$1" || printf '%s\n' "$name"
+  done
+  return 0
+}
+
 # Script plugins read from images/plugins in this repository. The phars come
 # from riftal-game; these are riftal-infra's own. RiftalHeartbeat.php writes
 # the heartbeat restart/raknet-ping.php requires, so without it the image's
@@ -677,7 +695,7 @@ main() {
   local image="${RELEASE_IMAGE:-riftal/pocketmine-mp}"
   local backup_image="${BACKUP_IMAGE:-riftal/backup}"
   local date="${RELEASE_DATE:-$(date -u +%F)}"
-  local name tag ref bref ctx bctx sums="" scripts="" packs="" id bid
+  local name tag ref bref ctx bctx sums="" scripts="" packs="" id bid missing
   local commit="${GAME_COMMIT:-}" grants="${GRANTS_SQL:-}" migrations="${MIGRATIONS_DIR:-}" infra
 
   for name in "${REQUIRED_PHARS[@]}"; do
@@ -686,6 +704,10 @@ main() {
       return 1
     fi
   done
+  missing="$(feedback_help_missing "$phars/RiftalFeedback.phar" | tr '\n' ' ')"
+  if [ -n "$missing" ]; then
+    printf '::warning::RiftalFeedback.phar holds no resources/help/{%s}; the worker leaves /ask to the plugin matcher\n' "${missing% }"
+  fi
   if [ ! -s "$SCRIPT_DIR/../images/plugins/$CAPTURE_SCRIPT" ]; then
     printf '::error::%s is missing or empty in %s; the release image carries it\n' "$CAPTURE_SCRIPT" "$SCRIPT_DIR/../images/plugins"
     return 1

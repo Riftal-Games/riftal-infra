@@ -517,8 +517,11 @@ wrote.
 (7 by default) as the root login of the `migrate` service:
 `dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7`.
 Safety records come first, grouped by account, and an unalerted one is listed
-whatever its age. The script's header says what the marks mean. `report-selftest.sh` runs
-it inside `images/feedback-worker/selftest.sh`.
+whatever its age. The script's header says what the marks mean. After them come
+`HELP`, one line of `/ask` counts, and `HELP GAPS`, the scrubbed questions no page
+answered, newest first, with no gamertag and no account (`GO-LIVE.md`, "The AI
+release"). `report-selftest.sh` runs it inside `images/feedback-worker/selftest.sh`,
+and runs the report once as a login that cannot read `help_turn`'s account column.
 
 ## Grants REVOKE check
 

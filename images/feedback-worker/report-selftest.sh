@@ -53,8 +53,26 @@ INSERT INTO feedback_record (conversation_id, account_id, source, kind, area, se
   ('r9', 7771002, 'plain', NULL, NULL, 'none', NULL, CONCAT(REPEAT('b', 1600), 'canary end of a long text'), TRUE, NOW(3) - INTERVAL 4 DAY);
 SQL
 
+# Help's turns: three AI answers, one of them steered, one local answer, one
+# still queued with its question, and three that found no page. Of those, two
+# keep their scrubbed question inside the 7 days, one is older than that, and
+# one holds none, since a question with personal details is cleared.
+root <<SQL
+DELETE FROM help_turn;
+INSERT INTO help_turn (public_id, account_id, book_sha, mode, state, text_api, status, entry_1, entry_2, language, injection, personal_details, created_at) VALUES
+  (UUID(), 7771001, REPEAT('a', 64), 'ai', 'answered', NULL, 'answer', 'sell', 'ranks', 'en', FALSE, FALSE, NOW(3) - INTERVAL 1 DAY),
+  (UUID(), 7771002, REPEAT('a', 64), 'ai', 'answered', NULL, 'partial', 'sell', NULL, 'en', FALSE, FALSE, NOW(3) - INTERVAL 1 DAY),
+  (UUID(), 7771003, REPEAT('a', 64), 'local', 'local', NULL, NULL, NULL, NULL, NULL, FALSE, FALSE, NOW(3) - INTERVAL 1 DAY),
+  (UUID(), 7771001, REPEAT('a', 64), 'ai', 'answered', 'canary help newest gap', 'none', NULL, NULL, 'es', FALSE, FALSE, NOW(3) - INTERVAL 2 HOUR),
+  (UUID(), 7771002, REPEAT('a', 64), 'ai', 'answered', CONCAT('canary help hostile', UNHEX('1B'), '[31m x', CHAR(10), 'line two', UNHEX('E280AE'), 'rtl'), 'none', NULL, NULL, 'en', FALSE, FALSE, NOW(3) - INTERVAL 3 DAY),
+  (UUID(), 7771003, REPEAT('a', 64), 'ai', 'answered', 'canary help old gap', 'none', NULL, NULL, 'en', FALSE, FALSE, NOW(3) - INTERVAL 40 DAY),
+  (UUID(), 7771001, REPEAT('a', 64), 'ai', 'answered', NULL, 'answer', 'sell', NULL, 'en', TRUE, FALSE, NOW(3) - INTERVAL 1 HOUR),
+  (UUID(), 7771002, REPEAT('a', 64), 'ai', 'queued', 'canary help queued question', NULL, NULL, NULL, NULL, FALSE, FALSE, NOW(3) - INTERVAL 1 MINUTE),
+  (UUID(), 7771003, REPEAT('a', 64), 'ai', 'answered', NULL, 'none', NULL, NULL, 'en', FALSE, TRUE, NOW(3) - INTERVAL 1 DAY);
+SQL
+
 out="$(report -- 7)" || fail "the report did not run: $out"
-lines="$(printf '%s\n' "$out" | wc -l)"
+lines="$(printf '%s\n' "$out" | sed '/^HELP$/,$d' | wc -l)"
 safety="$(printf '%s\n' "$out" | grep -n 'SAFETY RECORDS' | cut -d: -f1)"
 other="$(printf '%s\n' "$out" | grep -n 'OTHER RECORDS' | cut -d: -f1)"
 
@@ -150,5 +168,40 @@ else
   pass "a bad number of days and a missing password are refused"
 fi
 
+help_part="$(printf '%s\n' "$out" | sed -n '/^HELP$/,$p')"
+help_gaps="$(printf '%s\n' "$out" | sed -n '/^HELP GAPS$/,$p' | tail -n +2)"
+if [ "$(printf '%s\n' "$help_part" | sed -n 2p)" = 'help: 8 asked, 3 AI answers, 1 local answers, 3 no answer, 1 steering attempts' ]; then
+  pass "the help line counts what was asked, the AI's answers, the local answers, the questions with no answer and the steering attempts"
+else
+  fail "the help line is not as expected: $help_part"
+fi
+if [ "$(printf '%s\n' "$help_gaps" | wc -l)" -eq 2 ] && [ "$(printf '%s\n' "$help_gaps" | sed -n 1p | cut -d' ' -f3-)" = 'es: canary help newest gap' ] &&
+  printf '%s\n' "$help_gaps" | sed -n 2p | grep -q 'en: canary help hostile \[31m x line two' && ! printf '%s\n' "$out" | grep -q 'canary help queued\|canary help old' &&
+  [ "$(report -- 60 | grep -c 'canary help')" -eq 3 ]; then
+  pass "the help gaps are the scrubbed questions no page answered, newest first, inside the days asked for"
+else
+  fail "the help gaps are not as expected: $help_gaps"
+fi
+if ! printf '%s\n' "$help_part" | grep -q 'Alpha\|Beta\|Gamma\|Evil\|777100'; then
+  pass "the help part names no gamertag and no account"
+else
+  fail "the help part names an account: $help_part"
+fi
+# A login that can read only these columns of help_turn. MySQL refuses a
+# statement that names any other, whether it selects it, joins on it or filters
+# by it, so the report running to the same help part proves it touches none of them.
+root <<SQL
+DROP USER IF EXISTS 'report_probe'@'%';
+CREATE USER 'report_probe'@'%' IDENTIFIED BY 'probe';
+GRANT SELECT ON \`$SCHEMA\`.accounts TO 'report_probe'@'%';
+GRANT SELECT ON \`$SCHEMA\`.feedback_record TO 'report_probe'@'%';
+GRANT SELECT (id, state, status, injection, created_at, text_api, language) ON \`$SCHEMA\`.help_turn TO 'report_probe'@'%';
+SQL
+if probe="$(report MYSQL_USER=report_probe MYSQL_PASSWORD=probe -- 7 2>&1)" && [ "$(sed -n '/^HELP$/,$p' <<<"$probe")" = "$help_part" ]; then
+  pass "the report prints the same help part with a login that cannot read help_turn's account, public id or typed words"
+else
+  fail "the report as a login without help_turn's account column: $(printf '%s\n' "$probe" | head -3)"
+fi
+
 printf '%s passed, %s failed\n' "$PASSES" "$FAILURES"
-[ "$FAILURES" -eq 0 ] && [ "$PASSES" -eq 12 ]
+[ "$FAILURES" -eq 0 ] && [ "$PASSES" -eq 16 ]

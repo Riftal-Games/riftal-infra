@@ -360,6 +360,81 @@ after the instance is healthy (step 5 of "Order on the host").
    posted a message can remove it. Each copy in Discord goes only while the worker
    runs, and after a long stop it catches up by itself.
 
+## The AI release: `/ask`, `help_ai` and its report
+
+The release that carries `/ask`'s AI path ships with `help_ai: false`
+(`ROLLOUT.md`, "The AI release", the one AMBER release for 0061 to 0063). Players get
+the book's answers as before, and no `/ask` text is sent to the model. `help_ai` is
+switched on later, in a tag of its own, and only once every gate below holds, in this
+order. Turning it on is a PR and a release of its own, never part of another.
+
+### The D7 call, before any eval
+
+One live call to the model, before the first eval of the AI release is run, carries
+the request the worker builds, with the full enum of the book's ids in `entries`
+(`HelpModel::$schema`) and one fixed, harmless question. The owner makes it once, with
+the API key the worker already holds. Read only whether the API accepted the schema.
+
+- Accepted: write the date, the model and `accepted` on riftal-pm#10388. Nothing else
+  changes.
+- Refused: write the date, the model and the error's type and message on
+  riftal-pm#10388. `entries` then becomes an array of at most 2 plain strings
+  (`Schema::plain()`), and the worker's and the plugin's id checks, which both run
+  today, are the only gate on what is shown. That is a change of the worker and the
+  plugin, in a PR of its own, and `help_ai` stays off until its tag is out.
+
+### The `help_ai: true` gate
+
+1. **A6 is merged.** The book is the 200-entry book of riftal-pm#10388, and the tag
+   under test carries it.
+2. **The evals pass**, with the real key, on the model `help/worker.yml` names, and
+   again after any change to a file they read. Eval calls are charged to help's budget
+   (`$1.50` a day, `$25` a month), so a run is split across UTC days and the caps are
+   never raised for it.
+3. **The privacy page is live and has been read back.** It names `/ask` beside
+   `/feedback` and covers: what `/ask` saves and for how long (a question deleted once
+   answered, an unanswered one kept 55 days with details taken out), that an AI reads
+   `/ask` with game facts and never the gamertag and only picks Riftal's own pages,
+   that a question that suggests danger is read like a feedback report, the "never
+   type" and under-13 lines, the contact and the date. Read it back from outside the
+   host, as a person would, and check each line against what the worker and the
+   database do. It says the owner reads the unanswered questions "with details taken
+   out, in a private list" and that they are "not posted to Discord", which is what
+   the report below is.
+4. **The D7 call is on record** on riftal-pm#10388, dated before the first eval.
+
+Then `help_ai: true` goes into `images/plugins/instance-only/RiftalFeedback.config.yml`
+in its own PR, and into its own tag. With it on, `/privacy`'s first line names the AI.
+The tag's release is the usual one: no migration, the worker restarted last, then one
+real `/ask` in the client and a look at the report below.
+
+### Reading the report and the daily line
+
+```sh
+dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 7
+```
+
+After the feedback sections it prints two for `/ask`, read only by the owner:
+
+- `HELP`, one line: `help: <n> asked, <n> AI answers, <n> local answers, <n> no
+  answer, <n> steering attempts`. Asked is every `/ask` question of the days given.
+  An AI answer is one the model answered with a page. A local answer is the plugin's
+  matcher's, given in place of the model: a limit was past, the queue was full, or the
+  model's answer could not be used.
+  No answer is a question the model found no page for or that held personal details.
+  A steering attempt is a text that tried to give the model orders.
+- `HELP GAPS`, newest first: each question no page answered, with its day and
+  language and the scrubbed text the database keeps for 55 days. This is the list the
+  owner writes pages from. It names no gamertag and no account, and the script selects
+  none; `report-selftest.sh` proves it by running the report as a login that cannot
+  read those columns. Gaps are never posted to Discord one by one.
+
+The same counts, as one line without any text, are meant for the 08:00 UTC post to
+Discord. The worker's digest prints that line whenever the database's
+`feedback_digest` returns a `help` object of `asked`, `ai`, `local`, `none` and
+`steering`. Until riftal-game's `feedback_digest` returns it, the post carries no
+`/ask` line and this report is the only place the counts are read.
+
 ## Check and load the images
 
 ```sh

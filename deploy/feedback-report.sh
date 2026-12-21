@@ -83,5 +83,15 @@ SELECT CONCAT(r.created_at, ' ', r.source, IFNULL(CONCAT(' ', r.kind), ''), IFNU
 FROM feedback_record r
 WHERE r.source <> 'safety' AND r.created_at > UTC_TIMESTAMP() - INTERVAL $days DAY
 ORDER BY r.created_at DESC, r.id DESC;
+SELECT 'HELP';
+SELECT CONCAT('help: ', COUNT(*), ' asked, ', IFNULL(SUM(state = 'answered' AND status IN ('answer', 'partial')), 0), ' AI answers, ',
+  IFNULL(SUM(state = 'local'), 0), ' local answers, ', IFNULL(SUM(status = 'none'), 0), ' no answer, ', IFNULL(SUM(injection), 0), ' steering attempts')
+FROM help_turn
+WHERE created_at > UTC_TIMESTAMP() - INTERVAL $days DAY;
+SELECT 'HELP GAPS';
+SELECT CONCAT(h.created_at, ' ', IFNULL(h.language, 'un'), ': ', $(clean "LEFT(h.text_api, $CUT)"), IF(CHAR_LENGTH(h.text_api) > $CUT, ' [cut]', ''))
+FROM help_turn h
+WHERE h.status = 'none' AND h.text_api IS NOT NULL AND h.created_at > UTC_TIMESTAMP() - INTERVAL $days DAY
+ORDER BY h.created_at DESC, h.id DESC;
 COMMIT;
 SQL

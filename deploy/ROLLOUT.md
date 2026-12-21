@@ -114,6 +114,9 @@ target's `schema_migrations` already lists the one that created the routine:
 | 0027 | `economy_listing_collect` | 0025 |
 | 0032 | `plots_claim` | 0031 |
 | 0046 | `gangs_vault_withdraw` | 0028 |
+| 0061, 0062 | `feedback_sweep` | 0058 |
+| 0061 | `feedback_purge` | 0058 |
+| 0063 | `feedback_forget` | 0060 |
 
 0023's `DROP PROCEDURE IF EXISTS gangs_contested_mine_sweep` needs none: no
 earlier migration creates that procedure.
@@ -302,7 +305,7 @@ Coupled: 0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below.
 0030 is covered by 0029's entry. 0039 is not coupled on its own, but the
 `grants.sql` change of the same PR is: see PR #1888's entry below. A migration
 numbered above 0046 is unaudited until it is listed here, except 0058 to 0060
-below, and until then it is handled as An unaudited migration or `grants.sql`
+below, and 0061 to 0063, whose notes are in The AI release, and until then it is handled as An unaudited migration or `grants.sql`
 change, below, says.
 
 Each check is the rule above: whether a build from before the migration's PR,
@@ -1392,3 +1395,98 @@ migration that fails partway"), and `back` is not that command. After a join, or
 failed worker, it stops and says so. It never removes a volume, uses `--remove-orphans`,
 restarts Docker or uses sudo, kills the running game before the swap, and a killed run
 keeps its lock.
+
+## The AI release: `/ask` with `help_ai` off, migrations 0061 to 0063
+
+riftal-pm#10388, spec 041. One release carries the help tables and procedures
+(0061, 0062), the worker's help claim, the plugin's AI path and the report's help
+part, with `help_ai: false` baked into the `RiftalFeedback` config
+(`../images/plugins/instance-only/RiftalFeedback.config.yml`). Nothing is sent to the
+model for `/ask` until a later tag turns it on: "Switching `help_ai` on" in
+`GO-LIVE.md`. The release is AMBER, since it changes migrations and `grants.sql`, so
+`riftal-deploy.sh go`, which takes GREEN only, does not run it. It runs by hand as one
+release, in the order of "This update on the live host". The worker stops first and
+starts last.
+
+### Audit notes on 0061, 0062 and 0063
+
+None is listed as not coupled, so the release is handled as An unaudited migration or
+`grants.sql` change, above, says: a full stop, the backup, and the previous tag is no
+rollback target once `migrate` has applied them. The restore of the set taken here is
+the way back until the first person has joined. What each does, read from riftal-game's
+`lib/resources/sql/migrations/`:
+
+- 0061 creates `help_turn`, `help_attempt`, `help_limit`, `help_budget` and
+  `help_submit`. It drops and recreates `feedback_sweep` and `feedback_purge` (0058's),
+  so their callers stop first: the instance and the worker. The new `feedback_sweep`
+  also hands a help question queued past its `local_at` back to the matcher without its
+  words, and `feedback_purge` deletes help rows at the same 55 days.
+- 0062 adds `help_turn.failure` (`ALGORITHM = INSTANT`), creates `help_book` and the
+  worker's `help_claim`, `help_reserve`, `help_settle`, `help_answer` and `help_fail`,
+  and drops and recreates `feedback_sweep` once more, which then charges a help attempt
+  still unsettled after 120 seconds in full. `help_answer` writes a safety record
+  through `feedback_flag`, as feedback does.
+- 0063 drops and recreates `feedback_forget` (0060's), which then also deletes the
+  account's `help_turn` and `help_limit` rows. No role holds it: the owner's root
+  command in `GO-LIVE.md`, "The feedback agent", step 8, is its only caller.
+- `grants.sql` gives `riftal_role_feedback` `help_submit`, `help_book` and a column
+  `SELECT` on `help_turn`, and `riftal_role_feedback_worker` the five worker procedures
+  and a narrower column `SELECT` on `help_turn` that has no account, no public id and no
+  typed words. It revokes nothing. No other login, secret, mount or network is added.
+- No build from before this release was run against the migrated schema, so none is
+  claimed safe. The drops are in the table of A migration that drops a routine, above.
+
+### The steps
+
+In every new shell, as in "This update on the live host": `SECRETS`, `OLDTAG`, `TAG`,
+`dc` and `dcf`, with `OLD` and `NEW` the running and the new tree.
+
+1. **Read the new tag before anything stops.** The release image holds its own config
+   and phar, so this changes nothing on the host:
+
+   ```sh
+   docker run --rm --network none --entrypoint cat "riftal/pocketmine-mp:$TAG" /opt/riftal/plugin_data/RiftalFeedback/config.yml | grep -E '^(ai|help_ai|build):'
+   docker run --rm --network none --entrypoint php "riftal/pocketmine-mp:$TAG" -r 'foreach(["book.yml","brief.md","schema.json","system.md","worker.yml"] as $f){ echo $f, is_file("phar:///opt/riftal/plugins/RiftalFeedback.phar/resources/help/$f") ? " ok" : " MISSING", "\n"; }'
+   ```
+
+   The pass is `ai: true`, `help_ai: false` once, `build: "<TAG>"` and five `ok` lines.
+   A `MISSING` or a `help_ai: true` is a stop: the worker would leave `/ask` to the
+   matcher, or the model would be asked before its gates hold.
+2. **Load the images, stop the worker, check custody, stop the instance cleanly and
+   take one set**, as steps 1 and 2 of "This update on the live host" say, with the
+   worker stopped first (`dcf stop feedback`). Announce a full stop.
+3. **Migrate as root**, as step 3 there says, with this difference in what it prints:
+
+   ```sh
+   dcf run --rm migrate
+   ```
+
+   The pass is `applying 0061`, `applying 0062` and `applying 0063` in that order, then
+   `applied 3 pending migration(s)`, `applying grants from` and each login as
+   `provisioned`. Any other count is a stop. A failed migration is "A migration that
+   fails partway": no instance has started on the new tag, and the set from step 2
+   applies.
+4. **Start the instance**, as step 4 there says, and read the same four lines.
+5. **Start the worker, last**, and read its log:
+
+   ```sh
+   dcf up -d feedback
+   dcf logs --no-color feedback
+   ```
+
+   The log holds `started`, `key read` and `webhook read`, and no line saying the
+   plugin carries no help files. With `help_ai: false` the plugin queues no question
+   for the model, so the worker claims none.
+6. **Prove `/ask` still answers from the book.** Join, send `/ask how do I sell` and a
+   question the book does not cover, and read chat: the book's answer, and the miss
+   line with its pointer to `/feedback`. Then the report:
+
+   ```sh
+   dc run --rm migrate bash /opt/riftal/ops/deploy/feedback-report.sh 1
+   ```
+
+   Its `HELP` part ends in `0 AI answers`, and stays so until `help_ai` is on.
+
+The way back is that of "This update on the live host", with the restore of the step 2
+set, since the previous tag has not been checked against the migrated schema. Stop the
+worker first.
