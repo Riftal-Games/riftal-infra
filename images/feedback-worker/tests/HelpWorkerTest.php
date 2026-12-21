@@ -87,6 +87,11 @@ final class HelpWorkerTest extends WorkerCase{
 	/** @return iterable<string, array{array<string, mixed>|string, string, string}> */
 	public static function unusable() : iterable{
 		yield "an id the book lacks" => [["entries" => ["rift_ore_places"]], "end_turn", "invalid"];
+		yield "one good id and one the book lacks" => [["entries" => [0, "rift_ore_places"]], "end_turn", "invalid"];
+		yield "an answer with no id" => [["entries" => []], "end_turn", "invalid"];
+		yield "none with an id" => [["status" => "none", "entries" => [0]], "end_turn", "invalid"];
+		yield "a partial with two ids" => [["status" => "partial", "entries" => [0, 1]], "end_turn", "invalid"];
+		yield "an id twice" => [["entries" => [0, 0]], "end_turn", "invalid"];
 		yield "3 ids" => [["entries" => [0, 1, 2]], "end_turn", "invalid"];
 		yield "text that is no JSON" => ["pick wood", "end_turn", "invalid"];
 		yield "a reply cut off" => ['{"status":"ans', "max_tokens", "invalid"];
@@ -132,6 +137,46 @@ final class HelpWorkerTest extends WorkerCase{
 	public static function flags() : iterable{
 		yield "distress with a broken rest" => [["safety" => "distress", "status" => 9, "entries" => "x", "personal_details" => "x"], "distress"];
 		yield "a safety word the schema lacks" => [["safety" => "self_harm"], "harm_by_other"];
+		yield "harm by another with ids the book lacks" => [["safety" => "harm_by_other", "status" => "answer", "entries" => ["rift_ore_places", "x", "y"]], "harm_by_other"];
+	}
+
+	public function testPersonalDetailsEndWithNoPickAndNoWords() : void{
+		self::picked(["personal_details" => true, "injection" => true, "status" => "answer", "entries" => [self::$ids[0]]]);
+		$this->start();
+		$turn = self::ask("zebra quantum wood");
+		self::assertSame("answered|none|-|-|-|none|1|1|en|1", self::resolved($turn));
+		self::assertSame("1", self::one("SELECT text_raw IS NULL AND text_api IS NULL FROM help_turn"));
+		self::assertNowhereInHelp("zebra");
+	}
+
+	/** The spend limit and the key are the account's, so a help call that meets one closes feedback's queue and help's own. */
+	public function testTheSpendLimitClosesBothQueues() : void{
+		self::api(429, ["type" => "error", "error" => ["type" => "rate_limit_error", "message" => "", "details" => ["error_code" => "enforced_spend_limit_reached"]]]);
+		self::hold();
+		$this->start();
+		$turns = [];
+		foreach([1, 2, 3] as $n){
+			$turns[] = self::ask("zebra quantum wood", $n);
+		}
+		self::await("two requests", fn() => count(self::requests()) === 2);
+		self::release();
+		self::assertSame("local|-|-|-|error|none|0|0|-|1", self::resolved($turns[0]));
+		self::assertSame("local|-|-|-|error|none|0|0|-|1", self::resolved($turns[1]));
+		self::await("breaker", fn() => self::one("SELECT ai_ready = 0 AND breaker_reason = 'spend_limit' FROM feedback_control") === "1");
+		sleep(2);
+		self::assertSame("queued", self::one("SELECT state FROM help_turn WHERE public_id = '$turns[2]'"));
+		self::assertCount(2, self::requests());
+	}
+
+	/** Spec 040 section 13 for help: the words of a question are in no log line, whatever the model says or the API does. */
+	public function testNoLogLineHoldsAQuestionsWords() : void{
+		self::says((string) json_encode(self::reading(["status" => "answer", "entries" => ["zebra quantum wood"]])), self::USAGE);
+		$this->start();
+		self::resolved(self::ask("zebra quantum wood"));
+		self::await("log line", fn() => str_contains(self::log(), '"status":"help plain, failed"'));
+		self::assertStringNotContainsString("zebra", self::log());
+		self::assertStringNotContainsString("quantum", self::log());
+		self::assertNowhereInHelp("zebra");
 	}
 
 	/** The share of spec 041 section 10 is spent: nothing is reserved, nothing is asked, the matcher answers. */
@@ -178,6 +223,8 @@ final class HelpWorkerTest extends WorkerCase{
 	/** @return iterable<string, array{string, string}> */
 	public static function noCaps() : iterable{
 		yield "none" => ['/^caps:\n(  .*\n)+/m', ""];
+		yield "a cap of 0" => ["/^  month_micro_dollars: \\d+\$/m", "  month_micro_dollars: 0"];
+		yield "a cap that is no number" => ["/^  day_micro_dollars: \\d+\$/m", "  day_micro_dollars: lots"];
 	}
 
 	/** Spec 041 section 10: two in flight, and the rest wait their turn in the queue. */
