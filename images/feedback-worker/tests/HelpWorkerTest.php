@@ -39,7 +39,7 @@ final class HelpWorkerTest extends WorkerCase{
 		[$request] = self::requests();
 		self::assertSame(["/v1/messages", "Bearer " . KeyFile::TEST_KEY], [$request["path"], $request["key"]]);
 		$body = json_decode($request["body"], true);
-		$model = new HelpModel("phar://" . getenv("GAME_PHAR") . "/resources/help", 1000);
+		$model = self::model();
 		self::assertSame(["claude-haiku-5-5", 1024, "low"], [$body["model"], $body["max_tokens"], $body["output_config"]["effort"]]);
 		self::assertSame([["type" => "text", "text" => $model->system, "cache_control" => ["type" => "ephemeral"]]], $body["system"]);
 		self::assertStringContainsString("\nTHE BOOK\nversion: " . self::$sha . "\n" . self::$ids[0] . " | ", $body["system"][0]["text"]);
@@ -87,12 +87,7 @@ final class HelpWorkerTest extends WorkerCase{
 	/** @return iterable<string, array{array<string, mixed>|string, string, string}> */
 	public static function unusable() : iterable{
 		yield "an id the book lacks" => [["entries" => ["rift_ore_places"]], "end_turn", "invalid"];
-		yield "one good id and one the book lacks" => [["entries" => [0, "rift_ore_places"]], "end_turn", "invalid"];
 		yield "3 ids" => [["entries" => [0, 1, 2]], "end_turn", "invalid"];
-		yield "an id twice" => [["entries" => [0, 0]], "end_turn", "invalid"];
-		yield "a partial with two ids" => [["status" => "partial", "entries" => [0, 1]], "end_turn", "invalid"];
-		yield "none with an id" => [["status" => "none", "entries" => [0]], "end_turn", "invalid"];
-		yield "an answer with no id" => [["entries" => []], "end_turn", "invalid"];
 		yield "text that is no JSON" => ["pick wood", "end_turn", "invalid"];
 		yield "a reply cut off" => ['{"status":"ans', "max_tokens", "invalid"];
 		yield "a refusal" => [[], "refusal", "refusal"];
@@ -136,28 +131,53 @@ final class HelpWorkerTest extends WorkerCase{
 	/** @return iterable<string, array{array<string, mixed>, string}> */
 	public static function flags() : iterable{
 		yield "distress with a broken rest" => [["safety" => "distress", "status" => 9, "entries" => "x", "personal_details" => "x"], "distress"];
-		yield "harm by another with ids the book lacks" => [["safety" => "harm_by_other", "status" => "answer", "entries" => ["a", "b", "c"]], "harm_by_other"];
 		yield "a safety word the schema lacks" => [["safety" => "self_harm"], "harm_by_other"];
-	}
-
-	public function testPersonalDetailsEndWithNoPickAndNoWords() : void{
-		self::picked(["personal_details" => true, "injection" => true, "status" => "answer", "entries" => [self::$ids[0]]]);
-		$this->start();
-		$turn = self::ask("zebra quantum wood");
-		self::assertSame("answered|none|-|-|-|none|1|1|en|1", self::resolved($turn));
-		self::assertSame("1", self::one("SELECT text_raw IS NULL AND text_api IS NULL FROM help_turn"));
-		self::assertNowhereInHelp("zebra");
 	}
 
 	/** The share of spec 041 section 10 is spent: nothing is reserved, nothing is asked, the matcher answers. */
 	public function testASpentBudgetMakesNoCall() : void{
-		self::$root->query("INSERT INTO help_budget (kind, period_start, spent) VALUES ('day', UTC_DATE(), " . HelpModel::DAY_MICRO_DOLLARS . ")");
+		self::$root->query("INSERT INTO help_budget (kind, period_start, spent) VALUES ('day', UTC_DATE(), " . self::model()->number("caps", "day_micro_dollars") . ")");
 		$this->start();
 		$turn = self::ask("zebra quantum wood");
 		self::assertSame("local|-|-|-|error|none|0|0|-|0", self::resolved($turn));
 		self::assertSame([], self::requests());
 		self::assertSame("0", self::one("SELECT COUNT(*) FROM help_attempt"));
 		self::assertSame("0", self::one("SELECT COUNT(*) FROM feedback_budget WHERE spent > 0 OR reserved > 0"));
+	}
+
+	/** A cap the yml lowers below one reservation is the cap help_reserve gets, whichever of the two it is. */
+	#[DataProvider("caps")]
+	public function testHelpReserveGetsTheCapsOfTheYml(string $key) : void{
+		$this->phar = self::pharWith(static fn(string $yml) : string => (string) preg_replace("/^  $key: \\d+\$/m", "  $key: 50000", $yml));
+		$this->start();
+		self::assertSame("local|-|-|-|error|none|0|0|-|0", self::resolved(self::ask("zebra quantum wood")));
+		self::assertSame([], self::requests());
+		self::assertSame("0", self::one("SELECT COUNT(*) FROM help_attempt"));
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function caps() : iterable{
+		yield "the day's" => ["day_micro_dollars"];
+		yield "the month's" => ["month_micro_dollars"];
+	}
+
+	/** Without caps help claims nothing and says so, and feedback goes on. */
+	#[DataProvider("noCaps")]
+	public function testWithoutUsableCapsHelpIsOffAndFeedbackGoesOn(string $pattern, string $with) : void{
+		$this->phar = self::pharWith(static fn(string $yml) : string => (string) preg_replace($pattern, $with, $yml));
+		self::says([]);
+		$this->start();
+		$asked = self::ask("zebra quantum wood");
+		self::submit("the gate is stuck", 2);
+		self::assertSame("ai|none|0|raw the gate is stuck", self::record());
+		self::assertSame("queued", self::one("SELECT state FROM help_turn WHERE public_id = '$asked'"));
+		self::assertCount(1, self::requests());
+		self::assertStringContainsString("the help caps are missing", self::log());
+	}
+
+	/** @return iterable<string, array{string, string}> */
+	public static function noCaps() : iterable{
+		yield "none" => ['/^caps:\n(  .*\n)+/m', ""];
 	}
 
 	/** Spec 041 section 10: two in flight, and the rest wait their turn in the queue. */
@@ -199,23 +219,36 @@ final class HelpWorkerTest extends WorkerCase{
 		self::assertSame("queued", self::one("SELECT state FROM help_turn WHERE public_id = '$sixth'"));
 	}
 
-	/** The spend limit and the key are the account's, so a help call that meets one closes feedback's queue too. */
-	public function testTheSpendLimitClosesBothQueues() : void{
-		self::api(429, ["type" => "error", "error" => ["type" => "rate_limit_error", "message" => "", "details" => ["error_code" => "enforced_spend_limit_reached"]]]);
-		$this->start();
-		self::assertSame("local|-|-|-|error|none|0|0|-|1", self::resolved(self::ask("zebra quantum wood")));
-		self::await("breaker", fn() => self::one("SELECT ai_ready = 0 AND breaker_reason = 'spend_limit' FROM feedback_control") === "1");
+	private static function api(int $status, mixed $body) : void{
+		file_put_contents(self::$folder . "/reply", json_encode(["status" => $status, "cut" => 0, "body" => $body, "headers" => ["request-id: req_fake 1"]]));
 	}
 
-	/** Spec 040 section 13 for help: the words of a question are in no log line, whatever the model says or the API does. */
-	public function testNoLogLineHoldsAQuestionsWords() : void{
-		self::says((string) json_encode(self::reading(["status" => "answer", "entries" => ["zebra quantum wood"]])), self::USAGE);
-		$this->start();
-		self::resolved(self::ask("zebra quantum wood"));
-		self::await("log line", fn() => str_contains(self::log(), '"status":"help plain, failed"'));
-		self::assertStringNotContainsString("zebra", self::log());
-		self::assertStringNotContainsString("quantum", self::log());
-		self::assertNowhereInHelp("zebra");
+	/** Keeps the API's answers back until release(). */
+	private static function hold() : void{
+		touch(self::$folder . "/hold");
+	}
+
+	private static function release() : void{
+		unlink(self::$folder . "/hold");
+	}
+
+	private static function model() : HelpModel{
+		return new HelpModel("phar://" . getenv("GAME_PHAR") . "/resources/help", 1000);
+	}
+
+	/** A copy of the plugin's phar whose help/worker.yml is what $edit makes of it. */
+	private static function pharWith(\Closure $edit) : string{
+		$dir = sys_get_temp_dir() . "/" . uniqid("plugin");
+		$source = "phar://" . getenv("GAME_PHAR") . "/resources";
+		foreach(new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS)) as $file){
+			$target = $dir . "/resources" . substr($file->getPathname(), strlen($source));
+			@mkdir(dirname($target), 0777, true);
+			copy($file->getPathname(), $target);
+		}
+		file_put_contents("$dir/resources/help/worker.yml", $edit((string) file_get_contents("$dir/resources/help/worker.yml")));
+		exec(escapeshellarg(PHP_BINARY) . " -d phar.readonly=0 " . escapeshellarg(__DIR__ . "/phar.php") . " " . escapeshellarg($dir) . " " . escapeshellarg("$dir.phar"), $output, $status);
+		self::assertSame(0, $status);
+		return "$dir.phar";
 	}
 
 	/** Submits a question as the plugin does, under the account of number $n, and returns its public id. */

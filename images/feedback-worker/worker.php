@@ -53,9 +53,15 @@ try{
 		$env("MYSQL_USER", "feedback_worker"), $env("RIFTAL_DB_PASSWORD_FEEDBACK_WORKER", ""));
 	$resources = "phar://" . ($argv[1] ?? "/opt/riftal/plugins/RiftalFeedback.phar") . "/resources";
 	$model = new Model($resources);
-	$help = is_file("$resources/help/worker.yml") ? new HelpModel("$resources/help", $model->number("schema_tokens")) : null;
-	if($help === null){
+	$help = null;
+	if(!is_file("$resources/help/worker.yml")){
 		$log->write("the plugin carries no help files, so /ask is left to the matcher");
+	}else{
+		try{
+			$help = new HelpModel("$resources/help", $model->number("schema_tokens"));
+		}catch(HelpUnavailable){
+			$log->write("the help caps are missing or not whole numbers above 0, so /ask is left to the matcher");
+		}
 	}
 	$folder = $argv[2] ?? "/run/secrets/feedback";
 	$alerts = new Alerts($database, new Webhook(new KeyFile($folder, $log, "alert_webhook", "webhook"), new Transport($model->number("seconds", "http_timeout")), $log,

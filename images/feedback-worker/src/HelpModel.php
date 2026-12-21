@@ -30,11 +30,7 @@ use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
 use const JSON_UNESCAPED_UNICODE;
 
-/**
- * What /ask's call tells the model and what it may answer, from the plugin's
- * resources/help folder: spec 041 section 11 and riftal-game's
- * feedback/docs/model-files.md, which give the layout built here.
- */
+/** What /ask's call tells the model, from the plugin's resources/help: spec 041 section 11 and feedback/docs/model-files.md. */
 final class HelpModel{
 
 	/** Help's own HTTP timeout, spec 041 section 10. */
@@ -43,17 +39,10 @@ final class HelpModel{
 	/** Calls in flight at once. */
 	public const IN_FLIGHT = 2;
 
-	/** Help's share of the money in micro-dollars, spec 041 section 10: $1.50 a UTC day and $25 a UTC month. */
-	public const DAY_MICRO_DOLLARS = 1500000;
-	public const MONTH_MICRO_DOLLARS = 25000000;
-
 	/** The only models a worker.yml may name. */
 	private const MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"];
 
 	private const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-
-	/** The worlds help_turn.world holds. */
-	private const WORLDS = ["pit", "plots", "lumber", "quarry"];
 
 	public readonly string $model;
 	public readonly int $maxTokens;
@@ -76,22 +65,21 @@ final class HelpModel{
 	/** @var array<string, mixed> */
 	private readonly array $numbers;
 
-	/**
-	 * @param string $resources the plugin's resources/help folder, inside its phar
-	 * @param int $schemaTokens the allowance for what the API adds to a schema, as worker.yml gives feedback's reservation
-	 */
+	/** @param int $schemaTokens the allowance for what the API adds to a schema, from feedback's worker.yml */
 	public function __construct(string $resources, private readonly int $schemaTokens){
 		$file = static fn(string $name) : string => ($text = @file_get_contents("$resources/$name")) !== false && $text !== "" ? $text : throw new RuntimeException("help/$name is missing or empty");
 		$numbers = yaml_parse($file("worker.yml"));
 		$this->numbers = is_array($numbers) ? $numbers : throw new RuntimeException("help/worker.yml holds no settings");
+		try{
+			$this->number("caps", "day_micro_dollars");
+			$this->number("caps", "month_micro_dollars");
+		}catch(RuntimeException){
+			throw new HelpUnavailable("help/worker.yml lacks help's day and month caps");
+		}
 		$model = $this->numbers["model"] ?? null;
-		$fallback = $this->numbers["fallback"] ?? null;
 		$effort = $this->numbers["effort"] ?? null;
 		$tokens = $this->numbers["max_tokens"] ?? null;
 		$this->model = is_string($model) && in_array($model, self::MODELS, true) ? $model : throw new RuntimeException("help/worker.yml names a model the worker refuses");
-		if($fallback !== null && !in_array($fallback, self::MODELS, true)){
-			throw new RuntimeException("help/worker.yml names a fallback the worker refuses");
-		}
 		$this->effort = is_string($effort) && in_array($effort, self::EFFORTS, true) ? $effort : throw new RuntimeException("help/worker.yml names an effort the API lacks");
 		$this->maxTokens = is_int($tokens) && $tokens > 0 ? $tokens : throw new RuntimeException("help/worker.yml lacks max_tokens");
 
@@ -137,8 +125,7 @@ final class HelpModel{
 
 	/**
 	 * The user message: the context keys help/worker.yml lists, each only with a
-	 * value its rule allows, then the question. No key the plugin sent that is not
-	 * listed, and no value of another kind, ever reaches the model.
+	 * value its rule allows, then the question.
 	 *
 	 * @param ?string $context help_claim's JSON, by column name
 	 */
@@ -149,12 +136,11 @@ final class HelpModel{
 		$layer = $row["layer"] ?? null;
 		$shown = array_values(array_filter([$row["shown_1"] ?? null, $row["shown_2"] ?? null], fn(mixed $id) : bool => is_string($id) && in_array($id, $this->ids, true)));
 		$events = is_string($row["recent_events"] ?? null) ? explode(",", $row["recent_events"]) : [];
-		$world = $row["world"] ?? null;
 		$next = $row["next_rank"] ?? null;
 		$facts = [
 			"rank" => $text("rank_letter", '/\A[A-Z]\z/'),
 			"layer" => is_int($layer) && $layer >= 1 && $layer <= 14 ? $layer : null,
-			"world" => is_string($world) && in_array($world, self::WORLDS, true) ? $world : null,
+			"world" => $text("world", '/\A[a-z]{1,16}\z/'),
 			"language" => $text("client_language", '/\A[a-z]{2}_[A-Z]{2}\z/'),
 			"build" => $text("build", '/\A[A-Za-z0-9._-]{1,64}\z/'),
 			"last_entries" => $shown === [] ? null : $shown,
@@ -178,11 +164,7 @@ final class HelpModel{
 		return Model::cost(0, $this->fixedBytes + strlen($message) + $this->schemaTokens, 0, $this->maxTokens);
 	}
 
-	/**
-	 * The strings of an entry: its title, its text joined by a space, then its asks.
-	 *
-	 * @return list<string>
-	 */
+	/** @return list<string> an entry's title, its text joined by a space, then its asks */
 	private static function texts(mixed $row, string $id) : array{
 		$row = is_array($row) ? $row : [];
 		$title = $row["title"] ?? null;

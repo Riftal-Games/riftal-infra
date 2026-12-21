@@ -38,6 +38,9 @@ abstract class WorkerCase extends TestCase{
 	/** What FEEDBACK_ALERT_SCALE is for the next start(). The digest's day is 86400 seconds over it. */
 	protected int $scale = self::SCALE;
 
+	/** The plugin's phar the next start() runs on, the tests' own when null. */
+	protected ?string $phar = null;
+
 	public static function setUpBeforeClass() : void{
 		self::$folder = sys_get_temp_dir() . "/" . uniqid("fake");
 		mkdir(self::$folder);
@@ -87,7 +90,7 @@ abstract class WorkerCase extends TestCase{
 	protected function start(string $key = KeyFile::TEST_KEY, int $ready = 1, ?string $webhook = null) : void{
 		file_put_contents(self::$folder . "/key/anthropic_api_key", $key);
 		$webhook === null || file_put_contents(self::$folder . "/key/alert_webhook", $webhook);
-		$this->worker = proc_open([PHP_BINARY, __DIR__ . "/../worker.php", (string) getenv("GAME_PHAR"), self::$folder . "/key"],
+		$this->worker = proc_open([PHP_BINARY, __DIR__ . "/../worker.php", $this->phar ?? (string) getenv("GAME_PHAR"), self::$folder . "/key"],
 			[1 => ["file", self::$folder . "/log", "a"], 2 => ["file", self::$folder . "/log", "a"]], $pipes, null, getenv() + ["ANTHROPIC_BASE_URL" => "http://" . self::API,
 				"DISCORD_BASE_URL" => "http://" . self::HOOK, "FEEDBACK_ALERT_SCALE" => (string) $this->scale]);
 		self::await("stand-in API", fn() => @fsockopen("tcp://" . self::API) !== false);
@@ -125,21 +128,6 @@ abstract class WorkerCase extends TestCase{
 	protected static function says(array|string $reply, ?array $usage = self::USAGE, string $stop = "end_turn") : void{
 		file_put_contents(self::$folder . "/reply", json_encode(["status" => 200, "headers" => ["request-id: req_fake 1\u{e9}"], "body" => ["id" => "msg_1", "type" => "message", "role" => "assistant", "model" => Model::NAME, "stop_reason" => $stop, "stop_sequence" => null,
 			"content" => [["type" => "text", "text" => is_array($reply) ? json_encode($reply + self::GOOD) : $reply]]] + ($usage === null ? [] : ["usage" => $usage])]));
-	}
-
-	/** Any answer of the API. $cut is the share of 100 of it that is never sent. */
-	protected static function api(int $status, mixed $body, int $cut = 0) : void{
-		file_put_contents(self::$folder . "/reply", json_encode(["status" => $status, "cut" => $cut, "body" => $body,
-			"headers" => ["request-id: req_fake 1\u{e9}", "Location: http://" . self::API . "/elsewhere"]]));
-	}
-
-	/** Keeps the API's answers back until release(), so that a test sets the order and no clock does. */
-	protected static function hold() : void{
-		touch(self::$folder . "/hold");
-	}
-
-	protected static function release() : void{
-		unlink(self::$folder . "/hold");
 	}
 
 	/** Discord's next answer. $cut is the share of 100 of it that is never sent. */

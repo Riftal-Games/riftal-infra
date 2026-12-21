@@ -370,7 +370,7 @@ final class Worker{
 		}
 		$message = $help->message($context, $text);
 		$reserved = $help->reservation($message);
-		[$attempt, $outcome] = $this->persist($turn, fn() => $this->database->call("help_reserve", [$turn, $reserved, HelpModel::DAY_MICRO_DOLLARS, HelpModel::MONTH_MICRO_DOLLARS,
+		[$attempt, $outcome] = $this->persist($turn, fn() => $this->database->call("help_reserve", [$turn, $reserved, $help->number("caps", "day_micro_dollars"), $help->number("caps", "month_micro_dollars"),
 			$this->model->number("caps", "day_micro_dollars"), $this->model->number("caps", "month_micro_dollars")], 2));
 		if($attempt === null){
 			$this->log->write("help not reserved, $outcome", ["turn" => $turn]);
