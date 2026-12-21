@@ -71,6 +71,10 @@ shield_window_minutes: 360
 # a gang holds in the contested mine to take control. A whole number from 1.
 capture_seconds: 600
 
+# gangs/docs/tuning-numbers.md: the most gangs one /gang list or /gang top
+# names. A whole number from 1.
+board_lines: 10
+
 # gangs/docs/tuning-numbers.md: seconds between presence checks in the hall
 # under the tower. A whole number from 1.
 capture_round_seconds: 1
