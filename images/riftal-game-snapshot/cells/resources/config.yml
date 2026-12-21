@@ -59,3 +59,10 @@ label-height: 2.75
 label-out: 0.5
 label-renew-seconds: 5
 label-lease-seconds: 15
+
+# riftal-game#2509: Speed at stairway-speed-level while a player stands on one
+# of the four grand stairways, gone as they step off. Each Speed given lasts
+# stairway-speed-seconds and is given again once half of it has run, so one
+# left behind by a stopped plugin runs out by itself.
+stairway-speed-level: 1
+stairway-speed-seconds: 10
