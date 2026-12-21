@@ -93,7 +93,7 @@ copy_release_files() {
   cp "$DIR"/../images/*.sh "$DIR/../images/README.md" "$1/images/"
   cp "$DIR/../images/backup/Dockerfile" "$1/images/backup/"
   mkdir -p "$1/images/feedback-worker"
-  cp -R "$DIR/../images/feedback-worker"/{composer.json,composer.lock,worker.php,selftest.sh,src,tests} "$1/images/feedback-worker/"
+  cp -R "$DIR/../images/feedback-worker"/{composer.json,composer.lock,worker.php,d7.php,selftest.sh,src,tests} "$1/images/feedback-worker/"
   cp "$DIR/../images/plugins/RiftalAccounts.config.yml" "$DIR/../images/plugins/RiftalDownstreamLimit.php" \
     "$DIR/../images/plugins/RiftalHeartbeat.php" "$DIR/../images/plugins/RiftalNetherNetTimeout.php" \
     "$DIR/../images/plugins/RiftalDifficulty.php" "$DIR/../images/plugins/RiftalPitTime.php" "$1/images/plugins/"
@@ -809,15 +809,15 @@ else
     fail "org.riftal.feedback-worker is '$label_worker' and the tree in the image hashes to '$got_worker'"
   fi
   got_top="$(in_image ls -A "$worker" | LC_ALL=C sort | tr '\n' ' ')"
-  if [ "$got_top" = "composer.json composer.lock src vendor worker.php " ]; then
-    pass "$worker holds composer.json, composer.lock, src, vendor and worker.php, and no untracked file"
+  if [ "$got_top" = "composer.json composer.lock d7.php src vendor worker.php " ]; then
+    pass "$worker holds composer.json, composer.lock, d7.php, src, vendor and worker.php, and no untracked file"
   else
     fail "$worker holds: $got_top"
   fi
-  want_worker="$(cd "$src_worker" && sha256sum composer.json composer.lock worker.php src/* | LC_ALL=C sort -k2)"
-  got_worker_files="$(in_image bash -c "cd $worker && sha256sum composer.json composer.lock worker.php src/* | LC_ALL=C sort -k2" || true)"
+  want_worker="$(cd "$src_worker" && sha256sum composer.json composer.lock worker.php d7.php src/* | LC_ALL=C sort -k2)"
+  got_worker_files="$(in_image bash -c "cd $worker && sha256sum composer.json composer.lock worker.php d7.php src/* | LC_ALL=C sort -k2" || true)"
   if [ -n "$want_worker" ] && [ "$got_worker_files" = "$want_worker" ]; then
-    pass "the worker's script, its lock and its src are the tracked files byte for byte"
+    pass "the worker's scripts, its lock and its src are the tracked files byte for byte"
   else
     fail "the worker's files in the image differ from images/feedback-worker: $got_worker_files"
   fi
