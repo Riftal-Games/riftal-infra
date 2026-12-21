@@ -42,16 +42,14 @@ sell-spot:
 # smelts and crafts into nine nuggets, so any nugget price above a ninth of
 # raw gold's would mint currency. Gilded blackstone's nugget drop is unsellable.
 #
-# form-reopen-seconds: how long one use of the shop holds. A held use button
-# repeats the use, so inside this window a use while a sale waits on its
-# account lookup, or one from the hotbar slot that just sold, sells nothing
-# and refuses nothing. A different item in that slot is a new use, handled at
-# once. A lookup still unanswered after it was lost, and the next use replaces
-# it. Seconds, above 0.
-# A sale that gave its items back holds the shop for the same time.
+# form-reopen-seconds: how long a sale's account lookup holds the shop. A use
+# while it runs sells nothing and is refused with sell.settling. A lookup
+# still unanswered after it was lost, and the next use replaces it. Seconds,
+# above 0.
 #
-# hold-repeat-seconds: uses closer together than this are one held button, so
-# crouching or standing up during it sells nothing more. Seconds, above 0.
+# hold-repeat-seconds: uses closer together than this are one held button,
+# which sells or refuses once, so changing slot, item or stance during it
+# sells nothing more. Every use after a longer gap is new. Seconds, above 0.
 #
 # pay-window-fee-percent: the share of a sale's total kept at a sell spot also
 # tagged pay_window, rounded down once on the whole sale. Every other spot pays

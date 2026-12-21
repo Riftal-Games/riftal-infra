@@ -34,6 +34,7 @@ vault_capacity: 27
 join_notice_poll_seconds: 5
 shield_window_minutes: 360
 capture_seconds: 600
+board_lines: 10
 capture_round_seconds: 1
 capture_progress_lease_seconds: 15
 refusal_reuse_seconds: 3
