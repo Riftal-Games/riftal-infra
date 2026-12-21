@@ -645,8 +645,9 @@ feedback_cfg="$(docker run --rm -m 1g --cpus 1 -v "$data_vol:/data" --entrypoint
 if grep -qx '  host: "dbhost.test"' <<<"$feedback_cfg" && grep -qx '  schema: "riftal_test"' <<<"$feedback_cfg" \
   && grep -qx '  username: "feedback"' <<<"$feedback_cfg" && grep -qx '  password: ""' <<<"$feedback_cfg" \
   && grep -qx 'ai: true' <<<"$feedback_cfg" && grep -qx 'safety_reader: true' <<<"$feedback_cfg" \
+  && [ "$(grep -c '^help_ai: ' <<<"$feedback_cfg")" = 1 ] && grep -qx 'help_ai: false' <<<"$feedback_cfg" \
   && grep -qx "build: \"$tag_n\"" <<<"$feedback_cfg"; then
-  pass "the Feedback config carries the given host and schema, the feedback login with no password, ai and safety_reader on and this image's tag as its build"
+  pass "the Feedback config carries the given host and schema, the feedback login with no password, ai and safety_reader on, help_ai off and this image's tag as its build"
 else
   fail "the rendered Feedback config is: $feedback_cfg"
 fi

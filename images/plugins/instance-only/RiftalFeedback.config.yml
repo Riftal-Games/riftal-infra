@@ -12,6 +12,11 @@
 # API key file from the worker's secrets folder, never by editing this file, so
 # the image's tag still says what runs. build is the release tag, which
 # release-image.sh writes in place of the value here.
+#
+# help_ai is false in every release until its own tag turns it on, once the
+# gates of deploy/ROLLOUT.md's "Switching help_ai on" hold. The five keys after
+# it are help's limits, spec 041 section 6 step 4, kept here so the tag that
+# turns it on shows what the limits were.
 database:
   host: "mysql"
   schema: "riftal_dev"
@@ -22,4 +27,10 @@ database:
 
 ai: true
 safety_reader: true
+help_ai: false
+help_per_day: 10
+help_gap_seconds: 20
+help_per_hour: 60
+help_queue: 8
+help_deadline_ticks: 200
 build: "dev"

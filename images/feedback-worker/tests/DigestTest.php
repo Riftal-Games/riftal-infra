@@ -29,6 +29,15 @@ final class DigestTest extends TestCase{
 		self::assertSame(['mi\*nes, high here: 2 players', "0 saved as plain text", "0 tries to steer the AI"], $lines);
 	}
 
+	/** The /ask line is counts, and a text where a count belongs is nothing, so no typed text reaches Discord through it. */
+	public function testTheHelpLineIsCountsAndNothingElse() : void{
+		$lines = explode("\n", self::body((string) json_encode(["areas" => [], "plain" => 1, "injections" => 0,
+			"help" => ["asked" => 9, "ai" => 4, "local" => 2, "none" => 3, "steering" => "@everyone", "text" => "xqzv a gap"]]))["embeds"][0]["description"]);
+		self::assertSame(["1 saved as plain text", "0 tries to steer the AI", "help: 9 asked, 4 AI answers, 2 local answers, 3 no answer, 0 steering attempts"], $lines);
+		$lines = explode("\n", self::body('{"areas":[],"plain":0,"injections":0}')["embeds"][0]["description"]);
+		self::assertSame(["0 saved as plain text", "0 tries to steer the AI"], $lines);
+	}
+
 	public function testAnEmptyDayAndAnUnreadableAnswerStillMakeAPost() : void{
 		foreach(['{"areas":null,"summaries":null,"plain":0,"injections":0}', "not json", '{"areas":"x","summaries":[1,[],null],"plain":"7"}'] as $digest){
 			$lines = explode("\n", self::body($digest)["embeds"][0]["description"]);

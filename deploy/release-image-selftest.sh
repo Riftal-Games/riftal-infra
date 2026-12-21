@@ -66,7 +66,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=135
+EXPECTED_ASSERTIONS=137
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -150,6 +150,23 @@ if [ "$tries" = $'flaky ok after 3\ndown ended after 5' ]; then
   pass "the composer install is tried again after a failed download and ends after five tries"
 else
   fail "the retry gave: $tries"
+fi
+help_files="resources/help/book.yml resources/help/brief.md resources/help/schema.json resources/help/system.md resources/help/worker.yml"
+printf 'plugin.yml src/Main.php %s' "$help_files" > "$work/with-help.phar"
+if [ -z "$(feedback_help_missing "$work/with-help.phar")" ]; then
+  pass "a RiftalFeedback.phar that names the five help files is not reported"
+else
+  fail "a phar with all five help files was reported: $(feedback_help_missing "$work/with-help.phar")"
+fi
+wrong=""
+for name in book.yml brief.md schema.json system.md worker.yml; do
+  printf 'plugin.yml src/Main.php %s' "${help_files/resources\/help\/$name/}" > "$work/without.phar"
+  [ "$(feedback_help_missing "$work/without.phar")" = "$name" ] || wrong+=" $name"
+done
+if [ -z "$wrong" ]; then
+  pass "a RiftalFeedback.phar without one of the five help files is reported by that file's name"
+else
+  fail "no phar without a help file was reported by name for:$wrong"
 fi
 level_vols=()
 # docker image ls takes one repository argument at most, so list all and filter.
@@ -692,8 +709,12 @@ else
   fi
   feedback_config="$(in_image cat /opt/riftal/plugin_data/RiftalFeedback/config.yml || true)"
   if [ "$(grep -c '^build: ' <<<"$feedback_config")" = 1 ] && grep -qx "build: \"$tag\"" <<<"$feedback_config" \
-    && grep -qx 'ai: true' <<<"$feedback_config" && grep -qx 'safety_reader: true' <<<"$feedback_config"; then
-    pass "RiftalFeedback's baked config names this release's tag as its build, with ai and safety_reader on"
+    && grep -qx 'ai: true' <<<"$feedback_config" && grep -qx 'safety_reader: true' <<<"$feedback_config" \
+    && [ "$(grep -c '^help_ai: ' <<<"$feedback_config")" = 1 ] && grep -qx 'help_ai: false' <<<"$feedback_config" \
+    && grep -qx 'help_per_day: 10' <<<"$feedback_config" && grep -qx 'help_gap_seconds: 20' <<<"$feedback_config" \
+    && grep -qx 'help_per_hour: 60' <<<"$feedback_config" && grep -qx 'help_queue: 8' <<<"$feedback_config" \
+    && grep -qx 'help_deadline_ticks: 200' <<<"$feedback_config"; then
+    pass "RiftalFeedback's baked config names this release's tag as its build, with ai and safety_reader on, help_ai off and help's five limits beside it"
   else
     fail "RiftalFeedback's baked config is: $feedback_config"
   fi

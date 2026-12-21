@@ -48,6 +48,9 @@ final class Digest{
 		usort($areas, static fn(array $a, array $b) : int => [self::rank($a), -self::count($a["players"] ?? null), self::text($a["area"] ?? null)]
 			<=> [self::rank($b), -self::count($b["players"] ?? null), self::text($b["area"] ?? null)]);
 		$tail = [self::count($digest["plain"] ?? null) . " saved as plain text", self::count($digest["injections"] ?? null) . " tries to steer the AI"];
+		if(is_array($digest["help"] ?? null)){
+			$tail[] = self::help($digest["help"]);
+		}
 		// The counts keep their room, and the areas, worst first, fill what is left.
 		$room = self::LONGEST - strlen(implode("\n", $tail)) - 40;
 		$lines = [];
@@ -66,6 +69,18 @@ final class Digest{
 			"embeds" => [["description" => substr(implode("\n", [...$lines, ...$tail]), 0, self::LONGEST)]],
 			"allowed_mentions" => ["parse" => []],
 		], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+	}
+
+	/**
+	 * Spec 041 section 10's line for /ask, counts only. It is the line
+	 * deploy/feedback-report.sh prints, and the digest carries it once the
+	 * database returns a "help" object.
+	 *
+	 * @param array<mixed> $help
+	 */
+	private static function help(array $help) : string{
+		return "help: " . self::count($help["asked"] ?? null) . " asked, " . self::count($help["ai"] ?? null) . " AI answers, " . self::count($help["local"] ?? null)
+			. " local answers, " . self::count($help["none"] ?? null) . " no answer, " . self::count($help["steering"] ?? null) . " steering attempts";
 	}
 
 	/** A value of the digest that is not text is nothing. */
