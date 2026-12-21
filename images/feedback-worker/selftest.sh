@@ -34,7 +34,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir "$work/worker" "$work/cache"
-cp -r "$here"/{composer.json,composer.lock,worker.php,src,tests} "$work/worker/"
+cp -r "$here"/{composer.json,composer.lock,worker.php,d7.php,src,tests} "$work/worker/"
 cp -r "$texts" "$work/feedback"
 curl -fsSLo "$work/composer.phar" "https://getcomposer.org/download/$COMPOSER_VERSION/composer.phar"
 printf '%s  %s\n' "$COMPOSER_SHA256" "$work/composer.phar" | sha256sum -c -

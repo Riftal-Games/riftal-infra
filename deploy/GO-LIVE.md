@@ -373,15 +373,35 @@ order. Turning it on is a PR and a release of its own, never part of another.
 One live call to the model, before the first eval of the AI release is run, carries
 the request the worker builds, with the full enum of the book's ids in `entries`
 (`HelpModel::$schema`) and one fixed, harmless question. The owner makes it once, with
-the API key the worker already holds. Read only whether the API accepted the schema.
+the API key the worker already holds, from the host, after the instance is healthy
+(step 5 of "Order on the host"). The service's image tag has to come from a build that
+holds `d7.php`; an older tag answers `Could not open input file`.
 
-- Accepted: write the date, the model and `accepted` on riftal-pm#10388. Nothing else
-  changes.
-- Refused: write the date, the model and the error's type and message on
-  riftal-pm#10388. `entries` then becomes an array of at most 2 plain strings
+```sh
+dcf run --rm --no-deps feedback php /opt/riftal/feedback-worker/d7.php
+```
+
+The command builds the worker's own request with `HelpModel`, never a player's words,
+reads the key from the secrets folder as the worker does, and sends one call. It
+prints the model, whether the schema was accepted, the HTTP status, the error's type
+if there was one, the parsed status and entries, the token counts and the request id,
+and nothing else: no key, no word of the request, no message of the API. Its exit
+status is 0 for an accepted schema, 1 for any other answer and 2 when nothing was
+sent (no key, a spent budget). The call is reserved and settled in help's budget as a
+turn's is, an attempt with no turn, so the day's and the month's caps count it, and a
+call that fails is charged its whole reservation. `feedback_purge` deletes it with
+every other attempt that has no turn. Read only the `schema:` line:
+
+- `schema: accepted` is what the API said to the full enum. Write the date, the model
+  and `accepted` on riftal-pm#10388. Nothing else changes.
+- `schema: refused` is a 400 whose message names the schema. Write the date, the model
+  and the `error:` type on riftal-pm#10388. `entries` then becomes an array of at most 2 plain strings
   (`Schema::plain()`), and the worker's and the plugin's id checks, which both run
   today, are the only gate on what is shown. That is a change of the worker and the
   plugin, in a PR of its own, and `help_ai` stays off until its tag is out.
+- `schema: unknown` means the call failed before the schema was judged: a key the API
+  refused, a limit, the network. Nothing is recorded. Put that right and run the
+  command again; each try is paid for.
 
 ### The `help_ai: true` gate
 
