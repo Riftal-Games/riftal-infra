@@ -60,6 +60,9 @@ abstract class WorkerCase extends TestCase{
 		foreach(["conversation", "attempt", "account", "limit", "budget", "message"] as $table){
 			self::$root->query("DELETE FROM feedback_$table");
 		}
+		foreach(["turn", "attempt", "limit", "budget"] as $table){
+			self::$root->query("DELETE FROM help_$table");
+		}
 		self::$root->query("UPDATE feedback_control SET heartbeat_at = NULL, ai_ready = 0, breaker_reason = NULL, breaker_until = NULL");
 		foreach(["requests", "hold", "log", "key/anthropic_api_key", "key/alert_webhook", "discord/requests", "discord/hold"] as $file){
 			@unlink(self::$folder . "/$file");
@@ -122,6 +125,21 @@ abstract class WorkerCase extends TestCase{
 	protected static function says(array|string $reply, ?array $usage = self::USAGE, string $stop = "end_turn") : void{
 		file_put_contents(self::$folder . "/reply", json_encode(["status" => 200, "headers" => ["request-id: req_fake 1\u{e9}"], "body" => ["id" => "msg_1", "type" => "message", "role" => "assistant", "model" => Model::NAME, "stop_reason" => $stop, "stop_sequence" => null,
 			"content" => [["type" => "text", "text" => is_array($reply) ? json_encode($reply + self::GOOD) : $reply]]] + ($usage === null ? [] : ["usage" => $usage])]));
+	}
+
+	/** Any answer of the API. $cut is the share of 100 of it that is never sent. */
+	protected static function api(int $status, mixed $body, int $cut = 0) : void{
+		file_put_contents(self::$folder . "/reply", json_encode(["status" => $status, "cut" => $cut, "body" => $body,
+			"headers" => ["request-id: req_fake 1\u{e9}", "Location: http://" . self::API . "/elsewhere"]]));
+	}
+
+	/** Keeps the API's answers back until release(), so that a test sets the order and no clock does. */
+	protected static function hold() : void{
+		touch(self::$folder . "/hold");
+	}
+
+	protected static function release() : void{
+		unlink(self::$folder . "/hold");
 	}
 
 	/** Discord's next answer. $cut is the share of 100 of it that is never sent. */

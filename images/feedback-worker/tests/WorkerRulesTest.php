@@ -498,21 +498,6 @@ final class WorkerRulesTest extends WorkerCase{
 		yield "another than the test value" => ["sk-ant-fake-canary", "the key is not sent to another address"];
 	}
 
-	/** Any answer of the API. $cut is the share of 100 of it that is never sent. */
-	private static function api(int $status, mixed $body, int $cut = 0) : void{
-		file_put_contents(self::$folder . "/reply", json_encode(["status" => $status, "cut" => $cut, "body" => $body,
-			"headers" => ["request-id: req_fake 1\u{e9}", "Location: http://" . self::API . "/elsewhere"]]));
-	}
-
-	/** Keeps the API's answers back until release(), so that a test sets the order and no clock does. */
-	private static function hold() : void{
-		touch(self::$folder . "/hold");
-	}
-
-	private static function release() : void{
-		unlink(self::$folder . "/hold");
-	}
-
 	/** Another instance's sweep, $seconds from now. */
 	private static function sweep(int $seconds) : void{
 		self::$plugin->query("SET timestamp = " . (time() + $seconds));
