@@ -1,104 +1,82 @@
 ---
 name: add-instance
-description: World-split runbook. Provision a new server instance, move a world onto it, register it with the proxy, point it at the shared database, and verify. Use when a world needs its own instance.
-when_to_use: A world is outgrowing its current instance, a new world is being added, or the split procedure is being rehearsed on staging.
+description: Split a world onto its own server instance - new definition, moving the world folder, routing players, checks, and the way back. Use when a world needs its own instance, or to rehearse a split.
+when_to_use: A world is outgrowing its instance, a new world needs one of its own, or the split is being rehearsed.
 argument-hint: [world-name]
 ---
 
 # Add an instance
 
-The world-split. This is the core scaling operation on RiftalGames. Rehearse it on staging before running it in production, and run it inside an announced window.
+No split has happened yet. One instance runs in production, players connect to it directly, and there is no proxy. **The first split is therefore a project of its own**: it also brings in WaterdogPE, moves the public entrance to it and turns sign-in checks off on every instance behind it. Plan it with `steward`, build and rehearse it on a throwaway stack, and only then use this list. Steps marked **(proxy)** need that work done first.
 
-## Preconditions
+On the live server the conductor runs this, inside a window announced in Discord, which Nasir posts.
 
-- [ ] Which world is moving, and which instance currently serves it.
-- [ ] A backup of the shared database, taken and verified restorable. A fresh database has nothing to back up: skip this, and the runner pass in section 4, with `RIFTAL_DB_PASSWORD_BACKUP` among its passwords, provisions the `backup` login and its `EXECUTE` grant on the capture fence procedures. A login provisioned without `grants.sql` cannot raise the fence, and `deploy/backup.sh` stops before the dump (`deploy/README.md`).
-- [ ] A backup of the world directory.
-- [ ] The set's `manifest.txt` has a `capture_mode.<volume>:` line for every volume. Otherwise `deploy/restore.sh` refuses the set unless `ALLOW_UNCAPTURED_SET=1` is set, and that override is only for a disaster with nothing better (ADR 015 item 7).
-- [ ] For a rollback through `deploy/restore.sh`, every instance on the target volumes is stopped. The script refuses a volume whose `server.lock` is held, and it runs in the `riftal-backup` image (`images/backup/`), not `mysql:8`, because it needs `flock`.
-- [ ] Discord announcement posted for the window.
-- [ ] An `instance_id` chosen for the new instance. Short, stable, never reused: `mine-h`, `plots-1`, `contested`.
+## Before you start
 
-## 1. Provision
+- [ ] Which world moves, and which instance serves it now.
+- [ ] An `instance_id`: short, stable, never used before. For example `plots-1`.
+- [ ] A backup set taken now, with its restore tested. Its `manifest.txt` has a `capture_mode.<volume>:` line for every volume; `deploy/restore.sh` refuses a set without them, and overriding that is for a disaster with nothing better.
+- [ ] A new database has nothing to back up. The runner in step 4 then creates the `backup` login with its grants, which `deploy/backup.sh` needs.
 
-Instances are containers from one shared image. There is no host to build and no software to install. What makes this container a specific instance is its mounted config and its `instance_id`, never a separately built image.
+## 1. Define it
 
-- [ ] Create `instances/<instance_id>/` in this repo holding exactly two files: `image`, one line `<INSTANCE_IMAGE>:<tag>`, and `instance.env`, which carries `RIFTAL_LEVEL_ZONES` (the zone list) and `POCKETMINE_ARGS` (with exactly one `--level-name=<zone>`). No other file, `server.properties` and `pocketmine.yml` included, belongs in the definition. The container is disposable, the definition in git is not. This is the actual provisioning step.
-  Leave the moving zone out of `RIFTAL_LEVEL_ZONES` until step 2 has put its level folder
-  on the new volume.
-- [ ] Run the core image **at the same tag every other instance runs**. Mixed core versions behind one proxy is a protocol mismatch waiting to happen, and with containers there is no excuse for it, because the tag is right there.
-- [ ] Run it with `restart: on-failure` (`--restart on-failure` on docker), with no retry cap, because Docker counts `on-failure:<N>` over the container's whole life. That is the only policy the operator sets. The release image already runs the boot gate first, so a bad deploy cannot restart forever, and it carries the RakNet healthcheck itself (`images/release/Dockerfile`, `images/release/start-release.sh`, `deploy/README.md`). Set no `command:`, `entrypoint:` or healthcheck override on the instance.
-- [ ] Mount the plugin phars for this instance's worlds. An instance loads only the plugins it needs, but the shared library version must match everywhere, because they share a schema.
-- [ ] Mount the world directory on a volume. Never in the container layer. A world in a container layer is a world that a redeploy destroys.
-- [ ] Mount that volume read-only in `backup` too, as `/worlds/<volume>` beside the others in `images/compose.yaml`. `backup.sh` captures whatever it finds under `/worlds`, so a volume left off that list is never backed up (ADR 015).
-- [ ] Mount `riftal-capture:/capture:ro` in the new instance. `RiftalCapture` reads the backup's request there and stages its answer on the instance's own volume (ADR 015 item 2).
-- [ ] Load `RiftalCapture` in the new instance's roster. It loads from the top of `./plugins`, so the `./plugins:/plugins` mount carries it. A backup run against an instance without it fails after `CAPTURE_ACK_TIMEOUT_SECONDS`.
-- [ ] Join it to the stack network.
-- [ ] Downstream config, all three required, carried as flags in `POCKETMINE_ARGS` (flags beat `server.properties` and `pocketmine.yml`, `ServerConfigGroup.php:48` and `:98`):
-  - `--xbox-auth=false`
-  - `--player.verify-xuid=0` (`0`, not `false`: the flag's string is cast, and `(bool)"false"` is true)
-  - `--auto-report.enabled=0`, so crash dumps, which carry config and player data, stay off the public crash archive. Also `0`, never `false`, for the same cast (`images/compose.yaml`, `instance`).
-- [ ] **Do not publish the instance port to a host interface.** It is reachable on the container network by the proxy and by nothing else. The instance is in offline mode and must never be publicly reachable. Under containers this is a publish decision rather than a firewall rule, which makes it easier to get wrong and easier to fix.
+One image serves every instance. The definition makes it a particular one.
 
-If this step feels like it is taking real time, something has drifted. Adding an instance should be a config directory plus a container run. That was the reason for the container decision.
+- [ ] Create `instances/<instance_id>/` with exactly two files. `image` is one line, the same tag every other instance runs. `instance.env` holds `RIFTAL_LEVEL_ZONES`, `RIFTAL_PLUGINS` and `POCKETMINE_ARGS`, with exactly one `--level-name=<zone>`. No `server.properties`, no `pocketmine.yml`.
+- [ ] Leave the moving zone out of `RIFTAL_LEVEL_ZONES` until its folder is on the new volume (step 2).
+- [ ] Behind a proxy, `POCKETMINE_ARGS` has `--xbox-auth=false --player.verify-xuid=0`. Every instance has `--auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0`. Write `0`, never `false`: the text is cast, and `false` counts as true.
+- [ ] Add the service to the compose file, on the stack's network, with:
+  - the world on a named volume, never in the container's disk
+  - `restart: on-failure` with no retry limit, because Docker counts a limit over the container's whole life
+  - no `command`, `entrypoint` or healthcheck of its own: the release image brings the boot gate and the healthcheck
+  - `riftal-capture:/capture:ro`. Without it, or without the `RiftalCapture` plugin, every backup fails
+  - a memory and a CPU limit
+- [ ] Mount the new world volume read-only in `backup` as `/worlds/<volume>`. `backup.sh` saves what it finds there and does not notice what is missing.
+- [ ] **(proxy)** Publish no port of the instance on the host. With sign-in off, whoever reaches it can be anyone.
 
 ## 2. Move the world
 
-- [ ] Stop writes to the world on the source instance. Either stop the instance or unload the world.
-- [ ] Copy the world directory to the new instance. Verify the copy: file count and total size match.
-- [ ] Only now, with the copy verified on the new instance's volume, add the zone to the
-  new instance's zone list and set its default world. Never the other order: the boot
-  seed step (ADR 009 item 5) seeds a pristine built level for any listed zone whose
-  folder is absent, and that pristine level then hides the real one. Harmless for a
-  mine that resets, a lost map for plots.
-- [ ] **Freeze the source copy.** Rename it, do not delete it. It is the rollback. It gets deleted at the end, after verification, not before.
+- [ ] Stop the source instance cleanly. Copying a world that is being written gives a broken copy.
+- [ ] Copy the folder to the new volume. File count and total size match.
+- [ ] Only now add the zone to the new instance's `RIFTAL_LEVEL_ZONES`. In the other order the first boot puts a fresh, empty level there and hides the real one: nothing lost for a mine, everybody's builds lost for plots.
+- [ ] Rename the source folder, do not delete it. It is the way back.
 
-## 3. Register with the proxy
+## 3. Route players **(proxy)**
 
-- [ ] Add the downstream to `proxy/config.yml` under the server list, addressed by **container name** on the stack network, not by IP. Container IPs change on restart.
-- [ ] Update any forced host or routing rule that pointed at the old instance for this world.
-- [ ] Update whatever the game plugins use to route a player to a world, so a transfer targets the new instance. This is config in this repo, not a code change.
+- [ ] Add the instance to WaterdogPE's config by container name. Container addresses change on restart.
+- [ ] Change every routing rule and plugin setting that sends a player to that world.
 - [ ] Reload the proxy.
 
-## 4. Point at shared state
+## 4. Shared database
 
-- [ ] Same MySQL credentials, same database, as every other instance. There is no per-instance database.
-- [ ] Set `instance_id` in the instance config to the id chosen above. Rows representing this world's state will carry it.
-- [ ] Confirm the schema is current: the instance must not boot against a database with pending migrations. Run `migrations/run-migrations.sh` first, with `GRANTS_FILE` and every `RIFTAL_DB_PASSWORD_<NAME>`, `RIFTAL_DB_PASSWORD_BACKUP` and the new instance's plugin logins included. Its last phase provisions them (`migrations/README.md`, Provisioning logins). Run it again after every `restore.sh`, since a dump carries no roles or logins. If a pending migration drops a stored routine the database already has, stop every instance first and keep them stopped until the run has exited 0 with `applying grants from <file>` in its log (`deploy/ROLLOUT.md`, A migration that drops a routine).
+- [ ] Same MySQL, same database as every other instance. There is never one per instance.
+- [ ] `INSTANCE_ID` is set in the container's environment, to the id you chose.
+- [ ] Run `migrations/run-migrations.sh` before the first boot, with `GRANTS_FILE` and every `RIFTAL_DB_PASSWORD_<NAME>`, the new instance's logins and `RIFTAL_DB_PASSWORD_BACKUP` included ([the runner](../../../migrations/README.md)). If a pending migration drops a stored routine, every instance stays stopped until the run has finished ([why](../../../deploy/ROLLOUT.md)).
 
-## 5. Verify
+## 5. Check
 
-Do not skip any of these. Each one catches a different failure.
+Each of these catches a different failure:
 
-- [ ] The instance boots clean and every plugin enables.
-- [ ] It is running the same image tag as every other instance. Check, do not assume.
-  Its `instances/<instance_id>/image` names that tag, the same as every other
-  `instances/<id>/image`, stopped instances included.
-- [ ] Restart the container and confirm the world survived. This proves the world is on a volume and not in the container layer.
-- [ ] A player joins through the proxy and lands in the moved world.
-- [ ] The XUID arrived: the player's identity on the new instance matches their identity elsewhere. If ranks or balances look wrong or empty, the xuid or auth config is wrong.
-- [ ] **Cross-instance transfer** in both directions: walk or command from another instance into this world and back.
-- [ ] **Shared state is coherent**: check a balance and a rank on the new instance, change it on another instance, confirm the change is visible here.
-- [ ] An auction listing created on another instance is visible and purchasable from this one.
-- [ ] World state writes carry the right `instance_id` in the database.
-- [ ] Latency and tick rate on the new instance are healthy under a real join.
-- [ ] The container reports `healthy` once the start period is over, and its restart policy is `on-failure` (`docker inspect --format '{{.HostConfig.RestartPolicy.Name}} {{.State.Health.Status}}'`).
+- [ ] The boot log is clean, every plugin enabled, and the container is `healthy`.
+- [ ] It runs the same image tag as every other instance, stopped ones included.
+- [ ] Replace the container, not only restart it. The world is still there.
+- [ ] A backup set taken now lists the new volume in its manifest.
+- [ ] A real client joins and lands in the moved world, and its rank and balance are right. Empty or wrong means the identity did not arrive: check the sign-in settings.
+- [ ] **(proxy)** Moving between the two instances works in both directions.
+- [ ] A change made on one instance shows on the other: a balance, a rank, an auction listing bought from the other side.
+- [ ] Rows about this world carry the new `instance_id`.
+- [ ] Ticks stay healthy with players on.
 
-## 6. Cut over and clean up
+## 6. Finish
 
-- [ ] Remove the world from the source instance's world list.
-- [ ] Confirm no route anywhere still points at the old location.
-- [ ] Watch for one full peak period before deleting the frozen source copy.
-- [ ] Commit the `instances/` definition and the proxy config change together, in one commit.
-- [ ] Announce completion in Discord.
-- [ ] Add a dated entry to `../docs/decision-log.md` recording what moved, why, and anything the runbook got wrong. Fix the runbook in the same commit.
+- [ ] The zone is out of the source instance's list, and nothing still routes there.
+- [ ] Definition, compose and proxy changes are on `main` in one pull request, with every correction this runbook needed.
+- [ ] The frozen source folder stays through at least one busy evening. Removing it is Nasir's.
 
-## Rollback
+## The way back
 
-At any point before cut-over: point the proxy back at the source instance, unfreeze the source world copy, reload the proxy. State is in the shared database and was never moved, so nothing is lost.
+**Until players write to the new copy:** stop the new instance, give the source folder its name back, route players to the source again. Ranks, money and stashes live in the shared database and never moved.
 
-The new container can simply be stopped and removed. It holds no state that matters, which is the property to preserve.
+**After that,** going back means moving the world again, the same way. Check before you open it.
 
-After cut-over, rollback means moving the world back the same way. The window for a cheap rollback closes when players start writing to the new copy, so verify before you cut over, not after.
-
-A restore takes everything from one backup set, the shared database and every instance's volume, so stop every instance first, the new one included. `restore.sh` refuses any volume whose `server.lock` is held (ADR 015 item 7).
+A restore takes the database and every instance's volume from one set. Stop every instance first: `deploy/restore.sh` refuses a volume whose `server.lock` is held, and runs in the ops image, because `mysql:8` has no `flock`. Run the migration runner after it, since a dump carries no logins.
