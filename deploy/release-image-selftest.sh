@@ -26,7 +26,12 @@
 # none holds a comment line, riftal_dev or "mysql". bake_config keeps a # inside
 # a quoted value, and refuses, writing nothing, a host or schema line that is
 # missing or repeated, a riftal_dev left over and a password other than "",
-# which fails a release build before any image.
+# which fails a release build before any image. The phars given are stubs with a
+# real plugin.yml. A DesignBridge.phar or a RiftalDevBots.php added to the
+# allowlists, a phar under a release name that declares the name DesignBridge and
+# a file that is no phar are each refused before a build. The plugin check of
+# riftal-deploy.sh reads the built image as clean, and names a DesignBridge.phar
+# in an image built on it.
 # The levels are fixtures: two zones in volumes of the self-test's own
 # riftal_smoke_ prefix, locked against the pinned core image, never the dev
 # stack's build volumes or the committed locks. A volume that is missing, a
@@ -37,7 +42,7 @@
 # whose designer/levels holds committed locks, read with LEVEL_LOCKS_DIR unset,
 # a lock that is not tracked is refused by name and the tracked ones are baked.
 # In the
-# image, the world index, the pit files and the six boot files equal the
+# image, the world index, the pit files and the seven boot files equal the
 # checkout's, a pit file that differs from pit.sha256 is refused before a build,
 # /etc/riftal/levels holds the locked zones and no other, each hashing to its
 # manifest, the digest list checks and the labels record them, and pocketmine
@@ -66,12 +71,12 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=135
+EXPECTED_ASSERTIONS=141
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
 boot_scripts=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh
-  restart/boot-gate.sh restart/raknet-ping.php)
+  dev-plugins.sh restart/boot-gate.sh restart/raknet-ping.php)
 resource_packs=(bbstudio_RP.mcpack riftal_effects_RP.mcpack riftal_items_RP.mcpack)
 
 git_fixture() {
@@ -272,9 +277,13 @@ release_from() {
   RELEASE_IMAGE=$image BACKUP_IMAGE=$bimage RELEASE_DATE=2026-10-21 bash "$1/deploy/release-image.sh" "$phars"
 }
 printf 'REVOKE IF EXISTS riftal_role_accounts FROM riftal_role_mines;\n' > "$GRANTS_SQL"
-for name in "${REQUIRED_PHARS[@]}"; do
-  printf 'phar %s\n' "$name" > "$phars/$name"
-done
+built="$work/built"
+mkdir -m 0777 "$built"
+fixture_stub_php "$work/stub.php"
+chmod 0644 "$work/stub.php"
+docker run --rm -m 1g --cpus 1 --network none -v "$built:/out" -v "$work/stub.php:/stub.php:ro" --entrypoint php "$CORE_IMAGE" \
+  -d phar.readonly=0 /stub.php /out 1.0.0
+for name in "${REQUIRED_PHARS[@]}"; do cp "$built/$name" "$phars/$name"; done
 
 for name in "${REQUIRED_PHARS[@]}"; do
   : > "$phars/$name"
@@ -285,7 +294,7 @@ for name in "${REQUIRED_PHARS[@]}"; do
   else
     fail "an empty $name was refused without naming it: $out"
   fi
-  printf 'phar %s\n' "$name" > "$phars/$name"
+  cp "$built/$name" "$phars/$name"
 done
 
 for bad in "" 0123456789abcdef 0123456789ABCDEF0123456789ABCDEF01234567 "${GAME_COMMIT}0"; do
@@ -372,6 +381,38 @@ commit_checkout "$work/badconfig"
 sed -i 's/^  password: .*/  password: "x"/' "$work/badconfig/images/release/config/RiftalRiots.config.yml"
 git_fixture -C "$work/badconfig" commit -q -a -m badconfig
 refuses_infra "$work/badconfig" "RiftalRiots.config.yml holds a password other than" "a checkout whose Riots config holds a password"
+
+# $1 the checkout to run, $2 the message the refusal must carry, $3 the case.
+# The ops image is built first, so neither image may exist after a refusal.
+refuses_plugin() {
+  local out
+  if out="$(release_from "$1" 2>&1)"; then
+    fail "$3 was accepted"
+    remove_images
+  elif grep -qF -- "$2" <<<"$out" && [ -z "$(docker image ls -q "$image")$(docker image ls -q "$bimage")" ]; then
+    pass "$3 is refused before a build"
+  else
+    fail "$3 was refused without saying why: $out"
+  fi
+}
+commit_checkout "$work/devphar"
+sed -i 's/^REQUIRED_PHARS=($/&DesignBridge.phar/' "$work/devphar/deploy/release-image.sh"
+git_fixture -C "$work/devphar" commit -q -a -m devphar
+fixture_named_phar "$work/designbridge" DesignBridge.phar DesignBridge
+cp "$work/designbridge/DesignBridge.phar" "$phars/"
+refuses_plugin "$work/devphar" "no dev plugin, and this one would hold DesignBridge.phar" "a DesignBridge.phar added to REQUIRED_PHARS"
+rm "$phars/DesignBridge.phar"
+commit_checkout "$work/devscript"
+cp "$DIR/../images/plugins/RiftalDevBots.php" "$work/devscript/images/plugins/"
+sed -i 's/^SHIPPED_PLUGINS=(/&RiftalDevBots.php /' "$work/devscript/deploy/release-image.sh"
+git_fixture -C "$work/devscript" add -A
+git_fixture -C "$work/devscript" commit -q -m devscript
+refuses_plugin "$work/devscript" "no dev plugin, and this one would hold RiftalDevBots.php" "a RiftalDevBots.php added to SHIPPED_PLUGINS"
+cp "$work/designbridge/DesignBridge.phar" "$phars/RiftalLogo.phar"
+refuses_plugin "$infra" "RiftalLogo.phar, which declares the name DesignBridge" "a RiftalLogo.phar that declares the name DesignBridge"
+printf 'no phar\n' > "$phars/RiftalLogo.phar"
+refuses_plugin "$infra" "RiftalLogo.phar: its plugin name cannot be read" "a RiftalLogo.phar that is no phar"
+cp "$built/RiftalLogo.phar" "$phars/RiftalLogo.phar"
 
 if out="$(classify_scripts "$infra")"; then
   pass "every top-level .sh of deploy, migrations and images is on exactly one list"
@@ -561,6 +602,34 @@ else
   else
     fail "/opt/riftal/plugins holds: $got_list"
   fi
+  # riftal-deploy.sh cannot be sourced, so its check is read out of it.
+  # $1 a tag. Prints what the host's check prints, then its exit status.
+  deployer_check() {
+    (
+      set +e
+      # shellcheck disable=SC2034
+      IMAGE="$image"
+      eval "$(sed -n -e '/^# dev-plugins begin$/,/^# dev-plugins end$/p' -e '/^dev_plugins_in_image() {$/,/^}$/p' "$DIR/riftal-deploy.sh")"
+      dev_plugins_in_image "$1"
+      echo "exit $?"
+    )
+  }
+  got="$(deployer_check "$tag")"
+  if [ "$got" = "exit 0" ]; then
+    pass "the host deployer reads the release image's plugin folder and finds no dev plugin"
+  else
+    fail "the host deployer reads the release image's plugin folder as: $got"
+  fi
+  printf 'FROM %s\nCOPY --chown=0:0 DesignBridge.phar /opt/riftal/plugins/\n' "$image:$tag" >"$work/designbridge/Dockerfile"
+  docker build -q -t "$image:devplugin" "$work/designbridge" >/dev/null
+  got="$(deployer_check devplugin)"
+  if [ "$got" = $'DesignBridge.phar\nexit 0' ] \
+    && [ "$(docker image inspect --format '{{index .Config.Labels "org.riftal.phars"}}' "$image:devplugin")" = "$(docker image inspect --format '{{index .Config.Labels "org.riftal.phars"}}' "$image:$tag")" ]; then
+    pass "the host deployer names a DesignBridge.phar in an image whose labels do not"
+  else
+    fail "the host deployer reads an image holding DesignBridge.phar as: $got"
+  fi
+  docker image rm "$image:devplugin" >/dev/null 2>&1 || true
   want_capture="RiftalCapture.php=$(sha256sum "$DIR/../images/plugins/RiftalCapture.php" | cut -d' ' -f1)"
   phars_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal.phars"}}' "$image:$tag" | tr , '\n')"
   if grep -qxF -- "$want_capture" <<<"$phars_label"; then
@@ -709,7 +778,7 @@ else
     [ "$got" = "$want" ] || mismatch=$((mismatch + 1))
   done
   if [ "$mismatch" -eq 0 ]; then
-    pass "the six boot files in /opt/riftal/boot are the files in images/plugins byte for byte"
+    pass "the seven boot files in /opt/riftal/boot are the files in images/plugins byte for byte"
   else
     fail "$mismatch boot file(s) differ from images/plugins"
   fi

@@ -23,8 +23,8 @@ FROM ${CORE_REPO}:${CORE_TAG}
 # directory modes are set here so the umask of whoever built the image does not
 # decide them.
 # /etc/riftal holds the world index, the pit files and every built zone, and
-# /opt/riftal/boot the scripts start-release.sh runs, level-args.sh, the
-# digest list it checks the index and each zone's manifest against and the
+# /opt/riftal/boot the scripts start-release.sh runs, level-args.sh,
+# dev-plugins.sh, the digest list it checks the index and each zone's manifest against and the
 # healthcheck's ping, under the same ownership. /opt/riftal/feedback-worker
 # holds the feedback worker's script and its vendor/, again owned by root. The
 # image's command never starts it: the worker runs only where a service names
