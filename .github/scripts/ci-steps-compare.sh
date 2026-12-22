@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compares the steps of the split job `checks` in a base ci.yml with the steps
 # of its split jobs in another, and fails unless every base step is present
-# exactly once. The four scaffolding steps below are the exception: each split
+# exactly once. The five scaffolding steps below are the exception: each split
 # job carries its own, so they must be present at least once and never twice in
 # one job. A step the base lacks, a job whose steps differ from the base's, and
 # a job added or removed outside the split all fail.
@@ -16,8 +16,8 @@ set -euo pipefail
 base_arg="${1:?usage: ci-steps-compare.sh <base ci.yml or git ref> [<ci.yml>]}"
 pr_file="${2:-.github/workflows/ci.yml}"
 split_from=checks
-split_jobs="${SPLIT_JOBS:-checks images ops database}"
-scaffold="$(printf '%s\n' 'actions/checkout' "Label this job's containers" 'Pull mysql:8' "Remove this job's containers")"
+split_jobs="${SPLIT_JOBS:-checks designer}"
+scaffold="$(printf '%s\n' 'actions/checkout' "Label this job's containers" 'Install uv' 'Pull mysql:8' "Remove this job's containers")"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
