@@ -32,6 +32,8 @@ INDEX="$(cd "$DIR/../../../designer" && pwd)/world_index.json"
 CAPTURE_PLUGIN="${CAPTURE_PLUGIN:-$PLUGINS/RiftalCapture.php}"
 # shellcheck source-path=SCRIPTDIR source=../../core-image.sh
 . "$DIR/../../core-image.sh"
+# shellcheck source-path=SCRIPTDIR source=await.sh
+. "$DIR/await.sh"
 core_image || { printf 'the capture was never booted\n'; exit 1; }
 IMAGE="$CORE_IMAGE"
 TOOL=php:8.3-cli-alpine
@@ -88,15 +90,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# $1 a literal string; $2 how many times it must appear; $3 seconds to wait
-await() {
-  local deadline=$(($(date +%s) + $3))
-  while [ "$(grep -cF -- "$1" "$log" || true)" -lt "$2" ]; do
-    [ "$(date +%s)" -lt "$deadline" ] || return 1
-    sleep 0.2
-  done
-}
-
 # $1 a label for this boot; $2, if given, a request id written before the server starts
 boot() {
   local run="$work/$1"
@@ -120,7 +113,7 @@ boot() {
   pid=$!
   exec 3>"$run/stdin"
   if ! await 'Done (' 1 120; then
-    cat "$log"
+    cat "$log" || true
     printf '::error::the %s boot never reached Done\n' "$1"
     exit 1
   fi

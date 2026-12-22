@@ -262,6 +262,9 @@ jobs:
       - name: Capture proof 6 and 8 readers self-test
         run: bash .github/scripts/capture-cost-selftest.sh
 
+      - name: Capture harness log wait self-test
+        run: bash images/plugins/capture-harness/await-selftest.sh
+
       - name: Capture plugin self-test
         run: bash images/plugins/capture-selftest.sh
 
