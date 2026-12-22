@@ -60,24 +60,21 @@ The `rim` zone is the rim ring plus `also`, the boxes of the sites that stand be
 -2 227 132 to 2 233 136); nothing is built in `timber_yard` yet. A place lies in `rim` when it lies wholly in the ring or wholly in one `also` box. Their
 bounds are in `specs/pit_index.json` under `rim_sites`, in pit coordinates, and each box starts at the rim floor
 (world y 227), whatever height the site's own bounds start at: below the rim the pit's first layer is not safe in a riot.
-No plugin reads `zones` (`pit_scan` below does); `PitGeometry::zoneAt()` names `rim` for feet at or above the rim floor's standing height (y 228)
+No plugin reads `zones`; `PitGeometry::zoneAt()` names `rim` for feet at or above the rim floor's standing height (y 228)
 and at or beyond layer 1's wall radius, so the two boxes agree with it from y 228 up.
 
 ## Scan for faults
 
 `uv run --frozen python -m designer.pit_scan`, run in `designer/`, paints the level from `levels/pit.json` with no server
-and scans it only when its `content_sha256` is the one in `levels/pit.lock.json`, so a result is about the level a release
-ships. Otherwise it exits 2, and `--unlocked` scans a recipe the lock does not name yet. It takes about half a minute and
-1.2 GB of memory, prints a summary and writes every finding with its coordinates to `reports/pit-scan.json` (`--json` names
-another file). Exit 1 means a finding that no entry accepts.
+and scans it only when its `content_sha256` is the one in `levels/pit.lock.json`, the level a release ships. Otherwise it exits 2,
+and `--unlocked` scans it anyway. It takes about half a minute and 1.2 GB of memory, prints a summary and writes every finding with
+its coordinates to `reports/pit-scan.json` (`--json` names another file). Exit 1 means a finding that no entry accepts.
 
-- `floating`: a group of blocks that touches no other block by a side, an edge or a corner. A barrier is invisible, so it
-  holds nothing up.
+- `floating`: a group of blocks that touches no other visible block by a side, an edge or a corner.
 - `unreachable`: a named place of the index, a bridge end, a pay window or a mine that no player gets to, then every patch of
-  floor of 9 blocks or more. The walk starts inside the first cell of layer 1 and takes the steps `path_exists` takes
-  (`verify.Steps`), with ladders, every door open and falls of up to 22 blocks. It never jumps a gap. The top of a fence, a wall
-  or a barrier is not floor.
+  floor of 9 blocks or more but the tops of fences, walls and barriers. The walk starts in the first cell of layer 1 and takes the
+  steps of `verify.Steps`, as `path_exists` does, with ladders, every door open and falls of up to 22 blocks. It jumps no gap.
 - `traps`: cells the walk gets into and no step leads back from, the way in nearest the start listed first.
 
-`specs/pit_scan_accepted.json` lists what is meant to be so: a `check`, a `box` the finding lies wholly inside, the most
-`cells` it may have and a `reason`. An entry that covers no finding fails the scan, so the list cannot go stale.
+`specs/pit_scan_accepted.json` lists what is meant to be so: a `reason` and, in `found`, the `key` the JSON file gives each finding
+it covers. The key changes with any cell or way in, so a new, grown or moved finding is reported, and a key of nothing fails the scan.

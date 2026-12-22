@@ -326,6 +326,16 @@ def test_without_a_jump_a_step_up_is_half_a_block(block: str, walked: bool) -> N
     assert path_exists(region, (9, 2, 0), (0, 1, 0), snap_radius=0, jump=False).ok
 
 
+# The last two climb a stair across its rise, over its lower half, which takes open air beside its low side.
+@pytest.mark.parametrize("block, beside, climbed", [("stone", "air", False), (STAIRS.format(0), "stone", True), (STAIRS.format(2), "air", True), (STAIRS.format(2), "stone", False)])
+def test_a_jump_off_a_bottom_slab_does_not_rise_a_block_and_a_half(block: str, beside: str, climbed: bool) -> None:
+    region = Region.empty("slab", Bounds((0, 0, 0), (1, 5, 1)))
+    region.fill(Bounds((0, 1, 0), (1, 5, 0)), f"minecraft:{beside}")
+    region.set(0, 0, 1, "minecraft:stone_brick_slab[minecraft:vertical_half=bottom]")
+    region.set(1, 1, 1, block)
+    assert path_exists(region, (0, 1, 1), (1, 2, 1), snap_radius=0).ok is climbed
+
+
 def test_an_end_on_an_unmapped_floor_is_named(flat_plane_with_hole: Region) -> None:
     flat_plane_with_hole.fill(Bounds((35, 3, 18), (39, 3, 22)), "minecraft:info_update")
     found = path_exists(flat_plane_with_hole, A, B)

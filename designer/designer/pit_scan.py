@@ -2,18 +2,17 @@
 
     python -m designer.pit_scan [--json FILE] [--unlocked]
 
-The level is painted from its recipe with no server, and scanned only when its ``content_sha256`` is the lock's, so what is
-scanned is what a release ships. Exit 1 on a finding ``specs/pit_scan_accepted.json`` does not accept, 2 on no scan.
+Exit 1 on a finding ``specs/pit_scan_accepted.json`` does not accept, 2 when the painted level is not the lock's, so not scanned.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
-import time
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,10 +34,10 @@ CHECKS = ("floating", "unreachable", "traps")
 SAFE_FALL = 22
 # The fewest blocks of unreachable floor worth a finding.
 PATCH = 9
-# A point may name a block or a sign rather than a place to stand, so it is reached from within this of it: x and z, down, up.
-REACH = (2, 3, 1)
-# Invisible, so it neither holds a block up to the eye nor is a floor anyone misses.
-BARRIER = "barrier"
+# A point may be a block to use, so it is reached from this near, x and z, down (board_gate_hall hangs 3 up a wall), up (sell_rim is a counter).
+REACH = (1, 3, 1)
+# Invisible, so none holds a block up to the eye nor is a floor anyone misses.
+UNSEEN = ("air", "barrier", "light_block", "structure_void")
 
 
 @dataclass
@@ -52,11 +51,18 @@ class Finding:
     cells: int
     places: list[Pos] = field(default_factory=list)
     accepted: str | None = None
+    digest: str = ""
 
     @classmethod
-    def of(cls, check: str, name: str, detail: str, points: np.ndarray, places: Iterable[Pos] = ()) -> Finding:
+    def of(cls, check: str, name: str, detail: str, points: np.ndarray, places: Sequence[Pos] = ()) -> Finding:
         low, high = (tuple(int(v) for v in edge) for edge in (points.min(axis=0), points.max(axis=0)))
-        return cls(check, name, detail, tuple(int(v) for v in points[0]), low, high, len(points), list(places))  # type: ignore[arg-type]
+        digest = hashlib.sha256(repr((name, sorted(points.tolist()), sorted(places))).encode()).hexdigest()[:12]
+        return cls(check, name, detail, tuple(int(v) for v in points[0]), low, high, len(points), list(places), digest=digest)  # type: ignore[arg-type]
+
+    @property
+    def key(self) -> str:
+        """What an accepted entry names it by: the digest covers every cell and every way in, so another finding has another key."""
+        return f"{self.check} {self.cells} at {' '.join(map(str, self.low))}, {self.digest}"
 
 
 def components(n: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -104,7 +110,7 @@ def patches(mask: np.ndarray) -> list[np.ndarray]:
 
 def floating(region: Region) -> list[Finding]:
     """Every group of blocks that touches no other block, by a side, an edge or a corner, but the largest group, and holds a solid one."""
-    lut = np.array([base_name(n) not in ("air", BARRIER) for n in region.palette])
+    lut = np.array([not base_name(n).startswith(UNSEEN) for n in region.palette])
     held = lut[region.blocks]
     starts = held.copy()
     starts[:, :, 1:] &= ~held[:, :, :-1]
@@ -117,8 +123,6 @@ def floating(region: Region) -> list[Finding]:
         # Two runs meet first where one of them starts, so each pair is kept once per meeting.
         both[:, :, 1:] &= starts[lo][:, :, 1:] | starts[hi][:, :, 1:]
         ends.append(np.stack([run[lo][both], run[hi][both]]))
-    if not held.any():
-        return []
     a, b = np.concatenate(ends, axis=1)
     label = components(int(starts.sum()), a, b)
     largest = np.bincount(label[run[held]]).argmax()
@@ -143,15 +147,14 @@ class Walk:
         self.region = Region(region.world, region.bounds, lut[region.blocks], region.palette)
         ladder = np.array([base_name(n) == "ladder" for n in region.palette])[region.blocks]
         self.climb = np.zeros(ladder.shape, dtype=bool)
-        self.climb[:-1] = ladder[:-1] & self.region.passable()[1:]
+        self.climb[1:-1] = ladder[1:-1] & self.region.passable()[2:]
         self.stand = self.region.stand_mask()
-        self.steps = Steps(self.region, self.stand | self.climb, region.bounds, max_drop=SAFE_FALL, climb=self.climb)
+        self.steps = Steps(self.region, self.stand | self.climb, region.bounds, max_drop=SAFE_FALL + 1, max_fall=SAFE_FALL, climb=self.climb)
 
-    def flood(self, seeds: Iterable[int]) -> tuple[np.ndarray, list[tuple[np.ndarray, np.ndarray]]]:
-        """The mask of the cells reached from ``seeds``, and each trap: the cells no step leads back from, joined by the
+    def flood(self, start: int) -> tuple[np.ndarray, list[tuple[np.ndarray, np.ndarray]]]:
+        """The mask of the cells reached from ``start``, and each trap: the cells no step leads back from, joined by the
         steps between them, with the cells that lead into it."""
-        queue = list(dict.fromkeys(seeds))
-        home, seen, back = set(queue), set(queue), {}
+        queue, home, seen, back = [start], {start}, {start}, {}
         for cur in queue:
             for nb, _ in self.steps.moves(cur):
                 back.setdefault(nb, []).append(cur)
@@ -175,10 +178,8 @@ class Walk:
 
 def in_ring(points: np.ndarray, ring: Sequence[float] | None, centre: Sequence[float]) -> np.ndarray:
     """Which points lie at a horizontal distance in the inclusive range ``ring`` of ``centre``, all of them without a range."""
-    if ring is None:
-        return np.ones(len(points), dtype=bool)
-    r = np.hypot(points[:, 0] - centre[0], points[:, 2] - centre[1])
-    return (r >= ring[0]) & (r <= ring[1])
+    r, (least, most) = np.hypot(points[:, 0] - centre[0], points[:, 2] - centre[1]), ring or (0, np.inf)
+    return (r >= least) & (r <= most)
 
 
 def named_boxes(index: dict[str, Any]) -> list[tuple[str, Bounds, Sequence[float] | None]]:
@@ -191,7 +192,7 @@ def named_boxes(index: dict[str, Any]) -> list[tuple[str, Bounds, Sequence[float
 
 
 def name_places(index: dict[str, Any], points: np.ndarray) -> np.ndarray:
-    """The most particular named place each of ``points`` lies in: a transit box, bridge, deck, the hall, else its layer."""
+    """The most particular named place each of ``points`` lies in: a transit box, deck, the hall, else its layer."""
     pit, tower = index["centres"]["pit"], index["centres"]["tower"]
     y, out = points[:, 1], np.full(len(points), "above the rim", dtype=object)
     tops = [index["zones"]["rim"]["max"][1] + 1, index["zones"]["rim"]["min"][1], *(layer["terrace_y"] for layer in index["layers"])]
@@ -203,12 +204,6 @@ def name_places(index: dict[str, Any], points: np.ndarray) -> np.ndarray:
     out[outside] = "outside the wall, by " + out[outside]
     for deck in index["decks"]:
         out[in_ring(points, (0, deck["outer_radius"]), tower) & (y >= deck["floor_y"][0]) & (y <= deck["surface_y"] + 4)] = f"deck {deck['deck']}"
-    for bridge in index["bridges"]:
-        (ax, _, az), (bx, _, bz) = bridge["tower_end"], bridge["terrace_end"]
-        dx, dz = bx - ax, bz - az
-        t = np.clip(((points[:, 0] - ax) * dx + (points[:, 2] - az) * dz) / max(dx * dx + dz * dz, 1), 0, 1)
-        near = np.hypot(points[:, 0] - ax - t * dx, points[:, 2] - az - t * dz) <= bridge["width"] / 2
-        out[near & (y >= bridge["deck_y"]) & (y <= bridge["deck_y"] + 4)] = bridge["name"]
     out[in_ring(points, (0, index["hall"]["r_t_max"]), tower) & (y >= index["hall"]["y"][0]) & (y <= index["hall"]["y"][1])] = "hall"
     for name, box, ring in named_boxes(index):
         if not name.startswith("zone"):
@@ -218,19 +213,15 @@ def name_places(index: dict[str, Any], points: np.ndarray) -> np.ndarray:
 
 def targets(index: dict[str, Any], windows: dict[str, Sequence[int]]) -> list[tuple[str, Bounds, Sequence[float] | None]]:
     """Every place a player must reach, as a box one cell of which has to be reached."""
-    def spot(pos: Sequence[int]) -> Bounds:
-        return Bounds(pos, pos)
-
-    def near(pos: Sequence[int]) -> Bounds:
-        side, down, up = REACH
+    def near(pos: Sequence[int], side: int = REACH[0], down: int = REACH[1], up: int = REACH[2]) -> Bounds:
         return Bounds((pos[0] - side, pos[1] - down, pos[2] - side), (pos[0] + side, pos[1] + up, pos[2] + side))
 
     out = named_boxes(index)
-    out += [(f"bridge end {b['name']} {end}", spot(b[end]), None) for b in index["bridges"] for end in ("tower_end", "terrace_end")]
+    out += [(f"bridge end {b['name']} {end}", near(b[end], 0, 0, 0), None) for b in index["bridges"] for end in ("tower_end", "terrace_end")]
     out += [(f"pay window {name}", near(pos), None) for name, pos in windows.items()]
-    out += [(f"warp {n}", spot(w["pos"]), None) for n, w in index["warps"].items()]
+    out += [(f"warp {n}", near(w["pos"], 0, 0, 0), None) for n, w in index["warps"].items()]
     out += [(f"point {n}", near(p), None) for n, p in index["points"].items()] + [(n, near(r["point"]), None) for n, r in index["racks"].items()]
-    out += [(f"{s['stair']} stairway layer {s['layer']} {end}", spot(s[end]), None) for s in index["stairs"] for end in ("top", "bottom")]
+    out += [(f"{s['stair']} stairway layer {s['layer']} {end}", near(s[end], 0, 0, 0), None) for s in index["stairs"] for end in ("top", "bottom")]
     out += [(f"layer {d['layer']} ladder at {d['x']} {d['z']}", Bounds((d["x"], d["y_from"], d["z"]), (d["x"], d["y_to"], d["z"])), None) for d in index["ladders"]]
     out += [(f"cell {c['id']}", Bounds(c["interior_min"], c["interior_max"]), None) for c in index["cells"]]
     return out
@@ -250,7 +241,7 @@ def missed(walk: Walk, reached: np.ndarray, index: dict[str, Any], windows: dict
             found.append(Finding.of("unreachable", name, "no way onto it", points))
     # The top of a fence or a wall holds a player up and is no floor.
     lone = walk.stand & ~reached & ~walk.region.on_tall_floor()
-    lone[1:] &= ~np.array([base_name(n) == BARRIER for n in walk.region.palette])[walk.region.blocks[:-1]]
+    lone[1:] &= ~np.array([base_name(n).startswith(UNSEEN) for n in walk.region.palette])[walk.region.blocks[:-1]]
     for cells in patches(lone):
         if len(cells) >= PATCH:
             found.append(Finding.of("unreachable", "", f"{len(cells)} blocks of floor no one can get to", world_points(bounds, cells)))
@@ -261,24 +252,24 @@ def traps(bounds: Bounds, held: list[tuple[np.ndarray, np.ndarray]]) -> list[Fin
     found = []
     for cells, ways in held:
         into = [tuple(p) for p in world_points(bounds, ways).tolist()]
-        first = f", first from {' '.join(map(str, into[0]))}" if into else ""
-        found.append(Finding.of("traps", "", f"{len(cells)} blocks with no way out, {len(into)} ways in{first}", world_points(bounds, cells), into))
+        detail = f"{len(cells)} blocks with no way out, {len(into)} ways in, first from {' '.join(map(str, into[0]))}"
+        found.append(Finding.of("traps", "", detail, world_points(bounds, cells), into))
     return found
 
 
 def accept(findings: list[Finding], entries: list[dict[str, Any]]) -> list[str]:
-    """Mark each finding an entry covers: its check, wholly inside the entry's box and no bigger than its ``cells``. Answers the faulty entries."""
+    """Mark the one finding each ``key`` an entry lists in ``found`` names. Answers the faulty entries and the keys of nothing."""
     problems = []
     for n, entry in enumerate(entries):
-        if entry.get("check") not in CHECKS or not str(entry.get("reason", "")).strip() or type(entry.get("cells")) is not int:
-            problems.append(f"accepted entry {n} needs a check, a box, a whole number of cells and a reason")
+        keys, reason = entry.get("found"), entry.get("reason")
+        if not isinstance(keys, list) or not keys or not isinstance(reason, str) or not reason.strip():
+            problems.append(f"accepted entry {n} needs found, a list of the keys of findings, and a reason")
             continue
-        box = Bounds.from_json(entry["box"])
-        hits = [f for f in findings if f.check == entry["check"] and box.contains(f.low) and box.contains(f.high) and f.cells <= entry["cells"]]
-        for hit in hits:
-            hit.accepted = entry["reason"]
-        if not hits:
-            problems.append(f"accepted entry {n} ({entry['check']}, {box.min}..{box.max}) covers no finding; remove it")
+        for key in keys:
+            if hit := next((f for f in findings if f.key == key and f.accepted is None), None):
+                hit.accepted = reason
+            else:
+                problems.append(f"accepted entry {n} covers no finding by the key {key!r}; remove it")
     return problems
 
 
@@ -288,16 +279,14 @@ def scan(region: Region, index: dict[str, Any], windows: dict[str, Sequence[int]
     start = region.bounds.local(next(c for c in index["cells"] if c["layer"] == 1)["plate_inside"])
     if not walk.stand[start]:
         raise LevelError("no one can stand in the first cell of layer 1, where the scan starts")
-    reached, held = walk.flood([int(np.ravel_multi_index(start, region.bounds.shape))])
+    reached, held = walk.flood(int(np.ravel_multi_index(start, region.bounds.shape)))
     mines = {f"mine {layer['layer']}": layer["mine"]["set"] for layer in index["layers"]}
-    if "contested" in index:
-        mines["contested mine"] = index["contested"]["set"]
+    mines |= {"contested mine": index["contested"]["set"]} if "contested" in index else {}
     blocks = {name: decode_set((sets / entry["file"]).read_bytes())[2] for name, entry in mines.items()}
     found = floating(region) + missed(walk, reached, index, windows, blocks) + traps(region.bounds, held)
     unnamed = [f for f in found if not f.name]
-    if unnamed:
-        for finding, name in zip(unnamed, name_places(index, np.array([f.at for f in unnamed])), strict=True):
-            finding.name = name
+    for finding, name in zip(unnamed, name_places(index, np.array([f.at for f in unnamed]).reshape(-1, 3)), strict=True):
+        finding.name = name
     return found
 
 
@@ -317,7 +306,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, default=REPORTS_DIR / "pit-scan.json", help="where every finding is written")
     parser.add_argument("--unlocked", action="store_true", help="scan a recipe the lock does not name yet")
     args = parser.parse_args(argv)
-    began = time.perf_counter()
     region = offline_region(load_recipe("pit"))
     sha, locked = content_sha256(region), read_json(PROJECT_ROOT / "levels" / "pit.lock.json")["content_sha256"]
     if sha != locked and not args.unlocked:
@@ -326,10 +314,10 @@ def main(argv: list[str] | None = None) -> int:
     windows = {p.name: p.pos for p in WorldIndex.load().locations if p.world == "pit" and "pay_window" in p.tags}
     findings = scan(region, read_json(OUT_DIR / INDEX), windows, OUT_DIR)
     problems = accept(findings, read_json(PROJECT_ROOT / ACCEPTED))
-    report = {"content_sha256": sha, "locked": sha == locked, "findings": [vars(f) for f in findings], "problems": problems}
+    report = {"content_sha256": sha, "locked": sha == locked, "findings": [{"key": f.key, **vars(f)} for f in findings], "problems": problems}
     args.json.parent.mkdir(parents=True, exist_ok=True)
     args.json.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
-    print(f"pit level {sha[:12]}, {'the one the lock names' if sha == locked else 'NOT the one the lock names'}, scanned in {time.perf_counter() - began:.0f} s")
+    print(f"pit level {sha[:12]}, {'the one the lock names' if sha == locked else 'NOT the one the lock names'}")
     print("\n".join(summary(findings, problems)))
     return 1 if problems or any(f.accepted is None for f in findings) else 0
 

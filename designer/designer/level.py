@@ -350,10 +350,9 @@ def _run_late_steps(bridge: Bridge, recipe: Recipe, root: Path, region: Region) 
 
 
 def offline_region(recipe: Recipe, root: Path = PROJECT_ROOT) -> Region:
-    """The recipe's ``bounds`` as its build leaves them, painted here with no server.
+    """The recipe's ``bounds`` as its build leaves them, painted with no server; ``content_sha256`` against the lock's proves it.
 
-    Only a void zone of ``structure``, ``fill_box`` and ``fill_sets`` steps is painted: any other step or generator
-    reads terrain only a server has. ``content_sha256`` of the result against the lock's tells whether it is the level the lock names.
+    Only a void zone of ``structure``, ``fill_box`` and ``fill_sets`` steps is painted: any other reads terrain only a server has.
     """
     builders = sorted({s.build for s in recipe.steps if s.build not in NO_PALETTE})
     if recipe.generator != "void" or builders:
@@ -362,13 +361,12 @@ def offline_region(recipe: Recipe, root: Path = PROJECT_ROOT) -> Region:
     for step in recipe.steps:
         if step.build == STRUCTURE:
             spec = structure_spec(step, root)
-            _, grid, palette, _ = read_source(_input(root, f"{spec.source}/{spec.file}"), spec)
-            lut = np.array([*(region.index_of(format_name(*parse_name(name))) for name in palette), 0], dtype=np.int16)
-            box = Bounds.from_size(spec.world_min(), grid.shape)
+            structure, layers, _ = read_source(_input(root, f"{spec.source}/{spec.file}"))
+            names = [spec.substitutes.get(state.name, state.key) for state in structure.palette]
+            lut = np.array([*(region.index_of(format_name(*parse_name(name))) for name in names), 0], dtype=np.int16)
+            box = Bounds.from_size(spec.world_min(), structure.size)
             inside = recipe.bounds.intersect(box)
-            if inside is None:
-                raise LevelError(f"{step.spec} lies outside the recipe's bounds")
-            region.blocks[region.bounds.slices(inside)] = lut[grid.transpose(1, 2, 0)[box.slices(inside)]]
+            region.blocks[region.bounds.slices(inside)] = lut[layers[0].reshape(structure.size).transpose(1, 2, 0)[box.slices(inside)]]
             region._invalidate()
             continue
         spec_json = json.loads(_input(root, step.spec).read_text(encoding="utf-8"))

@@ -20,6 +20,8 @@ from designer.region import Bounds, Region
 STONE = "minecraft:stone"
 DOOR = "minecraft:iron_door[door_hinge_bit=false,minecraft:cardinal_direction=west,open_bit=false,upper_block_bit={}]"
 LADDER = "minecraft:ladder[facing_direction=5]"
+SLAB = "stone_brick_slab[minecraft:vertical_half={}]"
+STAIR = "stone_brick_stairs[upside_down_bit=false,weirdo_direction={}]"
 BOX = Bounds((0, 0, 0), (40, 30, 40))
 # The blocks of the one mine: 11 by 11 and three deep, its top flush with the floor a player walks at y 6.
 MINE = np.array([(x, y, z) for x in range(10, 21) for y in (3, 4, 5) for z in range(10, 21)])
@@ -84,9 +86,10 @@ def test_a_block_that_touches_nothing_is_floating_and_one_that_touches_a_corner_
     assert floating(good) == []
 
 
-def test_an_invisible_barrier_holds_nothing_up(good: Region) -> None:
+@pytest.mark.parametrize("unseen", ["barrier", "light_block_15", "structure_void"])
+def test_an_invisible_block_holds_nothing_up(good: Region, unseen: str) -> None:
     good.set(30, 13, 7, STONE)
-    good.fill(Bounds((30, 14, 7), (30, 16, 7)), "minecraft:barrier")
+    good.fill(Bounds((30, 14, 7), (30, 16, 7)), f"minecraft:{unseen}")
     assert [f.at for f in floating(good)] == [(30, 13, 7)]
 
 
@@ -118,22 +121,54 @@ def test_a_hole_deeper_than_a_jump_is_a_trap(good: Region, look: Any, depth: int
     assert all((27, 6, 28) in f.places for f in found)
 
 
-@pytest.mark.parametrize(("fall", "reached"), [(22, True), (23, False)])
-def test_a_fall_of_22_blocks_is_survived_and_one_of_23_is_not(fall: int, reached: bool) -> None:
+@pytest.mark.parametrize(("floor", "rim", "trapped"), [
+    (SLAB.format("bottom"), "air", True), ("bed", "air", True), ("lantern[hanging=true]", "air", True), ("snow_layer[height=5]", "air", True),
+    (SLAB.format("top"), "air", False), (STAIR.format(0), "air", False), ("farmland", "air", False), ("grass_path", "air", False),
+    # A jump gains 1.25 blocks: just enough from 0.75 high, and not onto a carpet or thin snow.
+    ("snow_layer[height=6]", "air", False), ("enchanting_table", "white_carpet", True), ("enchanting_table", "snow_layer[height=1]", True),
+])
+def test_a_hole_one_block_deep_is_a_trap_when_its_floor_is_too_low(good: Region, look: Any, floor: str, rim: str, trapped: bool) -> None:
+    good.fill(Bounds((27, 6, 27), (29, 6, 29)), f"minecraft:{rim}")
+    good.fill(Bounds((28, 5, 28), (28, 6, 28)), "minecraft:air")
+    good.set(28, 4, 28, f"minecraft:{floor}")
+    assert [(f.check, f.low) for f in look(good)] == ([("traps", (28, 5, 28))] if trapped else [])
+
+
+@pytest.mark.parametrize(("stair", "trapped"), [(0, False), (3, True)])
+def test_a_stair_beside_a_hole_lets_a_player_out_by_its_low_side_only(good: Region, look: Any, stair: int, trapped: bool) -> None:
+    good.fill(Bounds((28, 4, 28), (28, 5, 28)), "minecraft:air")
+    good.set(28, 3, 28, "minecraft:oak_fence")
+    good.set(29, 5, 28, f"minecraft:{STAIR.format(stair)}")
+    assert [(f.check, f.low) for f in look(good)] == ([("traps", (28, 4, 28))] if trapped else [])
+
+
+def test_a_window_behind_a_wall_one_block_thick_is_not_reached(good: Region, look: Any) -> None:
+    good.fill(Bounds((37, 6, 4), (39, 16, 6)), STONE)
+    assert [(f.check, f.name) for f in look(good)] == [("unreachable", "pay window sell_l01")]
+
+
+@pytest.mark.parametrize(("fall", "floor", "reached"), [(22, STONE, True), (23, STONE, False), (22, f"minecraft:{SLAB.format('bottom')}", False)])
+def test_a_fall_of_22_blocks_is_survived_and_a_longer_one_is_not(fall: int, floor: str, reached: bool) -> None:
     region = Region.empty("pit", Bounds((0, 0, 0), (2, 30, 0)))
     region.fill(Bounds((0, 0, 0), (0, fall + 1, 0)), STONE)
-    region.fill(Bounds((1, 0, 0), (2, 1, 0)), STONE)
+    region.fill(Bounds((1, 1, 0), (2, 1, 0)), floor)
     walk = pit_scan.Walk(region)
-    seen, held = walk.flood([int(np.ravel_multi_index((fall + 2, 0, 0), region.bounds.shape))])
+    seen, held = walk.flood(int(np.ravel_multi_index((fall + 2, 0, 0), region.bounds.shape)))
     assert bool(seen[2, 0, 2]) is reached and len(held) == int(reached)
 
 
-def test_an_entry_accepts_its_finding_until_it_grows_or_goes() -> None:
-    entry = {"check": "floating", "box": box((0, 0, 0), (3, 3, 3)), "cells": 1, "reason": "a lamp"}
-    small, big = (Finding.of("floating", "", "", np.array([(n, 1, 1) for n in range(size)])) for size in (1, 2))
-    assert accept([small, big], [entry]) == [] and (small.accepted, big.accepted) == ("a lamp", None)
-    assert "covers no finding" in accept([big], [entry])[0]
-    assert "needs a check" in accept([small], [{**entry, "reason": " "}])[0]
+def test_an_entry_accepts_the_findings_it_names_and_no_other() -> None:
+    def found(*points: tuple[int, int, int], ways: tuple[Any, ...] = ()) -> Finding:
+        return Finding.of("floating", "rim", "", np.array(points), ways)
+
+    lamp = found((0, 1, 1), (2, 1, 1))
+    entry = {"found": ["floating 2 at 0 1 1, 5216c7f620e2"], "reason": "a lamp"}
+    # Beside it: its twin, one as big in the same box, one that grew and one with a new way in.
+    others = [found((0, 1, 1), (2, 1, 1)), found((0, 1, 1), (2, 1, 2)), found((0, 1, 1), (1, 1, 1), (2, 1, 1)), found((0, 1, 1), (2, 1, 1), ways=((3, 1, 1),))]
+    assert accept([lamp, *others], [entry]) == [] and [f.accepted for f in (lamp, *others)] == ["a lamp", None, None, None, None]
+    assert "covers no finding" in accept(others[1:], [entry])[0]
+    for faulty in ({**entry, "reason": " "}, {"reason": "a lamp"}, {"found": [], "reason": "a lamp"}):
+        assert "needs found" in accept([found((0, 1, 1))], [faulty])[0]
 
 
 def test_the_command_exits_1_on_a_finding_and_0_once_it_is_accepted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -147,7 +182,7 @@ def test_the_command_exits_1_on_a_finding_and_0_once_it_is_accepted(monkeypatch:
     assert pit_scan.main(["--json", str(out)]) == 1
     assert json.loads(out.read_text(encoding="utf-8"))["findings"][0]["at"] == [5, 6, 7]
     assert "hall: 3 of 9 cells, at 5 6 7" in capsys.readouterr().out
-    accepted.append({"check": "traps", "box": box((5, 6, 7), (5, 6, 7)), "cells": 1, "reason": "meant"})
+    accepted.append({"found": [json.loads(out.read_text(encoding="utf-8"))["findings"][0]["key"]], "reason": "meant"})
     assert pit_scan.main(["--json", str(out)]) == 0
     monkeypatch.setattr(pit_scan, "content_sha256", lambda region: "bb")
     assert pit_scan.main(["--json", str(out)]) == 2 and pit_scan.main(["--json", str(out), "--unlocked"]) == 0
