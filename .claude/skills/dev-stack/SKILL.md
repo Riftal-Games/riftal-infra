@@ -21,7 +21,7 @@ pwsh -NoProfile -File dev-stack.ps1 <command>
 | `recreate` | Replaces the instance container. Its world volume stays |
 | `stop` | Clean stop: relay, instance, MySQL |
 | `status` | What runs. Changes nothing |
-| `logs <mysql\|instance\|relay>` | Container logs. The parent's `node devtools/logs.js` shows only the lines that matter |
+| `logs <mysql\|instance\|relay>` | Container logs. The parent's `node devtools/ops/logs.js` shows only the lines that matter |
 | `wslc-mounts` | How many of the 15 mounts `wslc` allows are used up |
 | `wslc-restart` | Stops the stack and restarts the `wslc` session, which frees the mounts |
 
@@ -70,6 +70,12 @@ PocketMine exits 0 even when a boot failed, so read the log:
 - [ ] `Online mode is disabled`, which shows that the flags arrived.
 
 A RakNet ping proves the port answers, not that a client can join. For that, join it, or run a bot scenario. What a plugin prints in chat does not prove a database write: read the row back.
+
+Three things about `wslc` that mislead:
+
+- `wslc list` hides exited containers. Use `wslc list --all`, and read `Status` and `ExitCode` from `wslc inspect <name>`.
+- A crashed instance stays down. `dev-stack.ps1` creates it on `wslc` without the restart policy `compose.yaml` has. Find the cause, then `start`.
+- The instance shows no health on `wslc`, because the script creates it without the healthcheck. `wslc` itself runs the `--health-*` flags (seen on 3.0.5), but MySQL's health gates nothing either. Judge by the log.
 
 A warning that files under `/plugins` are not owned by `pocketmine` is normal with a Windows mount.
 
