@@ -8,7 +8,9 @@
 # /opt/riftal/resource_packs, and org.riftal.resource-packs names each pack's
 # sha256. Each plugin config in /opt/riftal/plugin_data is its source without
 # whole-line comments and with the database host and schema blank
-# (bake_config), and a source that would keep a dev value is refused.
+# (bake_config), and a source that would keep a dev value is refused. So is a
+# staged plugin whose file name or declared name is on the list of dev plugins in
+# images/plugins/dev-plugins.sh, or whose declared name cannot be read.
 #
 #   release-image.sh <directory holding the built phars>
 #
@@ -80,15 +82,16 @@
 # that built it, for as long as the tag exists there.
 #
 # Sourcing this file sets errexit, nounset and pipefail in the caller, sources
-# images/core-image.sh and defines SCRIPT_DIR, release_tag, infra_commit,
-# REQUIRED_PHARS, SHIPPED_PLUGINS, CAPTURE_SCRIPT, BOOT_SCRIPTS, HOST_SCRIPTS,
-# NOT_CARRIED_SCRIPTS, plugin_config, bake_config, classify_scripts,
-# bake_levels, bake_ops, bake_feedback_worker, build_ops_image and main. It
-# builds nothing.
+# images/core-image.sh and images/plugins/dev-plugins.sh and defines SCRIPT_DIR,
+# release_tag, infra_commit, REQUIRED_PHARS, SHIPPED_PLUGINS, CAPTURE_SCRIPT,
+# BOOT_SCRIPTS, HOST_SCRIPTS, NOT_CARRIED_SCRIPTS, refuse_dev_plugins,
+# plugin_config, bake_config, classify_scripts, bake_levels, bake_ops,
+# bake_feedback_worker, build_ops_image and main. It builds nothing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../images/core-image.sh"
+. "$SCRIPT_DIR/../images/plugins/dev-plugins.sh"
 
 REQUIRED_PHARS=(
   RiftalCustody.phar RiftalAccounts.phar contracts.phar RiftalEffects.phar
@@ -115,7 +118,7 @@ CAPTURE_SCRIPT=RiftalCapture.php
 # What start-release.sh and the image's healthcheck run from /opt/riftal/boot,
 # byte for byte the files the dev stack and CI run from images/plugins.
 BOOT_SCRIPTS=(deliver-world-index.sh deliver-pit-index.sh seed-levels.sh level-args.sh
-  restart/boot-gate.sh restart/raknet-ping.php)
+  dev-plugins.sh restart/boot-gate.sh restart/raknet-ping.php)
 
 # The scripts an operator runs on a host, which the ops image carries, and
 # wipe-lib.sh, which wipe-volumes.sh and wipe-check.sh source.
@@ -229,6 +232,23 @@ infra_commit() {
     return 1
   fi
   printf '%s\n' "$sha"
+}
+
+# $1 the folder of staged plugins. Prints an ::error:: and returns 1 when one is
+# a dev plugin or when a declared name cannot be read. The names are read in a
+# throwaway container of the pinned core image, since no PHP is assumed here.
+refuse_dev_plugins() {
+  local plugins dev
+  if ! plugins="$(tar -C "$1" -cf - . | docker run --rm -i -m 1g --cpus 1 --network none --entrypoint sh "$CORE_IMAGE" \
+    -c 'mkdir /tmp/staged && tar -xf - -C /tmp/staged --no-same-owner && exec php -r "$1" /tmp/staged' sh "$DEV_PLUGIN_SCAN")"; then
+    printf '::error::the staged plugins cannot all be read, so they cannot be checked for a dev plugin\n'
+    return 1
+  fi
+  dev="$(dev_plugin_matches <<<"$plugins")"
+  if [ -n "$dev" ]; then
+    printf '::error::a release image carries no dev plugin, and this one would hold %s\n' "${dev//$'\n'/; }"
+    return 1
+  fi
 }
 
 # $1 a plugin name. Prints the source bake_config reads for it: the dev stack's
@@ -741,6 +761,7 @@ main() {
     chmod 0444 "$ctx/plugins/$name"
     scripts+="${scripts:+,}$name=$(sha256sum "$ctx/plugins/$name" | cut -d' ' -f1)"
   done
+  refuse_dev_plugins "$ctx/plugins" || return 1
 
   cp "$SCRIPT_DIR/../images/release/start-release.sh" "$ctx/start-release.sh"
   chmod 0555 "$ctx/start-release.sh"

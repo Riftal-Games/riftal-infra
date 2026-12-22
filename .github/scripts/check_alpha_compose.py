@@ -58,6 +58,13 @@ Left to this lint by ADR 045 rows 17 and 18 and ADR 043 item 3:
   ALPHA_RELEASE_BOOT_STARTS     RIFTAL_BOOT_STARTS in environment: or in an
                                 env_file: of a release-image service
 
+The dev paths no player-facing stack carries, beside those check_port_policy.py
+--alpha refuses:
+  ALPHA_DEV_NAME                DESIGNBRIDGE_TOKEN or RIFTAL_CLIENT_PILOT, in
+                                any letter case, anywhere in the file, in an
+                                env_file: of a service or in an
+                                instances/<id>/instance.env
+
 What the rules above need to read, and refuse when they cannot:
   ALPHA_MOUNT_INTERPOLATED       interpolation in any mount entry of any
                                  service: volumes:, tmpfs:, or the target: of a
@@ -116,6 +123,10 @@ OVERRIDE_NAMES = {
     "docker-compose.override.yml",
     "docker-compose.override.yaml",
 }
+# DesignBridge listens only with its token set, and RiftalDevPilot runs only on
+# an instance started with the second name.
+DEV_NAMES = r"DESIGNBRIDGE_TOKEN|RIFTAL_CLIENT_PILOT"
+DEV_NAME_RE = re.compile(DEV_NAMES, re.I)
 TAG_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 
 
@@ -298,6 +309,13 @@ def env_file_keys(path):
     return keys
 
 
+def read_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
 def read_definition_image(definitions, ident):
     """The one image line of instances/<id>/image, or None."""
     try:
@@ -359,6 +377,17 @@ def lint(path, alpha_root, document, findings):
             "include",
             "an include:, which adds services this lint does not read.",
         )
+
+    sources = {Path(path).resolve(), *definitions.glob("*/instance.env")}
+    for service in services.values():
+        sources.update(env_files(service, compose_dir))
+    for source in sorted(sources):
+        for found in sorted({m.upper() for m in DEV_NAME_RE.findall(read_text(source))}):
+            add(
+                "ALPHA_DEV_NAME",
+                source.name,
+                f"names {found}, which belongs to a dev plugin.",
+            )
 
     not_external = set()
     for name, service in services.items():
