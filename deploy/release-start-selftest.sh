@@ -13,7 +13,10 @@
 # Welcome data folders, a
 # boot without them refused, and that /opt/riftal/plugins cannot be written by
 # the server's user. RiftalCapture is on every roster and enabled, and a boot
-# without it is refused. A booted instance reads healthy, and a refused boot
+# without it is refused. A boot is refused, with /data left empty, when the start
+# command's roster names RiftalDevBots.php, when a phar or a script under a
+# release name declares a dev plugin's name, and when a phar cannot be read. A
+# booted instance reads healthy, and a refused boot
 # under restart: on-failure parks after its third start, prints the gate's line,
 # reads unhealthy and leaves /data empty; RIFTAL_BOOT_STARTS does not move the
 # gate's file onto /data. Both health cases shorten the image's timings, which
@@ -60,7 +63,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=138
+EXPECTED_ASSERTIONS=142
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -365,6 +368,20 @@ expect_level_refusal "RIFTAL_SEED_CHOWN set empty" "RIFTAL_SEED_CHOWN is set" RI
 : >"$work/empty-capture"
 expect_level_refusal "an empty file over RiftalCapture.php" "/opt/riftal/plugins/RiftalCapture.php is missing from this image" \
   -- -v "$work/empty-capture:/opt/riftal/plugins/RiftalCapture.php:ro"
+fixture_named_phar "$work/designbridge" RiftalAccounts.phar DesignBridge
+expect_level_refusal "a RiftalAccounts.phar that declares the name DesignBridge" "RiftalAccounts.phar, which declares the name DesignBridge" \
+  -- -v "$work/designbridge/RiftalAccounts.phar:/opt/riftal/plugins/RiftalAccounts.phar:ro"
+sed 's/^ \* @name .*/ * @name RiftalDevFaults/' "$DIR/../images/plugins/RiftalPitTime.php" >"$work/named-dev.php"
+expect_level_refusal "a RiftalPitTime.php that declares the name RiftalDevFaults" "RiftalPitTime.php, which declares the name RiftalDevFaults" \
+  -- -v "$work/named-dev.php:/opt/riftal/plugins/RiftalPitTime.php:ro"
+printf 'no phar\n' >"$work/no-phar"
+expect_level_refusal "a RiftalAccounts.phar that is no phar" "RiftalAccounts.phar: its plugin name cannot be read" \
+  -- -v "$work/no-phar:/opt/riftal/plugins/RiftalAccounts.phar:ro"
+sed 's/^SCRIPTS=(/&RiftalDevBots.php /' "$DIR/../images/release/start-release.sh" >"$work/dev-roster.sh"
+chmod 0555 "$work/dev-roster.sh"
+expect_level_refusal "a start command whose roster names RiftalDevBots.php" "the roster names RiftalDevBots.php, a dev plugin" \
+  -- -v "$work/dev-roster.sh:/opt/riftal/start-release.sh:ro" \
+  -v "$DIR/../images/plugins/RiftalDevBots.php:/opt/riftal/plugins/RiftalDevBots.php:ro"
 expect_level_refusal "RIFTAL_BOOT_STARTS naming /data beside an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" \
   -RIFTAL_LEVEL_ZONES RIFTAL_BOOT_STARTS=/data/boot-starts
 expect_level_refusal "an unset INSTANCE_ID" "INSTANCE_ID is unset or empty" -INSTANCE_ID
