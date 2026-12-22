@@ -59,9 +59,10 @@ which address and with which flags is check_port_policy.py --production's.
                                   cannot be typed at it
   PRODUCTION_SECRET_SCOPE         mysql, backup or instance reads a password
                                   that is not its own
-  PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots or
-                                  DevTools in the compose file or in the
-                                  instance's definition
+  PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots,
+                                  DevTools, DESIGNBRIDGE_TOKEN or
+                                  RIFTAL_CLIENT_PILOT in the compose file or in
+                                  the instance's definition
   PRODUCTION_FEEDBACK_FOLDER      a mount on any of the four whose source is the
                                   feedback secrets folder, a folder above it or
                                   a path inside it
@@ -131,12 +132,14 @@ sys.dont_write_bytecode = True
 
 from check_alpha_compose import (
     CAPTURE_VOLUME,
+    DEV_NAMES,
     env_file_keys,
     env_files,
     environment_keys,
     image_tag,
     mounts,
     read_definition_image,
+    read_text,
 )
 from check_port_policy import Finding
 
@@ -145,7 +148,7 @@ OPS_SERVICES = ("backup", "migrate")
 SECRET_REF_RE = re.compile(r"\$\{?([A-Za-z0-9_]*PASSWORD[A-Za-z0-9_]*)")
 BACKUP_SECRET = "RIFTAL_DB_PASSWORD_BACKUP"
 MYSQL_DIGEST_RE = re.compile(r"^mysql@sha256:[0-9a-f]{64}$")
-DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools", re.I)
+DEV_PATH_RE = re.compile(r"riftal_dev|RIFTAL_DEV_ENV|riftal-dev-bots|DevTools|" + DEV_NAMES, re.I)
 # Keyed by the normalised option name. Each value is what
 # deploy/binlog-check.sh reads back from the running server.
 BINLOG_FLAGS = {
@@ -218,13 +221,6 @@ SERVICE_KEYS = {
     "migrate": ("image", "build", "command", "environment", "ports", "profiles",
                 "depends_on", "mem_limit", "cpus"),
 }
-
-
-def read_text(path):
-    try:
-        return Path(path).read_text(encoding="utf-8")
-    except OSError:
-        return ""
 
 
 def option(token):
