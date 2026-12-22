@@ -235,6 +235,9 @@ jobs:
       - name: Dev bots admission guard self-test
         run: bash images/plugins/selftest.sh
 
+      - name: Dev plugin list self-test
+        run: bash images/plugins/dev-plugins-selftest.sh
+
       - name: Pinned core image self-test
         run: bash images/core-image-selftest.sh
 
