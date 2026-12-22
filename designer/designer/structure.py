@@ -22,7 +22,7 @@ import numpy as np
 
 from designer.blocks import AIR
 from designer.bridge import Bridge
-from designer.mcstructure import open_structure, read_structure
+from designer.mcstructure import Structure, open_structure, read_structure
 
 CELL = 16
 MANIFEST = "manifest.json"
@@ -129,10 +129,11 @@ class _Hashing:
         return self.digest.hexdigest()
 
 
-def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
-    """Cut ``source`` into cell files under ``out`` and write ``out/manifest.json``.
+def read_source(source: Path, spec: StructureSpec) -> tuple[Structure, np.ndarray, list[str], str]:
+    """The structure, its layer 0 as ``grid[x, y, z]`` of indexes into the palette after it, -1 for no state, and its sha256.
 
-    Layer 0 is held as int16 for the cut, 93 MB for the pit, since the file lists its palette after its indexes.
+    The palette holds the spec's substitutes. Layer 0 is held as int16, 93 MB for the pit, since the file lists its
+    palette after its indexes.
     """
     layers: dict[int, np.ndarray] = {}
 
@@ -151,9 +152,16 @@ def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
         raise StructureBuildError(f"layers {sorted(layers)} do not match a structure of {structure.cells} cells")
     if layers[1][0]:
         raise StructureBuildError(f"layer 1 holds {int(layers[1][0])} blocks; a waterlogged or second-layer block would be dropped")
-    sx, sy, sz = structure.size
-    counts = np.bincount(layers[0][layers[0] >= 0], minlength=len(structure.palette))
     palette = [spec.substitutes.get(state.name, state.key) for state in structure.palette]
+    return structure, layers[0].reshape(structure.size), palette, structure_sha256
+
+
+def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
+    """Cut ``source`` into cell files under ``out`` and write ``out/manifest.json``."""
+    structure, grid, palette, structure_sha256 = read_source(source, spec)
+    _, sy, sz = structure.size
+    flat = grid.reshape(-1)
+    counts = np.bincount(flat[flat >= 0], minlength=len(structure.palette))
     substituted: dict[str, int] = {}
     for state, count in zip(structure.palette, counts.tolist(), strict=True):
         if state.name in spec.substitutes and count:
@@ -167,7 +175,7 @@ def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
             dropped[kind] = dropped.get(kind, 0) + 1
             continue
         colour = entity.get("color")
-        on = structure.palette[int(layers[0][index])].name
+        on = structure.palette[int(flat[index])].name
         if not isinstance(colour, int) or not 0 <= colour <= 15 or on != BED:
             raise StructureBuildError(f"bed block entity at index {index} has colour {colour!r} on {on}, not 0 to 15 on {BED}")
         x, rest = divmod(index, sy * sz)
@@ -175,7 +183,7 @@ def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
         bed_colours[(low[0] + x, low[1] + y, low[2] + z)] = int(colour)
     cells: list[dict[str, Any]] = []
     digest = hashlib.sha256()
-    for at, doc in cut_cells(layers[0].reshape(sx, sy, sz), palette, low, bed_colours):
+    for at, doc in cut_cells(grid, palette, low, bed_colours):
         body = json.dumps(doc, separators=(",", ":"), sort_keys=True).encode()
         path = out / _file_name(at)
         path.parent.mkdir(parents=True, exist_ok=True)

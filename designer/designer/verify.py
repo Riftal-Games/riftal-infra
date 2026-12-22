@@ -187,6 +187,80 @@ def walk_edges(name: str) -> tuple[list[int], list[int]]:
     return [height] * 4, [height] * 4
 
 
+class Steps:
+    """The one-step rules of ``path_exists`` over the cells of ``box``, each named by its flat ``[y][z][x]`` index.
+
+    ``mask`` marks the cells a player can be in. ``climb``, a mask inside it, marks the ladder cells, which join up
+    and down; ``path_exists`` gives none, so it does not climb. The masks are bytes, which index faster than arrays.
+    """
+
+    def __init__(
+        self, region: Region, mask: np.ndarray, box: Bounds, *, max_drop: int, jump: bool = True, climb: np.ndarray | None = None,
+    ) -> None:
+        at = region.bounds.slices(box)
+        self.shape, self.max_drop, self.jump = box.shape, max_drop, jump
+        self.stand, self.passable = mask[at].tobytes(), region.passable()[at].tobytes()
+        self.tall = region.on_tall_floor()[at].tobytes()
+        self.climb = None if climb is None else climb[at].tobytes()
+        if not jump:
+            self.enter, self.leave = zip(*(walk_edges(name) for name in region.palette))
+            below = np.zeros(box.shape, dtype=np.int64)
+            below[1:] = region.blocks[at][:-1]
+            self.floor = below.ravel().tolist()
+
+    def moves(self, cur: int) -> list[tuple[int, float]]:
+        """Each cell one step from ``cur``, with what the climb or the drop adds to the cost of the step."""
+        ny, nz, nx = self.shape
+        plane = nz * nx
+        stand, passable, tall = self.stand, self.passable, self.tall
+        y, own = divmod(cur, plane)
+        z, x = divmod(own, nx)
+        out: list[tuple[int, float]] = []
+        # East, west, south, north: the side order of ``walk_edges``.
+        for side, (dz, dx) in enumerate(((0, 1), (0, -1), (1, 0), (-1, 0))):
+            z2, x2 = z + dz, x + dx
+            if not (0 <= z2 < nz and 0 <= x2 < nx):
+                continue
+            col = z2 * nx + x2
+            level = y * plane + col
+            # On a tall floor the head reaches the third cell above the feet, so a level step or a drop
+            # off one carries it into that cell of the neighbour column, and a level step onto one lifts
+            # it into that cell above the origin while the feet are still there.
+            third = y + 2 < ny
+            off_tall = not tall[cur] or (third and passable[(y + 2) * plane + col])
+            if stand[level] and off_tall and (not tall[level] or (third and passable[(y + 2) * plane + own])):
+                out.append((level, 0.0))
+            # A jump rises about 1.25 blocks (Living.php jumpVelocity 0.42). A 1.5-tall floor one block up
+            # is a 1.5 climb from an ordinary floor, out of reach, but a 1.0 climb from another tall floor,
+            # where the jump lifts the head into the third cell above the feet. Ordinary ground one block
+            # above a tall floor is a 0.5 rise, under the 0.6 walk step (Player.php stepHeight), so no jump.
+            if third and stand[level + plane]:
+                up_tall = tall[level + plane]
+                head = y + 3 if up_tall else y + 2
+                # In half blocks the rise is two for the block gained, plus the top entered, less the top left.
+                rises = self.jump or 2 + self.enter[self.floor[level + plane]][side ^ 1] - self.leave[self.floor[cur]][side] <= 1
+                if rises and head < ny and passable[head * plane + own] and (tall[cur] or not up_tall):
+                    out.append((level + plane, STEP_UP))
+            # The head enters the neighbour column before the feet leave the ledge.
+            if off_tall and passable[(y + 1) * plane + col]:
+                out += self._fall(y, col)
+        if self.climb is not None and self.climb[cur]:
+            if y + 1 < ny and self.climb[cur + plane]:
+                out.append((cur + plane, STEP_UP))
+            out += self._fall(y, own)
+        return out
+
+    def _fall(self, y: int, col: int) -> list[tuple[int, float]]:
+        """The cell of column ``col`` a player at height ``y`` drops into, when it is at most ``max_drop`` below."""
+        plane = self.shape[1] * self.shape[2]
+        for d in range(1, self.max_drop + 1):
+            if y - d < 1 or not self.passable[(y - d + 1) * plane + col]:
+                break
+            if self.stand[(y - d) * plane + col]:
+                return [((y - d) * plane + col, DROP * d)]
+        return []
+
+
 def _search(
     region: Region, mask: np.ndarray, a: Sequence[float], b: Sequence[float],
     max_nodes: int, corridor: Bounds | None, margin: int, max_drop: int, snap_radius: int, jump: bool,
@@ -206,19 +280,10 @@ def _search(
     if box is None or not (box.contains(start_w) and box.contains(goal_w)):
         return PathResult(False, "no path", [], data)
 
-    at = region.bounds.slices(box)
     ny, nz, nx = box.shape
     plane = nz * nx
-    stand = mask[at].ravel().tolist()
-    passable = region.passable()[at].ravel().tolist()
-    tall = region.on_tall_floor()[at].ravel().tolist()
-    step = np.where(region.web_mask()[at], WEB_COST, 1.0).ravel().tolist()
-    enter, leave, floor = [], [], []
-    if not jump:
-        enter, leave = zip(*(walk_edges(name) for name in region.palette))
-        below = np.zeros(box.shape, dtype=np.int64)
-        below[1:] = region.blocks[at][:-1]
-        floor = below.ravel().tolist()
+    steps = Steps(region, mask, box, max_drop=max_drop, jump=jump)
+    web = region.web_mask()[region.bounds.slices(box)].tobytes()
     g = np.full(ny * plane, np.inf, dtype=np.float32)
     closed = np.zeros(ny * plane, dtype=bool)
     parent = np.full(ny * plane, -1, dtype=np.int32)
@@ -250,49 +315,14 @@ def _search(
         if explored >= max_nodes:
             detail = "node cap reached"
             break
-        y, rest = divmod(cur, plane)
-        z, x = divmod(rest, nx)
         base = float(g[cur])
-        # East, west, south, north: the side order of ``walk_edges``.
-        for side, (dz, dx) in enumerate(((0, 1), (0, -1), (1, 0), (-1, 0))):
-            z2, x2 = z + dz, x + dx
-            if not (0 <= z2 < nz and 0 <= x2 < nx):
-                continue
-            col = z2 * nx + x2
-            # On a tall floor the head reaches the third cell above the feet, so a level step or a drop
-            # off one carries it into that cell of the neighbour column, and a level step onto one lifts
-            # it into that cell above the origin while the feet are still there.
-            third = y + 2 < ny
-            off_tall = not tall[cur] or (third and passable[(y + 2) * plane + col])
-            steps = []
-            if off_tall and (not tall[y * plane + col] or (third and passable[(y + 2) * plane + z * nx + x])):
-                steps.append((y, base))
-            # A jump rises about 1.25 blocks (Living.php jumpVelocity 0.42). A 1.5-tall floor one block up
-            # is a 1.5 climb from an ordinary floor, out of reach, but a 1.0 climb from another tall floor,
-            # where the jump lifts the head into the third cell above the feet. Ordinary ground one block
-            # above a tall floor is a 0.5 rise, under the 0.6 walk step (Player.php stepHeight), so no jump.
-            if third:
-                up_tall = tall[(y + 1) * plane + col]
-                head = y + 3 if up_tall else y + 2
-                # In half blocks the rise is two for the block gained, plus the top entered, less the top left.
-                rises = jump or 2 + enter[floor[(y + 1) * plane + col]][side ^ 1] - leave[floor[cur]][side] <= 1
-                if rises and head < ny and passable[head * plane + z * nx + x] and (tall[cur] or not up_tall):
-                    steps.append((y + 1, base + STEP_UP))
-            # The head enters the neighbour column before the feet leave the ledge.
-            if off_tall and passable[(y + 1) * plane + col]:
-                for d in range(1, max_drop + 1):
-                    if y - d < 1 or not passable[(y - d + 1) * plane + col]:
-                        break
-                    steps.append((y - d, base + DROP * d))
-                    if stand[(y - d) * plane + col]:
-                        break
-            for y2, cost in steps:
-                nb = y2 * plane + col
-                cost += step[nb]
-                if stand[nb] and not closed[nb] and cost < g[nb]:
-                    g[nb] = cost
-                    parent[nb] = cur
-                    heapq.heappush(heap, (cost + h(y2, z2, x2), nb))
+        for nb, extra in steps.moves(cur):
+            cost = base + extra + (WEB_COST if web[nb] else 1.0)
+            if not closed[nb] and cost < g[nb]:
+                g[nb] = cost
+                parent[nb] = cur
+                y2, rest = divmod(nb, plane)
+                heapq.heappush(heap, (cost + h(y2, *divmod(rest, nx)), nb))
 
     seen = np.flatnonzero(closed)
     ys, rest = np.divmod(seen, plane)

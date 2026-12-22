@@ -32,7 +32,7 @@ from designer.builders.base import Palette
 from designer.builders.mine_spec import MineSpec
 from designer.config import PROJECT_ROOT, SIBLING_GAME_DIR
 from designer.palettes import load_palettes
-from designer.structure import StructureBuildError, StructureSpec, Converted, convert, load
+from designer.structure import StructureBuildError, StructureSpec, Converted, convert, load, read_source
 from designer.region import Bounds, Bounds2D, Region, fetch_heightmap, fetch_region
 from designer.reset_states import RESET_STATES
 from designer.world_index import Location, NamedRegion, WorldIndex
@@ -347,6 +347,37 @@ def _run_late_steps(bridge: Bridge, recipe: Recipe, root: Path, region: Region) 
             raise LevelError(f"step {n} ({step.build} {step.spec}) failed: {result.errors[0]}")
         for op in edits.ops:
             op.paint(region)
+
+
+def offline_region(recipe: Recipe, root: Path = PROJECT_ROOT) -> Region:
+    """The recipe's ``bounds`` as its build leaves them, painted here with no server.
+
+    Only a void zone of ``structure``, ``fill_box`` and ``fill_sets`` steps is painted: any other step or generator
+    reads terrain only a server has. ``content_sha256`` of the result against the lock's tells whether it is the level the lock names.
+    """
+    builders = sorted({s.build for s in recipe.steps if s.build not in NO_PALETTE})
+    if recipe.generator != "void" or builders:
+        raise LevelError(f"{recipe.zone!r} cannot be painted offline: generator {recipe.generator!r}, builders {builders}")
+    region = Region.empty(recipe.zone, recipe.bounds)
+    for step in recipe.steps:
+        if step.build == STRUCTURE:
+            spec = structure_spec(step, root)
+            _, grid, palette, _ = read_source(_input(root, f"{spec.source}/{spec.file}"), spec)
+            lut = np.array([*(region.index_of(format_name(*parse_name(name))) for name in palette), 0], dtype=np.int16)
+            box = Bounds.from_size(spec.world_min(), grid.shape)
+            inside = recipe.bounds.intersect(box)
+            if inside is None:
+                raise LevelError(f"{step.spec} lies outside the recipe's bounds")
+            region.blocks[region.bounds.slices(inside)] = lut[grid.transpose(1, 2, 0)[box.slices(inside)]]
+            region._invalidate()
+            continue
+        spec_json = json.loads(_input(root, step.spec).read_text(encoding="utf-8"))
+        edits = fills.box_edits(spec_json) if step.build == FILL_BOX else fills.set_edits(spec_json, root, region)
+        for op in edits.ops:
+            # A fill may write outside the recipe's bounds, as the pit's bedrock does.
+            if recipe.bounds.intersect(op.bounds) is not None:
+                op.paint(region)
+    return region
 
 
 def mines_config_path() -> Path:

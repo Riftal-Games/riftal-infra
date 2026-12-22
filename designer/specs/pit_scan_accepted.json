@@ -1,0 +1,10 @@
+[
+  {
+    "check": "unreachable", "box": {"min": [22, 65, 172], "max": [24, 67, 174]}, "cells": 2,
+    "reason": "The forecourt's farm doorway was bricked up when the old farm went out of use (#1765); the index still names it because the shipped mines config does."
+  },
+  {
+    "check": "floating", "box": {"min": [-39, 212, 135], "max": [40, 222, 148]}, "cells": 12,
+    "reason": "The braces under the farm shelf, which specs/pit_farm.json builds on purpose; each slopes two blocks out at some steps, so its pieces do not touch."
+  }
+]
