@@ -1370,11 +1370,14 @@ tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home)
   apart from the tag, and the same `items.yml`, read out of each image's phar
   (phar digests, commits and level hashes always differ, so are not compared).
   AMBER is changed migrations, grants or items. RED is anything else, an
-  unreadable `items.yml` included. `go` takes GREEN only.
+  unreadable `items.yml` included, and so is a dev or test plugin in the new
+  image's plugin folder, read out of the image and not from a label, or a plugin
+  there whose name cannot be read. `go` takes GREEN only.
 - `go <tag>`: lock, plan, an empty server (60 seconds at zero, 30 minutes at
   most; `--now` says one chat line and waits 60 seconds), custody check, worker
   stopped, game stopped by `stop`, one set, grants check, migrate, start, health,
-  boot checks, worker, five minutes of watching.
+  boot checks, worker, five minutes of watching. A dev plugin in the boot log
+  fails the boot checks.
 - `back`: the previous tag, GREEN only.
 
 Run it detached (`tmux`): a dropped ssh session between the stop and the start would

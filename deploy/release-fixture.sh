@@ -75,6 +75,14 @@ foreach ($files as $file => [$name, $depend]) {
 PHP
 }
 
+# $1 a new directory, $2 a phar's file name, $3 the name its plugin.yml declares.
+# Makes the directory with that one phar in it.
+fixture_named_phar() {
+  mkdir -m 0777 "$1"
+  docker run --rm -m 1g --cpus 1 --network none -v "$1:/out" --entrypoint php "$CORE_IMAGE" -d phar.readonly=0 \
+    -r '$phar = new Phar("/out/" . $argv[1]); $phar->addFromString("plugin.yml", "name: $argv[2]\nversion: 1.0.0\nmain: Stub\\Main\napi: 5.0.0\n");' "$2" "$3"
+}
+
 # $1 an empty volume, $2 a zone, $3 a scratch directory. Boots the core image
 # once with --level-name=$2 on a flat level, stops it and leaves the level in
 # the volume's worlds/$2. The container has no network.

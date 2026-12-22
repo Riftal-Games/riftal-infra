@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=544
+EXPECTED_ASSERTIONS=554
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1060,6 +1060,12 @@ alpha_case ALPHA_RELEASE_HEALTHCHECK add_after "$ALPHA_COMPOSE" instance '^    r
 alpha_case ALPHA_RELEASE_BOOT_STARTS add_after "$ALPHA_COMPOSE" instance '^    environment:' '      RIFTAL_BOOT_STARTS: /tmp/starts'
 alpha_case ALPHA_RELEASE_BOOT_STARTS add_after instances/mines/instance.env "" '^POCKETMINE_ARGS=' 'RIFTAL_BOOT_STARTS=/tmp/starts'
 
+section "alpha lint, the names only a dev plugin reads"
+for name in DESIGNBRIDGE_TOKEN RIFTAL_CLIENT_PILOT; do
+  alpha_case ALPHA_DEV_NAME add_after "$ALPHA_COMPOSE" instance '^    environment:' "      $name: \"1\""
+  alpha_case ALPHA_DEV_NAME add_after instances/mines/instance.env "" '^POCKETMINE_ARGS=' "$name=1"
+done
+
 section "alpha lint, what it cannot read it refuses"
 alpha_case ALPHA_EXTENDS add_after "$ALPHA_COMPOSE" instance '^    restart:' '    extends:\n      service: backup'
 alpha_case ALPHA_INCLUDE add_include
@@ -1162,6 +1168,10 @@ production_case ALPHA_PUBLISH_VERIFY_XUID sed -i '/^POCKETMINE_ARGS=/s/$/ --play
 production_case "ALPHA_PUBLISH_DEV_BOTS PRODUCTION_DEV_PATH" sed -i '/^POCKETMINE_ARGS=/s/$/ --riftal-dev-bots=on/' instances/pit/instance.env
 production_case "ALPHA_PUBLISH_DEV_ENV PRODUCTION_DEV_PATH" add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_DEV_ENV: "1"'
 production_case PRODUCTION_DEV_PATH sed -i '1i # RIFTAL_DEV_ENV'  "$PRODUCTION_COMPOSE"
+for name in DESIGNBRIDGE_TOKEN RIFTAL_CLIENT_PILOT; do
+  production_case PRODUCTION_DEV_PATH add_after "$PRODUCTION_COMPOSE" instance '^    environment:' "      $name: \"1\""
+  production_case PRODUCTION_DEV_PATH add_after instances/pit/instance.env "" '^POCKETMINE_ARGS=' "$name=1"
+done
 expect_real_production
 
 section "production compose, the NetherNet ICE and advertise rules"
@@ -1337,7 +1347,8 @@ overlay_case FEEDBACK_LIMITS sed -i 's#cpus: 1#cpus: ${WORKER_CPUS:-1}#' "$OVERL
 overlay_case FEEDBACK_HEALTHCHECK sed -i '/^    healthcheck:/,/^      disable: true/d' "$OVERLAY"
 overlay_case FEEDBACK_HEALTHCHECK sed -i 's#disable: true#disable: false#' "$OVERLAY"
 for name in 'ANTHROPIC_BASE_URL: http://example.invalid' 'ANTHROPIC_LOG: debug' 'ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set it}' \
-  'ALERT_WEBHOOK: ${ALERT_WEBHOOK:?set it}' 'RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it}'; do
+  'ALERT_WEBHOOK: ${ALERT_WEBHOOK:?set it}' 'RIFTAL_DB_PASSWORD_ACCOUNTS: ${RIFTAL_DB_PASSWORD_ACCOUNTS:?set it}' \
+  'DESIGNBRIDGE_TOKEN: "1"' 'RIFTAL_CLIENT_PILOT: "1"'; do
   overlay_case FEEDBACK_ENVIRONMENT add_after "$OVERLAY" feedback '^    environment:' "      $name"
 done
 overlay_case FEEDBACK_ENVIRONMENT sed -i '/^      MYSQL_USER:/d' "$OVERLAY"

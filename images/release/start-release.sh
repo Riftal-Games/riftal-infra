@@ -45,6 +45,10 @@
 # RiftalPitTime holds the level named pit at late afternoon and does nothing on an
 # instance without one.
 #
+# No dev or test plugin is ever loaded. The boot stops when a name this script
+# holds, or the file name or declared name of a plugin in the assembled roster, is
+# on the list in dev-plugins.sh, and when a declared name cannot be read.
+#
 # boot-gate.sh in /opt/riftal/boot runs before everything else, so a refused
 # boot counts as a start too. Under a restart policy, three starts each under
 # 120 s apart park the container: the gate never returns, and the image's
@@ -183,6 +187,17 @@ if [ "$(printf %s "$INSTANCE_ID" | LC_ALL=C tr -d '\000-\177' | wc -c)" -gt 0 ];
 	refuse "INSTANCE_ID holds a byte outside ASCII"
 fi
 
+if [ ! -f "$BOOT/dev-plugins.sh" ]; then
+	refuse "$BOOT/dev-plugins.sh is missing from this image"
+fi
+# shellcheck source=../plugins/dev-plugins.sh
+. "$BOOT/dev-plugins.sh"
+for name in "${ALWAYS[@]}" "${OPTIONAL[@]}" "${SCRIPTS[@]}"; do
+	if dev_plugin "$name"; then
+		refuse "the roster names $name, a dev plugin, which no release loads"
+	fi
+done
+
 selected=()
 read -ra requested <<<"$(tr , ' ' <<<"${RIFTAL_PLUGINS:-}")"
 for name in "${requested[@]}"; do
@@ -309,6 +324,13 @@ for name in "${SCRIPTS[@]}"; do
 	fi
 	cp "$ROOT/plugins/$name" "$roster/"
 done
+if ! plugins="$(php -r "$DEV_PLUGIN_SCAN" "$roster")"; then
+	refuse "the roster cannot all be read, so it cannot be checked for a dev plugin"
+fi
+dev="$(dev_plugin_matches <<<"$plugins")"
+if [ -n "$dev" ]; then
+	refuse "the roster holds a dev plugin, which no release loads: ${dev//$'\n'/; }"
+fi
 (cd "$roster" && sha256sum -- *.phar *.php | sed 's/^/roster /')
 
 if [ ! -s "$ROOT/resource_packs/stage-resource-pack.sh" ]; then
