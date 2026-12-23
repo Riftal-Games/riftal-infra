@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import cache
 from itertools import product
 
 import numpy as np
@@ -43,13 +44,23 @@ def levels() -> tuple[Region, Region]:
     return built((CLEAR, STEPS))
 
 
-def built(without: tuple[str, ...]) -> tuple[Region, Region]:
-    """``CONTEXT`` as the recipe builds it, without and with the specs ``without`` names."""
+@cache
+def source_blocks() -> tuple[np.ndarray, tuple[str, ...]]:
+    """The pinned source over ``CONTEXT`` and its palette, converted once for every module that calls ``built``.
+
+    The array is read-only, so no test can change what another one starts from.
+    """
     spec = StructureSpec.from_dict(read_json(PROJECT_ROOT / "specs" / "pit_structure.json"))
     ids = {AIR: 0}
     blocks = expected_blocks(source_cells(SOURCE_DIR / STRUCTURE, spec), CONTEXT, ids)
-    names = [name for name, _ in sorted(ids.items(), key=lambda kv: kv[1])]
-    before = Region("pit", CONTEXT, blocks, list(names))
+    blocks.flags.writeable = False
+    return blocks, tuple(name for name, _ in sorted(ids.items(), key=lambda kv: kv[1]))
+
+
+def built(without: tuple[str, ...]) -> tuple[Region, Region]:
+    """``CONTEXT`` as the recipe builds it, without and with the specs ``without`` names."""
+    blocks, names = source_blocks()
+    before = Region("pit", CONTEXT, blocks.copy(), list(names))
     after = Region("pit", CONTEXT, blocks.copy(), list(names))
     for step in load_recipe("pit").steps:
         if step.build != "fill_box":

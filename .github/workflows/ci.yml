@@ -33,12 +33,11 @@ jobs:
     # than its reap_after, as left by a run that has ended, and fails unless
     # every job here times out sooner. The capture proofs take four of these.
     #
-    # The jobs below run at the same time, each on a runner of its own. A single
-    # step has run 1.3 to 2.6 times longer while another build runs on the same
-    # daemon, and the steps do not all slow at once, so 60 covers twice the idle
-    # time of the job, not 2.6 times. A concurrency group cannot serialise these
-    # jobs: it queues one pending run and cancels the others, and it cannot see
-    # another repo's builds.
+    # The jobs below run at the same time, each on a runner of its own. A step
+    # here has run 1.3 to 3.1 times longer while the PC was busy, and the steps
+    # do not all slow at once. This job takes about 17 minutes on an idle PC. A
+    # concurrency group cannot serialise these jobs: it queues one pending run
+    # and cancels the others, and it cannot see another repo's builds.
     timeout-minutes: 60
 
     steps:
@@ -301,6 +300,69 @@ jobs:
         timeout-minutes: 20
         run: bash deploy/capture-proofs.sh
 
+      # Both need the PyYAML that designer/uv.lock pins, which uv run installs. The
+      # designer job checks that the lock matches pyproject.toml.
+      - name: Self-test, prove the exposure=pending order check can fail
+        run: uv run --frozen --project designer python .github/scripts/exposure_pending_selftest.py
+
+      - name: bot-proofs writes exposure=pending before any step that may start a bot
+        run: uv run --frozen --project designer python .github/scripts/exposure_pending_order.py
+
+      - name: Self-test, prove the rig lock job check can fail
+        run: uv run --frozen --project designer python .github/scripts/rig_lock_job.py --selftest
+
+      - name: bot-proofs takes the rig lock before a container and releases it last
+        run: uv run --frozen --project designer python .github/scripts/rig_lock_job.py
+
+      # GitHub refuses to load a workflow that is not valid YAML, and the only
+      # sign is a failed run with no jobs.
+      - name: Every workflow file parses as YAML
+        run: uv run --frozen --project designer python -I .github/scripts/workflows_parse.py
+
+      # Riots treats a world as safe once any region in it carries safe_zone, so
+      # a ranked mine without one is open PvP and a contested world with one is
+      # not contested. Standard library only; uv run supplies the interpreter.
+      - name: Self-test, prove the safe_zone region check can fail
+        run: uv run --frozen --project designer python -I .github/scripts/safe_zones_selftest.py
+
+      - name: Every ranked world has a safe_zone region and contested has none
+        run: uv run --frozen --project designer python -I .github/scripts/safe_zones.py
+
+      # always() rather than failure(): a cancelled run is the case that leaks,
+      # because the runner kills a self-test before its EXIT trap fires.
+      - name: Remove this job's containers
+        if: always()
+        run: bash .github/scripts/ci-container-sweep.sh
+
+  # The designer toolkit's own tests and the pit source's census. It needs no
+  # other job and holds no lock, so it waits only for a free runner.
+  designer:
+    name: designer toolkit tests
+    runs-on: [self-hosted, linux, riftal]
+    timeout-minutes: 60
+
+    steps:
+      # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
+      # what runs with this job's token. No step here pushes, so no token stays
+      # in .git/config.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Before any step that starts a container, so every one of them carries
+      # this job's label for the sweep at the end.
+      - name: Label this job's containers
+        run: bash .github/scripts/ci-docker-label.sh
+
+      # astral-sh/setup-uv v10.0.1, pinned by commit so a tag move cannot
+      # change the installer, and by uv version so the resolver matches the
+      # one on the development machine.
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
+        with:
+          version: "0.12.0"
+
       # Runs before the host-side sync below, which writes designer/.venv. The
       # script mounts the project read-only, so a container run that tried to
       # put its environment in the checkout fails here instead of leaving one.
@@ -338,33 +400,6 @@ jobs:
         timeout-minutes: 10
         run: bash designer/sources/resolve.sh check
 
-      # Both need the PyYAML that designer/uv.lock pins, so they follow the sync.
-      - name: Self-test, prove the exposure=pending order check can fail
-        run: uv run --frozen --project designer python .github/scripts/exposure_pending_selftest.py
-
-      - name: bot-proofs writes exposure=pending before any step that may start a bot
-        run: uv run --frozen --project designer python .github/scripts/exposure_pending_order.py
-
-      - name: Self-test, prove the rig lock job check can fail
-        run: uv run --frozen --project designer python .github/scripts/rig_lock_job.py --selftest
-
-      - name: bot-proofs takes the rig lock before a container and releases it last
-        run: uv run --frozen --project designer python .github/scripts/rig_lock_job.py
-
-      # GitHub refuses to load a workflow that is not valid YAML, and the only
-      # sign is a failed run with no jobs.
-      - name: Every workflow file parses as YAML
-        run: uv run --frozen --project designer python -I .github/scripts/workflows_parse.py
-
-      # Riots treats a world as safe once any region in it carries safe_zone, so
-      # a ranked mine without one is open PvP and a contested world with one is
-      # not contested. Standard library only; uv run supplies the interpreter.
-      - name: Self-test, prove the safe_zone region check can fail
-        run: uv run --frozen --project designer python -I .github/scripts/safe_zones_selftest.py
-
-      - name: Every ranked world has a safe_zone region and contested has none
-        run: uv run --frozen --project designer python -I .github/scripts/safe_zones.py
-
       # always() rather than failure(): a cancelled run is the case that leaks,
       # because the runner kills a self-test before its EXIT trap fires.
       - name: Remove this job's containers
@@ -375,7 +410,10 @@ jobs:
   images:
     name: image and plugin self-tests
     runs-on: [self-hosted, linux, riftal]
-    timeout-minutes: 60
+    # A busy PC took this job from 53 minutes to past 60 with nothing wrong in it.
+    # A hang in a step with no limit of its own holds the runner for all 90, which
+    # stays under ci-sweep-selftest.sh's reap_after.
+    timeout-minutes: 90
 
     steps:
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
@@ -396,7 +434,7 @@ jobs:
 
       # Two image builds and a boot per check, each a few seconds on an idle
       # runner and about five on a loaded one, which ran past 8 minutes. The
-      # bound keeps one wedged boot from spending the rest of the job's 60
+      # bound keeps one wedged boot from spending the rest of the job's 90
       # minutes.
       - name: Release image start command self-test
         timeout-minutes: 25
@@ -406,7 +444,7 @@ jobs:
         run: bash images/plugins/join-order/selftest.sh
 
       # A healthy run takes under half a minute. The bound keeps one wedged
-      # boot from spending the rest of the job's 60 minutes.
+      # boot from spending the rest of the job's 90 minutes.
       - name: Dev bots watch camera self-test
         timeout-minutes: 20
         run: bash images/plugins/watch/selftest.sh
@@ -456,7 +494,7 @@ jobs:
         run: bash images/plugins/instance-only/boot-selftest.sh
 
       # Boots the pinned core image three times, the first to generate the fixture level.
-      # A healthy run takes under a minute; the bound stops one wedged boot spending the job's 60 minutes.
+      # A healthy run takes under a minute; the bound stops one wedged boot spending the job's 90 minutes.
       - name: Level seed step on the pinned core image self-test
         timeout-minutes: 20
         run: bash images/plugins/seed-levels-selftest.sh
