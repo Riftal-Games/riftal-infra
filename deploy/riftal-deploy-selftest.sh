@@ -86,6 +86,9 @@ case "$1" in
         t="$(grep -o 'riftal/pocketmine-mp:[^ ]*' <<<"$*" | head -n 1)"
         [ -s "$D/tags/${t##*:}/items.yml" ] || exit 1
         sha256sum <"$D/tags/${t##*:}/items.yml" | cut -d' ' -f1 | tr -d '\n' ;;
+      *@name*)
+        t="$(grep -o 'riftal/pocketmine-mp:[^ ]*' <<<"$*" | head -n 1)"
+        case "$*" in *" /opt/riftal/plugins") cat "$D/tags/${t##*:}/plugins" ;; *) exit 1 ;; esac ;;
       *grants.sql*) echo grants ;;
       *loads-check*) cat >/dev/null; ctl loads-fail && { echo "LOADS FAIL: x"; exit 1; }; echo "LOADS PASS: ok" ;;
       *"bash -s"*) cat >/dev/null; ev custody; ctl custody-alert && { echo "CUSTODY ALERT: x"; exit 1; }; echo "CUSTODY OK: 3" ;;
@@ -114,6 +117,7 @@ case "$1" in
             echo "$t" >"$I/tag"; echo "$PWD/deploy/production" >"$I/wd"; echo true >"$I/running"
             { ctl "nodone-$t" || echo '[1] [Server thread/INFO]: Done (2s)!'
               ctl "nogate-$t" || echo '[1] [Server thread/INFO]: [RiftalCustody] Dev gate closed: operator item creation is off.'
+              ! ctl "log-$t" || val "log-$t"
               ! ctl "refusal-$t" || echo 'start-release.sh: refused'; } >"$I/log" ;;
         esac ;;
       run)
@@ -157,6 +161,12 @@ EOT
   printf '#!/usr/bin/env bash\necho grants >>"$FAKE/events"\n[ ! -e "$FAKE/ctl/grants-fail" ] || exit 1\n' >"$1/deploy/grants-revoke-check.sh"
 }
 
+# What the scan prints for a release image: every plugin a release holds, by file
+# and declared name.
+ROSTER="$(. "$DIR/release-image.sh" && for f in "${REQUIRED_PHARS[@]}" "${SHIPPED_PLUGINS[@]}" "$CAPTURE_SCRIPT"; do
+  n="${f%.*}"
+  printf '%s\t%s\n' "$f" "${n/#contracts/RiftalContracts}"
+done)"
 N=0
 ALL="$W/all-output"
 # A fresh fake: the old tag runs healthy with nobody on, the new tag is loaded
@@ -180,6 +190,7 @@ world() {
     echo g1 >"$FAKE/tags/$t/org.riftal.grants-sha256"
     echo m1 >"$FAKE/tags/$t/org.riftal.migrations-sha256"
     echo "registry_version: 3" >"$FAKE/tags/$t/items.yml"
+    printf '%s\n' "$ROSTER" >"$FAKE/tags/$t/plugins"
     echo "RiftalItems.phar=p$(cksum <<<"phar$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.phars"
     echo "c$(cksum <<<"game$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.game-commit"
     echo "c$(cksum <<<"infra$t" | cut -d' ' -f1)" >"$FAKE/tags/$t/org.riftal.infra-commit"
@@ -252,6 +263,11 @@ refused "the migrations differ" AMBER "migrations differ" "echo m2 >\"\$FAKE/$T/
 refused "the grants differ" AMBER "grants differ" "echo g2 >\"\$FAKE/$T/org.riftal.grants-sha256\""
 refused "the item list differs" AMBER "item list differs" "echo 'registry_version: 4' >\"\$FAKE/$T/items.yml\""
 refused "the new image holds no readable item list" RED "items.yml cannot be read" "rm \"\$FAKE/$T/items.yml\""
+PLUGINS="\"\$FAKE/$T/plugins\""
+refused "the image holds DesignBridge.phar" RED "new release image holds a dev plugin: DesignBridge\.phar" "printf 'DesignBridge.phar\tDesignBridge\n' >>$PLUGINS"
+refused "the image holds RiftalDevBots.php" RED "holds a dev plugin: RiftalDevBots\.php" "printf 'RiftalDevBots.php\tRiftalDevBots\n' >>$PLUGINS"
+refused "a release plugin's file declares a dev plugin's name" RED "RiftalMines\.phar, which declares the name DesignBridge" "sed -i 's/\tRiftalMines\$/\tDesignBridge/' $PLUGINS"
+refused "the image's plugins cannot be read" RED "plugins in the new release image cannot all be read" "rm $PLUGINS"
 refused "the running image holds an empty item list" RED "items.yml cannot be read" ": >\"\$FAKE/tags/\$OLD/items.yml\""
 
 for c in "$OLD:running tag already" "latest:not a plain tag" "2026-01-01-nothing:no tree"; do
@@ -300,6 +316,8 @@ broken "a game that fails during the watch goes back once" 'printf "healthy\nunh
 broken "boot check: LOADS fails" 'touch "$FAKE/ctl/loads-fail"' "does not pass LOADS.*old tag is healthy" "$UP $BACK_OLD"
 broken "boot check: no closed dev gate line" 'touch "$FAKE/ctl/nogate-$NEW"' "dev gate line.*old tag is healthy" "$UP $BACK_OLD"
 broken "boot check: a boot refusal line" 'touch "$FAKE/ctl/refusal-$NEW"' "logged a refusal.*old tag is healthy" "$UP $BACK_OLD"
+broken "boot check: a dev plugin on the logged roster" 'printf "roster %064d  DesignBridge.phar\n" 0 >"$FAKE/ctl/log-$NEW"' "boot log names a dev plugin: DesignBridge\.phar.*old tag is healthy" "$UP $BACK_OLD"
+broken "boot check: a dev plugin enabled in the log" 'echo "[1] [Server thread/INFO]: Enabling RiftalDevBots v0.1.0" >"$FAKE/ctl/log-$NEW"' "boot log names a dev plugin: RiftalDevBots.*old tag is healthy" "$UP $BACK_OLD"
 broken "boot check: a restart" 'echo 1 >"$FAKE/ctl/restarts-$NEW"' "instance restarted.*old tag is healthy" "$UP $BACK_OLD"
 broken "boot check: a publish off the bound address" 'echo "{\"19132/udp\":[{\"HostIp\":\"0.0.0.0\"}]}" >"$FAKE/ctl/ports-$NEW"' "bound address.*old tag is healthy" "$UP $BACK_OLD"
 broken "a worker that does not start leaves the healthy game running" 'touch "$FAKE/ctl/worker-bad"' "worker did not start.*left running" "$UP worker-up"

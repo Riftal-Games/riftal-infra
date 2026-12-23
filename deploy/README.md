@@ -657,7 +657,12 @@ eighteen production phars in `/opt/riftal/plugins`: `RiftalCustody.phar`,
 plugins `RiftalDownstreamLimit.php`, `RiftalHeartbeat.php`, `RiftalNetherNetTimeout.php`,
 `RiftalDifficulty.php`, `RiftalPitTime.php` and
 `RiftalCapture.php` from `../images/plugins`. A
-build where `RiftalCapture.php` is missing or empty is refused. They are
+build where `RiftalCapture.php` is missing or empty is refused. So is one that would
+hold a dev or test plugin: `../images/plugins/dev-plugins.sh` lists them
+(`RiftalDev*`, `RiftalCapture` with anything after it, `DesignBridge*`, `DevTools*`,
+`DevFaults*`, `*Probe*` and `CustodyShutdown*`), and each staged plugin's file name
+and the name in its `plugin.yml` or `@name` line are both held against it before
+`docker build`. A plugin whose name cannot be read is refused too. They are
 mode 0444 and owned by root, in directories owned by root, so `pocketmine` can
 neither rewrite nor replace one. They sit outside `/data` and `/plugins`,
 the base's two VOLUMEs, so a mount or a reused volume cannot hide them there or
@@ -688,6 +693,7 @@ The image also carries what an instance needs to join a level (ADR 043):
   byte for byte the files in `../images/plugins`, so dev, CI and release run one copy,
   and `/opt/riftal/boot/etc-riftal.sha256`, a `sha256sum` list of the index and of each
   zone's `level-manifest.json`, the record of what the tag delivers.
+- `/opt/riftal/boot/dev-plugins.sh`, byte for byte the file in `../images/plugins`.
 - `/opt/riftal/boot/boot-gate.sh` and `raknet-ping.php`, byte for byte the files
   in `../images/plugins/restart` (ADR 045 item 2).
 
@@ -729,7 +735,8 @@ variable and no rendered config. Every boot removes
 `/data/plugin_data/RiftalEnchants/config.yml` and
 `/data/plugin_data/RiftalLogo/config.yml`, so each of the three plugins saves its
 phar's own again and the image tag decides their numbers. A `--plugins` or `--data` in `POCKETMINE_ARGS` is
-refused. The script prints each roster phar's sha256 as a `roster` line, which
+refused. So is a roster that names a dev plugin of `dev-plugins.sh`, or that holds a
+plugin which declares such a name or whose name cannot be read. The script prints each roster phar's sha256 as a `roster` line, which
 is what the label can be compared with. The instance also sets `INSTANCE_ID`, 1 to
 64 bytes, all ASCII, the rule the plugins apply when they enable. A missing,
 empty, longer or non-ASCII one stops the boot before anything is written to
@@ -997,7 +1004,10 @@ file, checks `org.riftal.game-commit`, `org.riftal.infra-commit` and
 `org.riftal.grants-sha256` against the inputs and that the image holds no
 `grants.sql`. It checks that `RiftalCapture.php` is in the image and in
 `org.riftal.phars`, that a checkout where it is missing or empty is refused, and
-the healthcheck's command and timings. It bakes two fixture zones from volumes under its own
+the healthcheck's command and timings. It checks that a dev plugin added to either
+allowlist, one under a release plugin's file name and a file that is no phar are
+refused before a build, and that the host deployer's own check reads the image as
+clean and names a `DesignBridge.phar` added to it. It bakes two fixture zones from volumes under its own
 `riftal_smoke_` prefix, locked against the pinned core image, never the dev
 stack's build volumes or the committed locks. In the ops image it checks that
 `ops.sha256` lists each source file byte for byte and covers every file under
@@ -1019,7 +1029,7 @@ existing ops image tag. It refuses, naming the zone, a lock
 with no volume (and leaves none created), a manifest whose `content_sha256` is not
 the lock's, a tree that is not its manifest's and a lock built on another core
 image, and refuses a locks directory with no lock, each before a build. In the
-image it checks that the index, the pit files and the six boot files equal the
+image it checks that the index, the pit files and the seven boot files equal the
 checkout's files byte for byte, that `/etc/riftal/levels` holds exactly the locked zones and
 that each hashes to its manifest, that the two labels recording them match, that the digest
 list checks and lists the index and each manifest, that everything under
@@ -1059,7 +1069,8 @@ image's own `world_index.json`, with nothing mounted under `/etc/riftal`, remove
 the `config.yml` the volume holds for Anvil, Enchants and Logo, among them a Logo one
 holding `enabled: false`, while keeping the other file beside each. All twelve rendered configs
 then carry the given host and schema and no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
-that a boot without it is refused, that a booted instance reads healthy, that a
+that a boot without it is refused, that a boot whose roster names or holds a dev
+plugin is refused, that a booted instance reads healthy, that a
 refused boot under `restart: on-failure` parks after its third start, reads
 `unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
 the gate's file there. `instance-levels-check-selftest.sh` runs unchanged against
