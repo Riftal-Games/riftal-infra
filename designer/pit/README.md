@@ -76,5 +76,5 @@ its coordinates to `reports/pit-scan.json` (`--json` names another file). Exit 1
   steps of `verify.Steps`, as `path_exists` does, with ladders, every door open and falls of up to 22 blocks. It jumps no gap.
 - `traps`: cells the walk gets into and no step leads back from, the way in nearest the start listed first.
 
-`specs/pit_scan_accepted.json` lists what is meant to be so: a `reason` and, in `found`, the `key` the JSON file gives each finding
+`designer/pit_scan_accepted.json` lists what is meant to be so: a `reason` and, in `found`, the `key` the JSON file gives each finding
 it covers. The key changes with any cell or way in, so a new, grown or moved finding is reported, and a key of nothing fails the scan.

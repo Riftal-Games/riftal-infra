@@ -2,7 +2,7 @@
 
     python -m designer.pit_scan [--json FILE] [--unlocked]
 
-Exit 1 on a finding ``specs/pit_scan_accepted.json`` does not accept, 2 when the painted level is not the lock's, so not scanned.
+Exit 1 on a finding ``pit_scan_accepted.json`` does not accept, 2 when the painted level is not the lock's, so not scanned.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from designer.region import Bounds, Region
 from designer.verify import Pos, Steps
 from designer.world_index import WorldIndex
 
-ACCEPTED = "specs/pit_scan_accepted.json"
+ACCEPTED = Path(__file__).with_name("pit_scan_accepted.json")
 CHECKS = ("floating", "unreachable", "traps")
 # The longest drop a player at full health survives: 20 health, and a fall of d blocks costs d - 3 (Living.php calculateFallDamage).
 SAFE_FALL = 22
@@ -313,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     windows = {p.name: p.pos for p in WorldIndex.load().locations if p.world == "pit" and "pay_window" in p.tags}
     findings = scan(region, read_json(OUT_DIR / INDEX), windows, OUT_DIR)
-    problems = accept(findings, read_json(PROJECT_ROOT / ACCEPTED))
+    problems = accept(findings, read_json(ACCEPTED))
     report = {"content_sha256": sha, "locked": sha == locked, "findings": [{"key": f.key, **vars(f)} for f in findings], "problems": problems}
     args.json.parent.mkdir(parents=True, exist_ok=True)
     args.json.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
