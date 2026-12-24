@@ -31,7 +31,11 @@ pop() {
   [ "$(wc -l <"$C/$1")" -le 1 ] || sed -i 1d "$C/$1"
 }
 case "$1" in
-  ps) echo cid-inst ;;
+  ps)
+    case "$*" in
+      *oneoff*) val oneoff || true ;;
+      *) echo cid-inst ;;
+    esac ;;
   inspect)
     case "$3" in
       '{{.Config.Image}}') echo "riftal/pocketmine-mp:$(tag)" ;;
@@ -73,10 +77,7 @@ case "$1" in
   attach)
     read -r line
     case "$line" in
-      stop)
-        ctl "deaf-$(tag)" && exit 0
-        ev game-stop; echo false >"$I/running"
-        if ctl unclean; then echo 1 >"$I/exit"; else echo 0 >"$I/exit"; echo "Stopping other threads" >>"$I/log"; fi ;;
+      stop) ev console-stop ;;
       say*) ev say ;;
     esac ;;
   wait) ctl "deaf-$(tag)" && { echo 124; exit 0; }; cat "$I/exit" ;;
@@ -107,6 +108,14 @@ case "$1" in
         case "$*" in
           *feedback*) ev stop-worker ;;
           *backup*) ev stop-backup ;;
+          *"-t 300 instance"*)
+            echo false >"$I/running"
+            if ctl "deaf-$(tag)"; then
+              echo 137 >"$I/exit"
+            else
+              ev game-stop
+              if ctl unclean; then echo 1 >"$I/exit"; else echo 0 >"$I/exit"; echo "Stopping other threads" >>"$I/log"; fi
+            fi ;;
           *instance*) ev stop-parked; echo false >"$I/running" ;;
         esac ;;
       up)
@@ -394,6 +403,121 @@ check "fetch: a missing digest prints the usage and exits 2" bash -c '[ "$1" = 2
 check "no output line holds a secret or an address" bash -c '! grep -E "hunter2secret|198\.51\.100\.7|192\.0\.2\.[39]" "$1"' _ "$ALL"
 check "no docker call kills, restarts, removes, brings down or sweeps orphans" \
   bash -c '! cat "$@" | grep -E "remove-orphans|^(kill|rm|restart|volume|system) |compose.* down( |$)"' _ "$W"/w*/calls
+
+case_ : "go $NEW"
+check "go: the game is stopped as a container with a long wait, never by its console" bash -c \
+  'grep -q "stop -t 300 instance" "$1/calls" && ! grep -q "^attach" "$1/calls" && ! grep -q console-stop "$1/events"' _ "$FAKE"
+
+# unlock. REAL_SLEEP is the sleep the fake directory does not shadow.
+REAL_SLEEP="$(command -v sleep)"
+START_FN='sed -e "s/^.*) //" "/proc/$1/stat" | awk "{print \$20}"'
+proc_start_of() { bash -c "$START_FN" _ "$1"; }
+BOOT_NOW="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)"
+LIVE=
+# $1 a pid, $2 its start time or empty, $3 its boot or empty, $4 the command, $5 the step.
+lock_with() {
+  local l="$FAKE/state/lock"
+  mkdir -p "$l"
+  [ -z "$1" ] || echo "$1" >"$l/pid"
+  [ -z "$2" ] || echo "$2" >"$l/start"
+  [ -z "$3" ] || echo "$3" >"$l/boot"
+  [ -z "$4" ] || echo "$4" >"$l/cmd"
+  [ -z "$5" ] || echo "$5" >"$l/step"
+  echo "$OLD $FAKE/old" >"$l/from"
+  echo "$NEW $FAKE/release-$NEW" >"$l/to"
+}
+start_live() { "$REAL_SLEEP" 300 & LIVE=$!; }
+stop_live() { [ -z "$LIVE" ] || kill "$LIVE" 2>/dev/null; LIVE=; }
+dead_pid() { bash -c 'echo $$'; }
+# $1 a name, $2 a pattern, $3 whether the lock is left (kept) or removed (gone).
+unlocked() {
+  local want="$3"
+  outcome "unlock: $1" "$([ "$want" = kept ] && echo 1 || echo 0)" "$2" ""
+  if [ "$want" = kept ]; then check "unlock: $1, the lock stays" test -d "$FAKE/state/lock"; else check "unlock: $1, the lock is removed" test ! -e "$FAKE/state/lock"; fi
+}
+case_ : unlock
+outcome "unlock: with no lock there is nothing to do" 0 "nothing to unlock" ""
+case_ 'start_live; lock_with "$LIVE" "$(proc_start_of "$LIVE")" "$BOOT_NOW" go stop' unlock
+unlocked "a live holder is refused" "is still running" kept
+stop_live
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go wait' unlock
+unlocked "a dead holder is released" "cut off in its step wait" gone
+case_ 'start_live; lock_with "$LIVE" 1 "$BOOT_NOW" go wait' unlock
+unlocked "a live pid with another start time is a reused pid and is released" "cut off in its step wait" gone
+stop_live
+case_ 'start_live; lock_with "$LIVE" "$(proc_start_of "$LIVE")" other-boot go wait' unlock
+unlocked "a live pid recorded in another boot is a reused pid and is released" "cut off in its step wait" gone
+stop_live
+case_ 'start_live; lock_with "$LIVE" "" "" go wait' unlock
+unlocked "a lock that holds only a live pid is refused" "no start time" kept
+stop_live
+case_ 'lock_with "$(dead_pid)" "" "" go wait' unlock
+unlocked "a lock that holds only a dead pid is released" "cut off in its step wait" gone
+case_ 'lock_with "" "" "" go wait' unlock
+unlocked "a lock with no pid, just made, is refused" "no pid and is under a minute old" kept
+case_ 'lock_with "" "" "" go wait; touch -d "10 minutes ago" "$FAKE/state/lock"' unlock
+unlocked "a lock with no pid, minutes old, is released" "cut off in its step wait" gone
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go set; echo "riftal-migrate-run-1 (riftal/backup:x)" >"$FAKE/ctl/oneoff"' unlock
+unlocked "a one-off container of the project is named and refuses" "one-off container.*riftal-migrate-run-1" kept
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go wait' unlock
+check "unlock: a game that was never stopped needs nothing" has "next: nothing\. The game was never stopped"
+UP_LINE='cd [^ ]+/old && docker compose .*up -d mysql backup instance feedback'
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go stop; echo false >"$FAKE/inst/running"' unlock
+check "unlock: cut off while stopping, the line that starts the old tag from its own tree" has "this starts $OLD as it was:.*    $UP_LINE"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go migrate; echo false >"$FAKE/inst/running"; echo 20261216T010203123456789Z >"$FAKE/state/lock/set"' unlock
+check "unlock: cut off in migrate keeps the migrate advice and forbids back" has "the set is 20261216T010203123456789Z\. $OLD can be started again, unless a migration itself failed.*    $UP_LINE.*Do not use back"
+NEW_ON='echo "$NEW" >"$FAKE/inst/tag"; echo "$FAKE/release-$NEW/deploy/production" >"$FAKE/inst/wd"'
+case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" go start; $NEW_ON; echo unhealthy >\"\$FAKE/ctl/health-\$NEW\"" unlock
+check "unlock: the new tag started and is not healthy, back is the command" has "holds $NEW, running true, health unhealthy.*next: back\."
+case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" go start; $NEW_ON" unlock
+check "unlock: the new tag started and is healthy, the line that starts the worker from the new tree" has "this starts the worker.*    cd [^ ]+/release-$NEW && docker compose"
+case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" go watch; $NEW_ON" unlock
+check "unlock: cut off in the watch with a healthy new tag needs nothing" has "next: nothing\. The new tag runs healthy"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go start' unlock
+check "unlock: cut off in start with the old tag still there does not suggest back" bash -c '! grep -q "next: back" "$1" && grep -q "never replaced $2" "$1"' _ "$FAKE/out" "$OLD"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" back swap; echo false >"$FAKE/inst/running"' unlock
+check "unlock: back cut off while the instance is down starts the tag back returns to" has "this starts $NEW, the tag back was returning to:.*    cd [^ ]+/release-$NEW && docker compose"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go wait' unlock
+check "unlock: a real go after an unlock takes the lock again" bash -c 'PATH="$1/bin:$PATH" RIFTAL_DEPLOY_STATE="$2/state" bash "$3" plan "$4" >/dev/null 2>&1' _ "$W" "$FAKE" "$SCRIPT" "$NEW"
+case_ 'mkdir "$FAKE/state/lock"; echo 1 >"$FAKE/state/lock/pid"; start_live; echo "$LIVE" >"$FAKE/state/lock/pid"' "go $NEW"
+check "go: a refusal for the lock names unlock" has "riftal-deploy\.sh unlock"
+stop_live
+
+# backup-loop.sh from the deploy directory runs against a backup.sh that fails on
+# demand, and a sleep that logs its argument and ends the loop after eight naps.
+BL="$W/loop"
+mkdir -p "$BL/bin"
+cp "$DIR/backup-loop.sh" "$BL/backup-loop.sh"
+cat >"$BL/backup.sh" <<'EOF'
+#!/usr/bin/env bash
+n="$(wc -l <"$BL_DIR/runs")"
+echo run >>"$BL_DIR/runs"
+[ "$(sed -n "$((n + 1))p" "$BL_DIR/outcomes")" = ok ]
+EOF
+cat >"$BL/bin/sleep" <<'EOF'
+#!/usr/bin/env bash
+echo "$1" >>"$BL_DIR/naps"
+[ "$(wc -l <"$BL_DIR/naps")" -lt 8 ] || kill -9 "$PPID"
+EOF
+chmod +x "$BL/backup.sh" "$BL/bin/sleep"
+# $1 outcomes of the runs, one word each, ok or fail; the rest fail.
+loop_naps() {
+  : >"$BL/runs"; : >"$BL/naps"
+  printf '%s\n' "$@" >"$BL/outcomes"
+  BL_DIR="$BL" BACKUP_INTERVAL_SECONDS=600 BACKUP_RETRY_SECONDS=7 PATH="$BL/bin:$PATH" bash "$BL/backup-loop.sh" >"$BL/out" 2>&1
+  tr '\n' ' ' <"$BL/naps" | sed 's/ $//'
+}
+FAILING="$(loop_naps fail)"
+check "backup-loop: after a failed run it retries early three times, then waits the interval" test "$FAILING" = "7 7 7 600 7 7 7 600"
+check "backup-loop: the failed line riftal-deploy.sh reads is unchanged" grep -qE '^backup-loop: run at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z failed, see the error above$' "$BL/out"
+check "backup-loop: riftal-deploy.sh's idle check reads that line as the end of a run" bash -c \
+  '! printf "dumping database x\n%s\n" "$(grep "failed" "$1" | head -n 1)" | awk "/dumping database/{b=1} /complete at|run at .* failed/{b=0} END{exit !b}"' _ "$BL/out"
+check "backup-loop: a run that succeeds waits the interval and resets the count" test "$(loop_naps fail fail ok fail)" = "7 7 600 7 7 7 600 7"
+check "backup-loop: with no failure it waits the interval only" test "$(loop_naps ok ok ok ok ok ok ok ok ok)" = "600 600 600 600 600 600 600 600"
+check "backup-loop: BACKUP_RETRY_MAX=0 never retries early" bash -c '
+  : >"$1/runs"; : >"$1/naps"; echo fail >"$1/outcomes"
+  BL_DIR="$1" BACKUP_INTERVAL_SECONDS=600 BACKUP_RETRY_MAX=0 PATH="$1/bin:$PATH" bash "$1/backup-loop.sh" >/dev/null 2>&1
+  [ "$(sort -u "$1/naps")" = 600 ]' _ "$BL"
 
 mkdir "$W/deaf-bin"
 cat >"$W/deaf-bin/docker" <<'EOF'
