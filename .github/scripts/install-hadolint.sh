@@ -2,7 +2,8 @@
 # Installs hadolint after checking HADOLINT_SHA256 against the exact file it
 # then installs, and points this job's later steps at that file.
 #
-# Everything lands under RUNNER_TEMP, a directory no other job writes in normal
+# fetch-pinned.sh keeps the release asset on this runner between runs.
+# Everything else lands under RUNNER_TEMP, a directory no other job writes in normal
 # operation. The download goes to a fresh mktemp directory and the binary to
 # RUNNER_TEMP/bin, never a host-wide path like /usr/local/bin, where a
 # concurrent job's install on the same self-hosted host could replace the
@@ -22,7 +23,7 @@ target="$RUNNER_TEMP/bin/hadolint"
 
 dir="$(mktemp -d "$RUNNER_TEMP/hadolint.XXXXXX")"
 trap 'rm -rf "$dir"' EXIT
-curl -fsSL -o "$dir/hadolint" "$url"
+bash "$(dirname "${BASH_SOURCE[0]}")/fetch-pinned.sh" "$url" "$HADOLINT_SHA256" "$dir/hadolint"
 printf '%s  %s\n' "$HADOLINT_SHA256" "$dir/hadolint" | sha256sum -c -
 
 mkdir -p "$RUNNER_TEMP/bin"
