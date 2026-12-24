@@ -131,7 +131,11 @@ name is never `riftal_dev`: see the section "`riftal_dev` and the wipe's
 
 ### Take the backup
 
-Every instance has stopped cleanly: `stop` on stdin, then its shutdown line.
+Every instance has stopped cleanly, and its shutdown line is read. An instance
+that restarts only on failure (the dev stack, the alpha) takes `stop` on stdin. The
+production instance restarts unless stopped, so it takes
+`docker compose stop -t 300 instance`, and `docker wait` prints `0`. A console
+`stop` exits 0 and is started again at once.
 
 1. Run `backup.sh` once, with one read-only mount per instance world volume,
    the same list the `backup` service mounts in `../images/compose.yaml`. The
@@ -1116,9 +1120,11 @@ from a tree `NEW`: a tarball of this repository at the commit that pins that tag
 extracted beside `OLD`, with its `release` directory of images inside it. It has not
 run on the live host. The steps run after Nasir's typed yes, over ssh as the service
 user of rootless Docker, and nothing here uses `--remove-orphans` or restarts Docker.
-The instance is stopped only by `docker compose stop -t 300 instance`, and never
-killed. A `stop` typed on its console exits 0 and, under the instance's
-`restart: unless-stopped`, would be started again at once.
+The instance is stopped only by `docker compose stop -t 300 instance`, which sends
+SIGTERM and waits for the game to save. Docker kills a game that has not stopped
+within 300 s, so a missing `Stopping other threads` line or an exit code other than 0
+is a failed stop and holds the update. A `stop` typed on its console exits 0 and, under
+the instance's `restart: unless-stopped`, would be started again at once.
 
 What changes is riftal-game `0342eaa345005a639054c7a30cf1e3cd3e1ca702`
 (riftal-game#2433 and #2434), in the `RiftalFeedback` and `RiftalEffects` plugins:
@@ -1403,8 +1409,8 @@ failed migration is left as it is, with no start and no restore; the message giv
 command that starts the stopped tag again, unless a migration itself failed (see "A
 migration that fails partway"), and `back` is not that command. After a join, or a
 failed worker, it stops and says so. It never removes a volume, uses `--remove-orphans`,
-restarts Docker or uses sudo, kills the running game before the swap, and a killed run
-keeps its lock.
+restarts Docker or uses sudo, and a killed run keeps its lock. It asks the game to
+stop and never kills it itself; Docker does after the wait.
 
 ### A deploy that was cut off
 
@@ -1420,6 +1426,19 @@ that follows: nothing, the `up -d mysql backup instance feedback` line of the ri
 tree, or `back`. `back` is named only once the new tag has been started, since the
 previous tag is recorded just before that. After a failed or unfinished `migrate` it
 keeps the advice of "A migration that fails partway".
+
+A `back` that was cut off never advises starting the older tree on its own, which
+would skip the backup wait and the gates. Before its swap began it stopped nothing, so
+the advice is nothing, or the start line of the tag that runs if the game is down. In
+the swap, a game of the tag `back` was leaving that still runs healthy was not swapped:
+nothing is needed, `back` can be run again, and one line starts the feedback worker
+(which `back` stops first) without touching the game. A game of that tag that runs and
+is not healthy may be in its own shutdown: read its log and status again. A game of
+that tag that is stopped was stopped by the run, and the advice is `back` again, or the
+start line of the tag it holds. Once the tag `back` returns to holds the container, a
+healthy one needs nothing (and a previous-tag record that still names it is reset with
+the printed line before `back` runs again), one not healthy is read again later, and
+one not running is started by its own tree's line.
 
 ### After a reboot
 

@@ -787,9 +787,22 @@ with the same `<id>`.
 ### Restore
 
 Run the set and the restore once on the chosen host before it takes anyone,
-while it holds no player's data. Stop the instance, then `backup` between two
-runs, exactly as "The alpha host" step 7 does, reading
-`A="$(dc ps -q instance)"`.
+while it holds no player's data. Stop the instance as a container, never by `stop`
+on its console: the production compose restarts the instance unless it was
+stopped, so a console `stop` exits 0 and is started again at once.
+
+```sh
+A="$(dc ps -q instance)"
+T1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+dc stop -t 300 instance
+docker wait "$A"
+docker logs --since "$T1" "$A" 2>&1 | grep -F 'Stopping other threads'
+```
+
+The pass is `0` from `docker wait` and the `Stopping other threads` line. Docker
+kills a game that has not stopped within 300 s, which shows as a missing line or
+a code that is not `0`, and is a stop. Then stop `backup` between two runs,
+exactly as "The alpha host" step 7 does.
 
 With both stopped, mark the instance's volume, take the set to be restored, and
 mark the volume again. This sets `SET` anew: the set restored is this one, not
@@ -1111,9 +1124,20 @@ riftal-pm#2258, comment 7222452543).
    INSTANCE_ADVERTISE=<the host's public IPv4 address>
    ```
 
-5. Stop the instance cleanly, as "The alpha host" step 7 does, reading
-   `A="$(dc ps -q instance)"`. Then run `T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` and
-   `dc up -d`, wait for `healthy`, and read LOADS and section 2's line again.
+5. Stop the instance as a container, never by `stop` on its console, which the
+   production compose starts again at once:
+
+   ```sh
+   A="$(dc ps -q instance)"
+   T1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   dc stop -t 300 instance
+   docker wait "$A"
+   docker logs --since "$T1" "$A" 2>&1 | grep -F 'Stopping other threads'
+   ```
+
+   The pass is `0` from `docker wait` and the `Stopping other threads` line.
+   Then run `T="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` and `dc up -d`, wait for
+   `healthy`, and read LOADS and section 2's line again.
 6. Before anyone else is let in, join signed in, with the released client, from
    a real device. If the join fails, remove both lines, stop and start the
    instance the same way, and the server does not open.

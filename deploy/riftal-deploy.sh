@@ -686,14 +686,39 @@ unlock_report() {
       else
         say "next: back. The new tag is not healthy and the previous tag was recorded before it started."
       fi ;;
-    back/*)
-      if [ "$CUR_TAG" = "$to_tag" ] && [ "$run" = true ] && [ "$h" = healthy ]; then
-        say "next: nothing. $to_tag, the tag back returns to, runs healthy."
-      elif [ -n "$to_tree" ]; then
-        say "next: this starts $to_tag, the tag back was returning to:"
-        say "    $(start_line "$to_tree")"
+    back/swap)
+      if [ -n "$to_tag" ] && [ "$CUR_TAG" = "$to_tag" ]; then
+        if [ "$run" = true ] && [ "$h" = healthy ]; then
+          say "next: nothing. $to_tag, the tag back returns to, runs healthy."
+          if [ "$(awk 'NR == 1 { print $1 }' "$STATE_DIR/previous" 2>/dev/null)" = "$CUR_TAG" ] && [ -n "$from_tree" ]; then
+            say "the previous-tag record still names $CUR_TAG, which now runs; this sets it back to $from_tag before back runs again:"
+            say "    printf '%s %s\\n' $from_tag $from_tree >$STATE_DIR/previous"
+          fi
+        elif [ "$run" = true ]; then
+          say "next: nothing yet. $to_tag was started and is not healthy; read status again in a minute, then its log."
+        elif [ -n "$to_tree" ]; then
+          say "next: $to_tag was created and is not running; this starts it:"
+          say "    $(start_line "$to_tree")"
+        else
+          say "no command is named: the lock records no target tree"
+        fi
+      elif [ "$run" = true ] && [ "$h" = healthy ]; then
+        say "next: nothing. The game was not swapped: $CUR_TAG, the tag back was leaving, runs healthy. back can be run again if it is still wanted."
+        say "back stops the feedback worker first; if it is down, this starts it and leaves the healthy game as it is:"
+        say "    $(start_line "$CUR_TREE")"
+      elif [ "$run" = true ]; then
+        say "next: nothing yet. The game was not swapped and is not healthy: it may be in its own shutdown. Read its log for 'Stopping other threads' and status again in a minute, then decide on back."
       else
-        say "no command is named: the lock records no target"
+        say "the run stopped the game and $to_tag never started; read the instance log for 'Stopping other threads'."
+        say "next: back, which finishes the way back with its backup wait and its backup stop. To start $CUR_TAG as it was instead:"
+        say "    $(start_line "$CUR_TREE")"
+      fi ;;
+    back/*)
+      if [ "$run" = true ]; then
+        say "next: nothing. back had stopped nothing and swapped nothing. back can be run again if it is still wanted."
+      else
+        say "next: the game is down and back had stopped nothing, so read the instance log; this starts $CUR_TAG as it was:"
+        say "    $(start_line "$CUR_TREE")"
       fi ;;
     *)
       say "no command is named: the lock records no step. Read status and the instance log." ;;

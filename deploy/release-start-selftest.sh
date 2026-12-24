@@ -548,7 +548,7 @@ else
 fi
 docker rm -v "$restartc" >/dev/null
 
-# The same SIGTERM under on-failure, which the production compose file had: the
+# The same SIGTERM under on-failure, the policy of the alpha compose file: the
 # instance exits 0 and is not started again.
 start_policy_instance on-failure
 if await_done "$restartc" 1 && docker exec "$restartc" sh -c 'kill -TERM 1'; then

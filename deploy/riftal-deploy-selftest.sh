@@ -475,8 +475,25 @@ case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" go watch; $NEW_ON" unlock
 check "unlock: cut off in the watch with a healthy new tag needs nothing" has "next: nothing\. The new tag runs healthy"
 case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go start' unlock
 check "unlock: cut off in start with the old tag still there does not suggest back" bash -c '! grep -q "next: back" "$1" && grep -q "never replaced $2" "$1"' _ "$FAKE/out" "$OLD"
+NO_NEW_TREE='! grep -q "release-$2" "$1"'
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" back begin' unlock
+check "unlock: back cut off before it swapped anything needs nothing and names no start" bash -c "grep -qz 'next: nothing\. back had stopped nothing' \"\$1\" && ! grep -q 'docker compose' \"\$1\"" _ "$FAKE/out"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" back begin; echo false >"$FAKE/inst/running"' unlock
+check "unlock: back cut off before it swapped, game down, starts the tag it was running" has "back had stopped nothing, so read the instance log; this starts $OLD as it was:.*    $UP_LINE"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" back swap' unlock
+check "unlock: back cut off in the swap with the tag it was leaving still healthy says nothing was swapped" has "The game was not swapped: $OLD, the tag back was leaving, runs healthy\. back can be run again"
+check "unlock: back cut off in the swap with the tag it was leaving healthy never names the other tree" bash -c "$NO_NEW_TREE" _ "$FAKE/out" "$NEW"
+case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" back swap; echo unhealthy >"$FAKE/ctl/health-$OLD"' unlock
+check "unlock: back cut off in the swap with the tag it was leaving unhealthy waits and reads the log" has "not healthy: it may be in its own shutdown.*Stopping other threads"
 case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" back swap; echo false >"$FAKE/inst/running"' unlock
-check "unlock: back cut off while the instance is down starts the tag back returns to" has "this starts $NEW, the tag back was returning to:.*    cd [^ ]+/release-$NEW && docker compose"
+check "unlock: back cut off in the swap with the game stopped says back, with no start of the other tree" has "the run stopped the game and $NEW never started.*next: back, which finishes the way back.*    $UP_LINE"
+check "unlock: back cut off in the swap with the game stopped never names the other tree" bash -c "$NO_NEW_TREE" _ "$FAKE/out" "$NEW"
+case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" back swap; $NEW_ON" unlock
+check "unlock: back cut off after the tag it returns to is healthy needs nothing" has "next: nothing\. $NEW, the tag back returns to, runs healthy"
+case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" back swap; $NEW_ON; echo \"$NEW \$FAKE/release-$NEW\" >\"\$FAKE/state/previous\"" unlock
+check "unlock: a previous-tag record that names the tag now running is reset before back runs again" has "record still names $NEW, which now runs.*printf '%s %s\\\\n' $OLD [^ ]+/old >[^ ]+/previous"
+case_ "lock_with \"\$(dead_pid)\" 1 \"\$BOOT_NOW\" back swap; $NEW_ON; echo false >\"\$FAKE/inst/running\"" unlock
+check "unlock: back cut off while the tag it returns to is down starts it" has "$NEW was created and is not running; this starts it:.*    cd [^ ]+/release-$NEW && docker compose"
 case_ 'lock_with "$(dead_pid)" 1 "$BOOT_NOW" go wait' unlock
 check "unlock: a real go after an unlock takes the lock again" bash -c 'PATH="$1/bin:$PATH" RIFTAL_DEPLOY_STATE="$2/state" bash "$3" plan "$4" >/dev/null 2>&1' _ "$W" "$FAKE" "$SCRIPT" "$NEW"
 case_ 'mkdir "$FAKE/state/lock"; echo 1 >"$FAKE/state/lock/pid"; start_live; echo "$LIVE" >"$FAKE/state/lock/pid"' "go $NEW"
