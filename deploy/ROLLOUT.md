@@ -1116,7 +1116,9 @@ from a tree `NEW`: a tarball of this repository at the commit that pins that tag
 extracted beside `OLD`, with its `release` directory of images inside it. It has not
 run on the live host. The steps run after Nasir's typed yes, over ssh as the service
 user of rootless Docker, and nothing here uses `--remove-orphans` or restarts Docker.
-The instance is stopped only by `stop` on its stdin, and never killed.
+The instance is stopped only by `docker compose stop -t 300 instance`, and never
+killed. A `stop` typed on its console exits 0 and, under the instance's
+`restart: unless-stopped`, would be started again at once.
 
 What changes is riftal-game `0342eaa345005a639054c7a30cf1e3cd3e1ca702`
 (riftal-game#2433 and #2434), in the `RiftalFeedback` and `RiftalEffects` plugins:
@@ -1205,7 +1207,7 @@ dcf() { dc -f deploy/production/feedback.compose.yaml "$@"; }
    ```sh
    A="$(dc ps -q instance)"
    T1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-   printf 'stop\n' | docker attach --sig-proxy=false "$A"
+   dc stop -t 300 instance
    docker wait "$A"
    docker logs --since "$T1" "$A" 2>&1 | grep -F 'Stopping other threads'
    dc logs --no-color --tail 3 backup
@@ -1322,7 +1324,7 @@ step after 2:
 cd "$NEW"
 dcf stop feedback
 A="$(dcf ps -q instance)"
-printf 'stop\n' | docker attach --sig-proxy=false "$A"
+dcf stop -t 300 instance
 docker wait "$A"
 dcf logs --no-color --tail 3 backup
 ```
@@ -1375,18 +1377,26 @@ tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home)
   there whose name cannot be read. `go` takes GREEN only.
 - `go <tag>`: lock, plan, an empty server (60 seconds at zero, 30 minutes at
   most; `--now` says one chat line and waits 60 seconds), custody check, worker
-  stopped, game stopped by `stop`, one set, grants check, migrate, start, health,
-  boot checks, worker, five minutes of watching. A dev plugin in the boot log
-  fails the boot checks.
+  stopped, game stopped as a container (`docker compose stop -t 300`, exit 0 and
+  the `Stopping other threads` line), one set, grants check, migrate, start,
+  health, boot checks, worker, five minutes of watching. A dev plugin in the boot
+  log fails the boot checks.
 - `back`: the previous tag, GREEN only.
+- `unlock`: see "A deploy that was cut off", below.
+
+The compose file of a release that moves the instance from `on-failure` to
+`unless-stopped` differs beyond the tag, so `plan` classes that release RED and
+`go` refuses it: the update is by hand, as in "This update on the live host". Install
+this script on the host before it, since the script of the old tree stops the game
+by its console, which the new policy restarts at once.
 
 Run it detached (`tmux`): a dropped ssh session between the stop and the start would
 leave the game down. Players on is the larger of the status answer and the log's joins
 less leaves, and no answer counts as one. Someone who joins and drops before spawning
 leaves a join and no leave, so the count stays at one until a restart. A new tag that
 fails its boot checks goes back once by itself if nobody has joined. Its container is
-stopped as a container, since a crashed one cannot hear `stop`: Docker kills a game
-that has not stopped within 120 seconds, its unsaved progress is lost, and one line
+stopped with a 120 second wait, since a crashed one saves nothing: Docker kills a game
+that has not stopped within the wait, its unsaved progress is lost, and one line
 says when the log holds no `Stopping other threads`. A game that will not stop cleanly
 in `go`, no complete set or a refused grants check starts the old tag again once. A
 failed migration is left as it is, with no start and no restore; the message gives the
@@ -1395,3 +1405,39 @@ migration that fails partway"), and `back` is not that command. After a join, or
 failed worker, it stops and says so. It never removes a volume, uses `--remove-orphans`,
 restarts Docker or uses sudo, kills the running game before the swap, and a killed run
 keeps its lock.
+
+### A deploy that was cut off
+
+A `go` or `back` killed midway (the ssh session, `kill -9`, a power loss) keeps its
+lock, and both refuse while it is there. `riftal-deploy.sh unlock` removes it only
+when the process that took it is gone: the lock records the pid, the process's start
+time and the boot it ran in, so a reused pid, in the same boot or after a reboot,
+does not hold it. A lock from an older run holds only a pid, and a live pid then
+holds it. It also refuses while a one-off container of the project runs (a `migrate`
+or `backup` the run left), naming it. Then it says the step the run reached, which
+tag the instance container holds, whether it runs and is healthy, and the one command
+that follows: nothing, the `up -d mysql backup instance feedback` line of the right
+tree, or `back`. `back` is named only once the new tag has been started, since the
+previous tag is recorded just before that. After a failed or unfinished `migrate` it
+keeps the advice of "A migration that fails partway".
+
+### After a reboot
+
+The instance runs with `restart: unless-stopped`, so after a clean host reboot
+Docker starts MySQL, the backup, the worker and the game again by itself. The game
+waits up to 180 seconds for MySQL's port before it starts, since `depends_on` is not
+honoured at boot (`RIFTAL_DB_WAIT_SECONDS`), and a start the engine repeats three
+times under 120 seconds apart is still parked by the boot gate. Check, in order:
+`docker ps` shows the four, `docker inspect --format '{{.State.Health.Status}}'` on the
+instance reads `healthy`, and its log holds `Done (`. A container an operator
+stopped, with `docker stop` or `docker compose stop`, stays down; start it with the
+`up -d mysql backup instance feedback` line. A parked game reads `unhealthy` and its
+log holds `RIFTAL BOOT LOOP`: find what refused each start, then
+`docker restart` it. Stop the game on purpose only with `docker compose stop -t 300
+instance`: `stop` on the console exits 0 and is started again at once.
+
+`release-start-selftest.sh` proves the policy on throwaway containers of the real
+release image: SIGTERM to PID 1 exits 0 after a save and the engine starts the game
+again, `docker stop` leaves it down, and `on-failure` leaves it down after the same
+SIGTERM. It does not prove a real host reboot, the rootless Docker's own start at
+boot (`systemctl --user` linger), or MySQL's recovery time.

@@ -765,9 +765,13 @@ interval later has logged its own `complete at /backups/<ts>` line. Any `failed`
 line after the first run is a finding. Nothing alerts on one, and the sets are
 on the same host's disk as the data, so they do not survive its loss.
 
-No staging run waits an interval or reboots. The release run shows the first run
-alone, in the lines under Bring-up above, so the later run and the return after
-a reboot are first seen on the host.
+No staging run waits an interval or reboots a host. The release run shows the first
+run alone, in the lines under Bring-up above, so the later run and the return after
+a real reboot are first seen on the host. For the production instance, which runs
+`restart: unless-stopped` (`ROLLOUT.md`, "After a reboot"), `release-start-selftest.sh`
+shows the engine's decision on throwaway containers: SIGTERM to PID 1 exits 0 and the
+game is started again, and an operator's stop leaves it down. It reboots nothing. The
+alpha instance below keeps `on-failure` and is not covered by it.
 
 ### A set while the instance runs
 
