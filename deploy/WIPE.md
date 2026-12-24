@@ -161,13 +161,15 @@ and starting a new id list at a wipe is a decision, not a step here.
 3. **Back up.** One `backup.sh` run as in `README.md`. Note the set directory
    it prints as `backup <ts>: complete at <set>`. It is the rollback, and
    `wipe.sh` refuses without it. Retention prunes it in the run that leaves
-   `BACKUP_RETENTION` newer sets. With `backup` stopped from step 2, the
-   first of those is the run step 7 starts, so the set is gone
+   `BACKUP_RETENTION` newer sets, unless it is the newest set of its UTC day
+   and that day is one of the last `BACKUP_RETENTION_DAYS` (`README.md`,
+   Retention). With `backup` stopped from step 2, the first of those newer sets
+   is the run step 7 starts, so the set is gone no sooner than
    `BACKUP_RETENTION - 1` intervals after step 7: 9 x 21600 s, 54 hours or
    about 2.25 days, at the defaults (`../images/compose.yaml`). Any other
-   `backup.sh` run into the same `BACKUP_ROOT` brings that forward. If it
-   must be kept longer, copy it out of `BACKUP_ROOT` before step 7, and where
-   to is Nasir's call.
+   `backup.sh` run into the same `BACKUP_ROOT` brings that forward, and the
+   day's newest-set rule is no promise. If it must be kept longer, copy it out
+   of `BACKUP_ROOT` before step 7, and where to is Nasir's call.
 4. **Wipe.** `wipe.sh`, below, with the database named twice, the set from
    step 3, and every instance volume mounted read-write under `WORLDS_DIR`
    by the same names the `backup` service mounts them by. Every check, on

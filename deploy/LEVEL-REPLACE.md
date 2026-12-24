@@ -151,8 +151,10 @@ stopped at the `manifest.txt` line. Fix the cause and run step 2 again, or go to
 then step 6. Nothing stands in for the set: not the build volume, not `.replaced-`.
 
 Retention prunes the set `BACKUP_RETENTION - 1` intervals after step 6: 54 hours at the
-defaults (`WIPE.md` step 3), sooner with any other run into the same `BACKUP_ROOT`. A
-window that could outlast that copies the set out first, to where Nasir says.
+defaults (`WIPE.md` step 3), sooner with any other run into the same `BACKUP_ROOT`. It
+can stay longer when it is the newest set of its UTC day (`README.md`, Retention), which
+is no promise. A window that could outlast 54 hours copies the set out first, to where
+Nasir says.
 
 ### 3. Swap the folder
 

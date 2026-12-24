@@ -50,3 +50,8 @@ services:
     stop_grace_period: 30s
     mem_limit: 512M
     cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
