@@ -154,6 +154,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/alpha-selftest.sh deploy/alpha-selftest-lib.sh deploy/alpha-selftest-lib-selftest.sh
   deploy/secrets-check.sh deploy/secrets-selftest.sh
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
+  deploy/retention-selftest.sh
   deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
   deploy/riftal-deploy-selftest.sh deploy/deploy-rehearsal.sh deploy/deploy-rehearsal-selftest.sh
   deploy/riftal-watch-selftest.sh

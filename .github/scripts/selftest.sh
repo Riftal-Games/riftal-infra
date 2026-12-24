@@ -363,7 +363,7 @@ expect_install_hadolint() {
   bad_sha="0${good_sha#?}"
   [ "$bad_sha" = "$good_sha" ] && bad_sha="1${good_sha#?}"
   run_install() {
-    PATH="$scratch/shim:$PATH" RUNNER_TEMP="$scratch/$2" GITHUB_ENV="$scratch/$2.env" \
+    PATH="$scratch/shim:$PATH" RUNNER_TEMP="$scratch/$2" GITHUB_ENV="$scratch/$2.env" RUNNER_TOOL_CACHE="$scratch/tools" \
       HADOLINT_URL="file://$stub" HADOLINT_SHA256="$1" \
       bash "$INSTALL_HADOLINT" 2>&1
   }

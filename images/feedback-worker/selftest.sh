@@ -3,7 +3,8 @@
 # riftal-game's real migrations, grants, texts and numbers.
 #   selftest.sh <riftal-game with the migrations> <riftal-game with feedback/>
 #
-# Composer runs in a container that can reach the internet. MySQL, the worker
+# Composer runs in a container that can reach the internet, unless CI has put
+# its packages in RIFTAL_COMPOSER_CACHE. MySQL, the worker
 # and its stand-in API share one network namespace that holds a loopback and
 # nothing else, so no test can reach api.anthropic.com or Discord.
 set -euo pipefail
@@ -39,9 +40,17 @@ cp -r "$texts" "$work/feedback"
 curl -fsSLo "$work/composer.phar" "https://getcomposer.org/download/$COMPOSER_VERSION/composer.phar"
 printf '%s  %s\n' "$COMPOSER_SHA256" "$work/composer.phar" | sha256sum -c -
 
+# Set by .github/scripts/ci-composer-cache.sh, whose folder holds every package
+# in composer.lock, so Composer then gets no network.
+network=()
+if [ -n "${RIFTAL_COMPOSER_CACHE:-}" ]; then
+  cp -R "$RIFTAL_COMPOSER_CACHE/." "$work/cache/"
+  network=(--network none)
+fi
+
 # As the runner's own user, which has to remove what this writes.
 build() {
-  docker run --rm -m 1g --cpus 2 -e COMPOSER_MAX_PARALLEL_HTTP=3 -e COMPOSER_CACHE_DIR=/work/cache --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work/worker \
+  docker run --rm "${network[@]}" -m 1g --cpus 2 -e COMPOSER_MAX_PARALLEL_HTTP=3 -e COMPOSER_CACHE_DIR=/work/cache --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work/worker \
     --entrypoint php "$CORE_IMAGE" "$@"
 }
 build /work/composer.phar validate --strict

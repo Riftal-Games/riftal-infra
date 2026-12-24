@@ -52,6 +52,11 @@ services:
     restart: unless-stopped
     mem_limit: 2G
     cpus: 2
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   instance:
     image: riftal/pocketmine-mp:2026-12-15-corecc65a7f-game0342eaa-infrae425234
@@ -94,6 +99,11 @@ services:
     stop_grace_period: 60s
     mem_limit: 4G
     cpus: 4
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"
 
   backup:
     image: riftal/backup:2026-12-15-corecc65a7f-game0342eaa-infrae425234
@@ -104,6 +114,7 @@ services:
       MYSQL_PASSWORD: ${RIFTAL_DB_PASSWORD_BACKUP:?set it in the env file}
       MYSQL_DATABASE: riftal_alpha
       BACKUP_RETENTION: ${BACKUP_RETENTION:-10}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
       PARTIAL_MAX_AGE_MINUTES: ${PARTIAL_MAX_AGE_MINUTES:-360}
       LOCK_MAX_AGE_MINUTES: ${LOCK_MAX_AGE_MINUTES:-90}
@@ -122,6 +133,11 @@ services:
     restart: unless-stopped
     mem_limit: 1G
     cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   migrate:
     image: riftal/backup:2026-12-15-corecc65a7f-game0342eaa-infrae425234
@@ -154,3 +170,8 @@ services:
         condition: service_healthy
     mem_limit: 1G
     cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

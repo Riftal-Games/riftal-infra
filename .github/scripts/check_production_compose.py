@@ -49,6 +49,10 @@ which address and with which flags is check_port_policy.py --production's.
                                   instances/<id>/image records
   PRODUCTION_MIGRATE_PROFILE      migrate is not under profiles: [ops] alone,
                                   so `up` would run it
+  PRODUCTION_LOG_LIMITS           mysql, instance, backup or migrate has no
+                                  logging: with the json-file or local driver
+                                  and a literal max-size and max-file, so its
+                                  log can grow until the disk is full
   PRODUCTION_BACKUP_WIRING        no coordinated set could be taken on a
                                   schedule: the instance's /data volume is not
                                   at /worlds/<volume>:ro in backup, no named
@@ -92,7 +96,7 @@ four-service rule above. It defines the feedback worker and nothing else
   FEEDBACK_KEY                    a key of the service outside the closed list:
                                   image, command, user, environment, volumes,
                                   healthcheck, restart, stop_grace_period,
-                                  mem_limit, cpus
+                                  mem_limit, cpus, logging
   FEEDBACK_IMAGE                  not the literal image of the instance in
                                   compose.yaml
   FEEDBACK_COMMAND                not the worker's script
@@ -100,6 +104,7 @@ four-service rule above. It defines the feedback worker and nothing else
   FEEDBACK_RESTART                not unless-stopped
   FEEDBACK_STOP_GRACE             stop_grace_period not 30s
   FEEDBACK_LIMITS                 no literal memory or CPU limit
+  FEEDBACK_LOG_LIMITS             the same rule as PRODUCTION_LOG_LIMITS
   FEEDBACK_HEALTHCHECK            not disabled
   FEEDBACK_ENVIRONMENT            a name or value other than the database's
                                   host, port, schema and login, a stop grace of
@@ -192,6 +197,7 @@ WORKER_KEYS = (
     "stop_grace_period",
     "mem_limit",
     "cpus",
+    "logging",
 )
 WORKER_VOLUMES = (
     {
@@ -212,14 +218,14 @@ CUSTODY_WEBHOOK = "RIFTAL_CUSTODY_WEBHOOK_URL"
 # and volumes_from among them, could bring the secrets folder in.
 SERVICE_KEYS = {
     "mysql": ("image", "build", "command", "entrypoint", "healthcheck", "environment",
-              "ports", "volumes", "restart", "mem_limit", "cpus"),
+              "ports", "volumes", "restart", "mem_limit", "cpus", "logging"),
     "instance": ("image", "build", "command", "entrypoint", "healthcheck", "volumes_from",
                  "env_file", "environment", "ports", "volumes", "depends_on", "stdin_open",
-                 "restart", "stop_grace_period", "mem_limit", "cpus"),
+                 "restart", "stop_grace_period", "mem_limit", "cpus", "logging"),
     "backup": ("image", "build", "environment", "ports", "volumes", "depends_on",
-               "restart", "mem_limit", "cpus"),
+               "restart", "mem_limit", "cpus", "logging"),
     "migrate": ("image", "build", "command", "environment", "ports", "profiles",
-                "depends_on", "mem_limit", "cpus"),
+                "depends_on", "mem_limit", "cpus", "logging"),
 }
 
 
@@ -456,6 +462,24 @@ def literal_limit(value):
         return False
 
 
+def log_limited(service):
+    """True when logging: names a rotating driver and literal size and count limits."""
+    logging = service.get("logging")
+    if not isinstance(logging, dict) or logging.get("driver") not in ("json-file", "local"):
+        return False
+    options = logging.get("options")
+    if not isinstance(options, dict):
+        return False
+    size, count = options.get("max-size"), options.get("max-file")
+    return (
+        isinstance(size, str)
+        and re.fullmatch(r"[1-9][0-9]*[kmg]", size) is not None
+        and isinstance(count, (str, int))
+        and not isinstance(count, bool)
+        and re.fullmatch(r"[1-9][0-9]*", str(count)) is not None
+    )
+
+
 def lint_overlay(path, document, findings):
     """feedback.compose.yaml: the feedback worker, as ADR 067 item 4 lists it."""
 
@@ -506,6 +530,8 @@ def lint_overlay(path, document, findings):
         add("FEEDBACK_STOP_GRACE", where, "stop_grace_period is not 30s.")
     if not (literal_limit(worker.get("mem_limit")) and literal_limit(worker.get("cpus"))):
         add("FEEDBACK_LIMITS", where, "mem_limit and cpus are not both literal and above zero.")
+    if not log_limited(worker):
+        add("FEEDBACK_LOG_LIMITS", where, "has no logging: with a rotating driver and literal max-size and max-file.")
     if worker.get("healthcheck") != {"disable": True}:
         add(
             "FEEDBACK_HEALTHCHECK",
@@ -576,6 +602,12 @@ def lint(path, root, document, findings):
     not_external = set()
     for name, service in services.items():
         where = f"services.{name}"
+        if name in SERVICES and not log_limited(service):
+            add(
+                "PRODUCTION_LOG_LIMITS",
+                where,
+                "has no logging: with the json-file or local driver and a literal max-size and max-file.",
+            )
         if "build" in service:
             add("PRODUCTION_BUILD_KEY", where, "a build: key. An image is pulled.")
         for mount in mounts(service):
