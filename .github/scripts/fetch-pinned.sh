@@ -3,16 +3,18 @@
 #
 # Puts the file with that SHA-256 at <file>, from the copy this runner keeps
 # between runs or else from <url>. The kept copy is checked on every use, and
-# moved into place in one step after its first check. A download that was cut
-# off stays beside it as <sha256>.part, and the next try or the next run goes on
-# from there: on a slow line one run may not be long enough for the file.
+# moved into place in one step after its first check. Its name holds the address
+# as well as the SHA-256: a new version pinned with the old SHA-256 has to fail
+# here, as it would where nothing is kept. A download that was cut off stays
+# beside it as a .part file, and the next try or the next run goes on from
+# there: on a slow line one run may not be long enough for the file.
 set -euo pipefail
 
 url="${1:?usage: fetch-pinned.sh <url> <sha256> <file>}"
 sha="${2:?usage: fetch-pinned.sh <url> <sha256> <file>}"
 file="${3:?usage: fetch-pinned.sh <url> <sha256> <file>}"
 store="${RUNNER_TOOL_CACHE:?RUNNER_TOOL_CACHE must name the folder this runner keeps}/riftal-downloads"
-kept="$store/$sha"
+kept="$store/$(printf '%s' "$url" | sha256sum | cut -d' ' -f1)-$sha"
 part="$kept.part"
 
 # Checks the copy at <file>, the one the caller goes on to use.

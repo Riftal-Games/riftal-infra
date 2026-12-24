@@ -10,7 +10,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 passes=0
 failures=0
-expected=22
+expected=23
 # $1 what must hold, then a command.
 check() {
   local name="$1"
@@ -59,7 +59,7 @@ export PATH="$work/bin:$PATH"
 printf 'the pinned file\n' >"$FAKE/body"
 sha="$(sha256sum "$FAKE/body" | cut -d' ' -f1)"
 url=https://example.invalid/tool
-kept="$RUNNER_TOOL_CACHE/riftal-downloads/$sha"
+kept="$RUNNER_TOOL_CACHE/riftal-downloads/$(printf '%s' "$url" | sha256sum | cut -d' ' -f1)-$sha"
 # $@ the plan. Fetches to $work/got, which starts missing.
 fetch() {
   printf '%s\n' "$@" >"$FAKE/plan"
@@ -88,6 +88,8 @@ fetch whole
 check "the next run goes on from the part that is there" got 1
 fetch whole
 check "a kept file is used without the network" got 0
+url="$url-2.0" fetch whole
+check "a file kept under one address is downloaded for another" calls 1
 printf 'x' >>"$kept"
 fetch whole
 check "a damaged kept file is fetched again" got 1
