@@ -34,6 +34,10 @@ MYSQL_DATABASE="${MYSQL_DATABASE:?MYSQL_DATABASE is required}"
 BACKUP_ROOT="${BACKUP_ROOT:-/backups}"
 WORLDS_DIR="${WORLDS_DIR:-/worlds}"
 BACKUP_RETENTION="${BACKUP_RETENTION:-10}"
+# Also one set for each of the last BACKUP_RETENTION_DAYS UTC days, so a day with
+# many sets (each deploy takes one) cannot push every older day out. 0 keeps the
+# newest BACKUP_RETENTION and nothing else.
+BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 PARTIAL_MAX_AGE_MINUTES="${PARTIAL_MAX_AGE_MINUTES:-360}"
 LOCK_MAX_AGE_MINUTES="${LOCK_MAX_AGE_MINUTES:-90}"
 CAPTURE_DIR="${CAPTURE_DIR:-/capture}"
@@ -61,6 +65,9 @@ fail() {
   && [ "$CAPTURE_FENCE_MAX_SECONDS" -gt "$CAPTURE_HOLD_MAX_SECONDS" ] \
   && [ "$CAPTURE_FENCE_MAX_SECONDS" -le 3600 ]; } \
   || fail "CAPTURE_FENCE_MAX_SECONDS '$CAPTURE_FENCE_MAX_SECONDS' must be above CAPTURE_HOLD_MAX_SECONDS ($CAPTURE_HOLD_MAX_SECONDS) and at most 3600"
+
+{ [[ "$BACKUP_RETENTION" =~ ^[0-9]+$ ]] && [[ "$BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]]; } \
+  || fail "BACKUP_RETENTION '$BACKUP_RETENTION' and BACKUP_RETENTION_DAYS '$BACKUP_RETENTION_DAYS' must be whole numbers"
 
 # Set before the trap below can possibly fire, since `set -u` turns a
 # reference to an unset variable into its own error. Flipped to 1 only once
@@ -555,7 +562,42 @@ lower_fence
 mv "$tmp_dir" "$set_dir"
 echo "backup $ts: complete at $set_dir"
 
+# retention begin
+# $1 how many of the newest sets to keep, $2 how many UTC days also keep one set,
+# $3 today as YYYYMMDD. Reads set names, oldest first, and prints the ones to
+# remove. A day keeps its newest set, so a day is never emptied by later runs: its
+# newest set is only replaced by a newer one. With $2 above 0 a name that is not a
+# set's timestamp is neither counted nor printed; with 0 every name counts as a set.
+retention_prune() {
+  local keep="$1" days="$2" today="$3" cutoff="" name day n i
+  local -a sets=()
+  local -A seen_day=() kept=()
+  if [ "$days" -gt 0 ]; then
+    cutoff="$(date -u -d "${today:0:4}-${today:4:2}-${today:6:2} -$((days - 1)) days" +%Y%m%d)" || return 1
+  fi
+  while IFS= read -r name; do
+    if [ "$days" -eq 0 ] || [[ "$name" =~ ^[0-9]{8}T[0-9]{6}[0-9]*Z$ ]]; then sets+=("$name"); fi
+  done
+  n=${#sets[@]}
+  for ((i = n - 1; i >= 0; i--)); do
+    name="${sets[i]}"
+    if [ $((n - i)) -le "$keep" ]; then kept[$name]=1; fi
+    if [ "$days" -gt 0 ]; then
+      day="${name:0:8}"
+      if [ -z "${seen_day[$day]:-}" ]; then
+        seen_day[$day]=1
+        if [ "$day" -ge "$cutoff" ]; then kept[$name]=1; fi
+      fi
+    fi
+  done
+  for name in "${sets[@]}"; do
+    if [ -z "${kept[$name]:-}" ]; then printf '%s\n' "$name"; fi
+  done
+}
+# retention end
+
 echo "backup $ts: applying retention, keeping the last $BACKUP_RETENTION"
+echo "backup $ts: and one set a day for the last $BACKUP_RETENTION_DAYS days"
 # A `.partial` directory is never a backup, complete or not: this run's own
 # has already been renamed away by the `mv` above, so anything still named
 # `.partial` here is a stale leftover from a run that never reached that
@@ -574,12 +616,10 @@ echo "backup $ts: applying retention, keeping the last $BACKUP_RETENTION"
 # that directory (riftal-infra#175). It is swept above on the next successful
 # lock acquisition, but until then it is never a backup, and left uncounted
 # here for the same reason `.partial` is.
-mapfile -t existing < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d \
-  -not -name '*.partial' -not -name '.lock' -not -name '.lock.discard.*' | sort)
-excess=$(( ${#existing[@]} - BACKUP_RETENTION ))
-if [ "$excess" -gt 0 ]; then
-  for old in "${existing[@]:0:excess}"; do
-    echo "backup $ts: pruning $old"
-    rm -rf "$old"
-  done
-fi
+mapfile -t doomed < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d \
+  -not -name '*.partial' -not -name '.lock' -not -name '.lock.discard.*' -printf '%f\n' \
+  | LC_ALL=C sort | retention_prune "$BACKUP_RETENTION" "$BACKUP_RETENTION_DAYS" "${ts:0:8}")
+for old in "${doomed[@]}"; do
+  echo "backup $ts: pruning $BACKUP_ROOT/$old"
+  rm -rf "${BACKUP_ROOT:?}/$old"
+done
