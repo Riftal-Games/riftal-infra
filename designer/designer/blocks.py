@@ -179,6 +179,25 @@ def is_tall_floor(name: str) -> bool:
     return base.endswith(TALL_FLOOR_SUFFIXES)
 
 
+# Collision boxes that end below the top of their block, in blocks, from the core's class for each; ``box_top`` has those a state sets.
+LOW_TOPS = {"bed": 9 / 16, "chest": 0.95, "enchanting_table": 0.75, "lectern": 0.9, "farmland": 15 / 16, "grass_path": 15 / 16}
+
+
+def box_top(name: str) -> float:
+    """How high above the bottom of the block feet rest on it, in blocks: 0 with no collision box, a stair at its higher half."""
+    base, states = parse_name(name)
+    base = base.rpartition(":")[2]
+    if base in ("lantern", "soul_lantern"):
+        return (10 if states.get("hanging") == "true" else 8) / 16
+    if base == "snow_layer" and states.get("height", "0").isdigit():
+        return int(states.get("height", "0")) / 8
+    if base.endswith("carpet"):
+        return 1 / 16
+    if base.endswith("_slab") and "double" not in base and states.get("minecraft:vertical_half") != "top":
+        return 0.5
+    return 1.5 if is_tall_floor(name) else LOW_TOPS.get(base, float(classify(name) == BlockClass.SOLID))
+
+
 def is_unmapped(name: str) -> bool:
     """A block the core could not map, which classes SOLID but may be anything in the world."""
     return parse_name(name)[0] == UNMAPPED

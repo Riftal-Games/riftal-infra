@@ -1,0 +1,14 @@
+[
+  {
+    "reason": "The forecourt's farm doorway was bricked up when the old farm went out of use (#1765); the index still names it because the shipped mines config does.",
+    "found": ["unreachable 2 at 22 65 172, dcbf71e1bf8e"]
+  },
+  {
+    "reason": "The braces under the farm shelf, which specs/pit_farm.json builds on purpose; each slopes two blocks out at some steps, so its pieces do not touch.",
+    "found": [
+      "floating 12 at -27 216 142, 4b03de4acf78", "floating 12 at 27 216 142, 0ce025018a4b", "floating 8 at -33 215 140, d6021a41c1c0",
+      "floating 8 at 33 215 140, c0b04a2fc899", "floating 8 at -33 219 145, b59bb202ac11", "floating 8 at 33 219 145, 03b8b281e9e4",
+      "floating 6 at -39 212 135, fedb80e16fc8", "floating 6 at 39 212 135, 5edb82dc4460", "floating 6 at -39 215 139, dc26b9e66aff", "floating 6 at 39 215 139, 96600dc96988",
+      "floating 6 at -39 220 146, 35c5d2124ff7", "floating 6 at 39 220 146, e45db7ee2c0f", "floating 4 at -39 218 143, c7d57bf828ac", "floating 4 at 39 218 143, b66b7e7ea1d9"]
+  }
+]
