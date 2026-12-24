@@ -1415,6 +1415,105 @@ outcome on the action bar. A restore of the set from step 2 is only for damaged 
 and only until the first player has joined; after that it is Nasir's call (When a
 restore is a rollback).
 
+## Watching the host, `riftal-watch.sh`: not yet applied on the live host
+
+`deploy/riftal-watch.sh` is one check, run every minute by a systemd user timer as the
+service user that runs `riftal-deploy.sh` (riftal-infra#1885). It runs on the host and
+not in a container, since no container is given the Docker socket. It posts to the alert
+webhook the feedback worker already uses, one message when a condition starts and one
+when it ends, never a stream:
+
+| Condition | Starts when | Ends when |
+|---|---|---|
+| game | the instance container is missing, stopped, `starting` or `unhealthy` for 5 minutes, or Docker does not answer for 5 minutes | it is `healthy` |
+| backup | no complete set exists, or the newest is older than two `BACKUP_INTERVAL_SECONDS` (read from the backup container, else 21600) | a newer complete set exists |
+| disk | free space where Docker keeps its data is under 10 GiB | it is back at 12 GiB |
+
+A `.partial` and the `.lock*` folders are no set. The 10 GiB is chosen, not measured: a
+release fetch lands two images, a set needs room for its dump and its world copies and
+the binary log keeps growing, so it leaves days to act. The 2 GiB between start and
+end stops a value that hovers at the limit from alternating. A post that fails is
+recorded as sent only after the webhook answers 2xx, so the next run tries again; a
+start that was never delivered and is already over sends nothing. The texts hold no
+address, token, player name, host name or path, and mention nobody:
+
+- `Riftal alert: the game server has not been healthy for 5 minutes (<reason>).`, with
+  reason one of `the container is missing`, `there is not exactly one instance
+  container`, `the container is stopped`, `it is still starting`, `its health check
+  fails`, `Docker does not answer`
+- `Riftal alert over: the game server is healthy again.`
+- `Riftal alert: the newest complete backup set is more than <N> hours old.` and
+  `Riftal alert: there is no complete backup set.`
+- `Riftal alert over: a new complete backup set exists.`
+- `Riftal alert: free disk space for the containers is under 10 GB.` and
+  `Riftal alert over: free disk space is back above 12 GB.`
+
+**A planned deploy does not page.** While `riftal-deploy.sh`'s lock is held by a live
+process, the game condition waits, for at most 45 minutes of the game being down. A
+lock that records a start time and a boot is held only by that very process; a lock
+with a pid alone is held by any live process of it. A stuck deploy still alerts at 45
+minutes, and a lock left by a killed run never waits.
+
+**The webhook.** It is `alert_webhook` in `/etc/riftal/production/feedback`, owned by
+container uid 1000, which the service user cannot open (`GO-LIVE.md`, the feedback
+step). The watch reads, in order: `~/.riftal-watch/alert_webhook`, a copy the owner
+places once, which is the only source that works while Docker is down; and, when Docker
+answers and that file is absent, a one-off `riftal/backup` container run as 1000:1000
+that prints it. With Docker down and no own copy the watch cannot post and logs `the
+alert webhook cannot be read now` once, so the owner's copy is what keeps "Docker is
+down" from being silent. The address is accepted only in the form `Webhook.php` accepts,
+is held in a variable and goes to curl on its stdin (`--config -`), so it is on no
+command line, in no `ps`, `docker inspect`, log or message. With no webhook the log
+holds `no alert webhook is set, so no alert can be posted` once, and again only after
+it was set and went. Every docker and curl call has a timeout, and a run that finds
+another live run does nothing.
+
+Install, not yet done; the owner does it on the host, in the service user's own shell:
+
+```sh
+install -d -m 0700 ~/.riftal-watch
+install -m 0755 deploy/riftal-watch.sh ~/riftal-watch.sh
+read -rsp 'value: ' V; (umask 077; printf %s "$V" >~/.riftal-watch/alert_webhook); unset V
+mkdir -p ~/.config/systemd/user
+```
+
+`~/.config/systemd/user/riftal-watch.service`, with `DOCKER_HOST` set to the service
+user's rootless Docker socket, which a user unit does not inherit:
+
+```ini
+[Unit]
+Description=Riftal host watch, one check
+
+[Service]
+Type=oneshot
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=%h/riftal-watch.sh
+TimeoutStartSec=300
+```
+
+`~/.config/systemd/user/riftal-watch.timer`, then `systemctl --user daemon-reload` and
+`systemctl --user enable --now riftal-watch.timer`; lingering is already on for rootless
+Docker:
+
+```ini
+[Unit]
+Description=Riftal host watch, every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+```
+
+The proof that posting works is one run with a limit no host can meet:
+`RIFTAL_WATCH_DISK_MIN_MB=99999999 ~/riftal-watch.sh` posts the disk start, and the
+next timer run posts its end. Read the log with `journalctl --user -u riftal-watch`.
+The self-test is `deploy/riftal-watch-selftest.sh`, run in CI with a fake docker, curl,
+df and clock. Nothing has run on the live host.
+
 ## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
 
 `deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one

@@ -762,8 +762,10 @@ dc logs --no-color backup | grep -E 'complete at /backups/|backup-loop: run at'
 The first prints `running unless-stopped`. The first run races the instance's
 boot, as in "The alpha host" step 5. The schedule is confirmed when a run one
 interval later has logged its own `complete at /backups/<ts>` line. Any `failed`
-line after the first run is a finding. Nothing alerts on one, and the sets are
-on the same host's disk as the data, so they do not survive its loss.
+line after the first run is a finding. Nothing alerts on one run alone; once
+`riftal-watch.sh` is installed (`ROLLOUT.md`, "Watching the host") it alerts when
+no complete set is newer than two intervals. The sets are on the same host's disk
+as the data, so they do not survive its loss.
 
 No staging run waits an interval or reboots a host. The release run shows the first
 run alone, in the lines under Bring-up above, so the later run and the return after

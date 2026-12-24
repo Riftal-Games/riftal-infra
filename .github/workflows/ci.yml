@@ -148,6 +148,10 @@ jobs:
       - name: Host deployer rehearsal self-test
         run: bash deploy/deploy-rehearsal-selftest.sh
 
+      # A fake docker, curl, df and clock, so no daemon and no network are involved.
+      - name: Host watch self-test
+        run: bash deploy/riftal-watch-selftest.sh
+
       # A fake docker and a fake curl, so no daemon and no network are involved.
       - name: Registry push self-test
         run: bash deploy/registry-push-selftest.sh
