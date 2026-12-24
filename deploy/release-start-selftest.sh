@@ -17,10 +17,18 @@
 # command's roster names RiftalDevBots.php, when a phar or a script under a
 # release name declares a dev plugin's name, and when a phar cannot be read. A
 # booted instance reads healthy, and a refused boot
-# under restart: on-failure parks after its third start, prints the gate's line,
+# under the restart policy of deploy/production/compose.yaml's instance, read from
+# that file, parks after its third start, prints the gate's line,
 # reads unhealthy and leaves /data empty; RIFTAL_BOOT_STARTS does not move the
 # gate's file onto /data. Both health cases shorten the image's timings, which
 # release-image-selftest.sh holds.
+#
+# The same policy starts the instance again after a SIGTERM to its PID 1, which
+# core exits 0 on after saving and which leaves no manual stop on record, as an
+# engine's shutdown at a host's reboot does; an operator's docker stop leaves it
+# down; and on-failure leaves it down after the SIGTERM. A real host reboot is not
+# tried. A boot whose database never answers is refused after
+# RIFTAL_DB_WAIT_SECONDS.
 #
 # A last boot names Gangs, Riots, Plots, Anvil, Logo, Rares, Welcome and
 # Enchants. It must enable all eight, render the Gangs, Riots, Plots, Rares and
@@ -63,7 +71,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=142
+EXPECTED_ASSERTIONS=147
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -77,11 +85,13 @@ data_vol="riftal_smoke_start_$$_data"
 plugins_vol="riftal_smoke_start_$$_plugins"
 cname="riftal_smoke_start_$$"
 park="riftal_smoke_start_$$_park"
+restartc="riftal_smoke_start_$$_restart"
 level_prefix="riftal_smoke_start_$$_level_"
 gen_vol="riftal_smoke_start_$$_gen"
 empty_vol="riftal_smoke_start_$$_empty"
 tree_vol="riftal_smoke_start_$$_tree"
 ice_vol="riftal_smoke_start_$$_ice"
+restart_vol="riftal_smoke_start_$$_restartdata"
 level_vols=("${level_prefix}smoke_a" "${level_prefix}smoke_b" "${level_prefix}tamper" "${level_prefix}badtree")
 work="$(mktemp -d)"
 chmod 0777 "$work"
@@ -91,7 +101,9 @@ cleanup() {
   docker rm -v "$cname" >/dev/null 2>&1 || true
   docker stop -t 10 "$park" >/dev/null 2>&1 || true
   docker rm -v "$park" >/dev/null 2>&1 || true
-  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "$ice_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
+  docker stop -t 60 "$restartc" >/dev/null 2>&1 || true
+  docker rm -v "$restartc" >/dev/null 2>&1 || true
+  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "$ice_vol" "$restart_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
   docker image rm "riftal_smoke_start/backup:$tag_n" "riftal_smoke_start/backup:$tag_m" \
     "riftal_smoke_start/backup-base:$tag_n" "riftal_smoke_start/backup-base:$tag_m" >/dev/null 2>&1 || true
@@ -421,10 +433,19 @@ docker volume create "$ice_vol" >/dev/null
 pm_yml_refusal "an unparsable pocketmine.yml" 'transport: [unclosed'
 pm_yml_refusal "a pocketmine.yml whose transport.nethernet is a scalar" 'transport: {nethernet: scalar}'
 
+# The policy of the instance in the production compose file, never a copy of it.
+instance_restart="$(awk '/^  [a-z]+:$/ { in_instance = ($1 == "instance:") } in_instance && /^    restart:/ { print $2 }' "$DIR/production/compose.yaml")"
+if [ -n "$instance_restart" ] && [ "$(wc -l <<<"$instance_restart")" -eq 1 ]; then
+  pass "the production compose file names one restart policy for the instance: $instance_restart"
+else
+  fail "the production compose file names no single restart policy for the instance: '$instance_restart'"
+  instance_restart=unless-stopped
+fi
+
 # RIFTAL_SEED_CHOWN is the first thing the boot refuses, so a park shows the
 # gate runs ahead of every refusal.
 # container-cleanup: keep the restart policy needs the container to outlive each exit, and cleanup removes it
-docker run -d --restart on-failure --name "$park" -m 1g --cpus 1 --network none \
+docker run -d --restart "$instance_restart" --name "$park" -m 1g --cpus 1 --network none \
   --health-interval 1s --health-start-period 1s -v "$empty_vol:/data" -e RIFTAL_SEED_CHOWN=1 "$image:$tag_n" >/dev/null
 gate_line="RIFTAL BOOT LOOP: 3 starts each under 120 s apart, PocketMine not started, container parked"
 parked_log=""
@@ -436,7 +457,7 @@ done
 parked_state="$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$park" || true)"
 if [ "$parked_state" = "running 2" ] && [ "$(grep -cxF -- "$gate_line" <<<"$parked_log")" -eq 1 ] \
   && [ "$(grep -c '^start-release.sh: RIFTAL_SEED_CHOWN is set' <<<"$parked_log")" -eq 2 ]; then
-  pass "two refused starts under restart: on-failure and the third parks Up, printing the gate's line"
+  pass "two refused starts under restart: $instance_restart and the third parks Up, printing the gate's line"
 else
   fail "the refused container is '$parked_state' and logged: $parked_log"
 fi
@@ -454,23 +475,91 @@ fi
 docker stop -t 10 "$park" >/dev/null
 docker rm -v "$park" >/dev/null
 
+# Every argument of a booted instance but its volumes, its RIFTAL_PLUGINS, its
+# extras and its image. The database is never there, since the boots run with no
+# network, so the wait for it is off unless a case turns it on.
+boot_args=(--health-interval 2s --health-start-period 1s
+  -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test
+  -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x
+  -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x
+  -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x
+  -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x
+  -e RIFTAL_DB_PASSWORD_RARES=x -e RIFTAL_DB_PASSWORD_WELCOME=x -e RIFTAL_DB_PASSWORD_FEEDBACK=x
+  -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}"
+  -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0"
+  -e RIFTAL_DB_WAIT_SECONDS=0)
+
 # $1 tag, $2 RIFTAL_PLUGINS, $3 log file, then more arguments of docker run.
 # Boots on the shared volumes.
 boot() {
   local tag="$1" plugins="$2" log="$3"
   shift 3
-  serve "$log" -v "$data_vol:/data" -v "$plugins_vol:/plugins" --health-interval 2s --health-start-period 1s \
-    -e INSTANCE_ID=selftest -e RIFTAL_DB_HOST=dbhost.test -e RIFTAL_DB_SCHEMA=riftal_test \
-    -e RIFTAL_DB_PASSWORD_ACCOUNTS=x -e RIFTAL_DB_PASSWORD_MINES=x \
-    -e RIFTAL_DB_PASSWORD_RANKS=x -e RIFTAL_DB_PASSWORD_ECONOMY=x \
-    -e RIFTAL_DB_PASSWORD_CELLS=x -e RIFTAL_DB_PASSWORD_EFFECTS=x -e RIFTAL_DB_PASSWORD_ITEMS=x \
-    -e RIFTAL_DB_PASSWORD_GANGS=x -e RIFTAL_DB_PASSWORD_RIOTS=x -e RIFTAL_DB_PASSWORD_PLOTS=x \
-    -e RIFTAL_DB_PASSWORD_RARES=x -e RIFTAL_DB_PASSWORD_WELCOME=x -e RIFTAL_DB_PASSWORD_FEEDBACK=x \
-    -e "RIFTAL_PLUGINS=$plugins" \
-    -e "RIFTAL_LEVEL_ZONES=smoke_a smoke_b" "${ice_args[@]}" \
-    -e "POCKETMINE_ARGS=--level-name=smoke_a --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0" \
-    "$@" "$image:$tag"
+  serve "$log" -v "$data_vol:/data" -v "$plugins_vol:/plugins" "${boot_args[@]}" -e "RIFTAL_PLUGINS=$plugins" "$@" "$image:$tag"
 }
+
+# A boot that waits for a database it can never reach is refused after the wait,
+# on a volume of its own, since the refusal comes after /data is written.
+docker volume create "$restart_vol" >/dev/null
+serve "$work/db-wait.log" -v "$restart_vol:/data" -v "$plugins_vol:/plugins" "${boot_args[@]}" -e RIFTAL_PLUGINS= \
+  -e RIFTAL_DB_WAIT_SECONDS=3 "$image:$tag_n"
+if grep -qF 'start-release.sh: dbhost.test did not answer on port 3306 within 3s' "$work/db-wait.log" \
+  && ! grep -q 'Done (' "$work/db-wait.log"; then
+  pass "a boot whose database never answers is refused after RIFTAL_DB_WAIT_SECONDS, before PocketMine starts"
+else
+  fail "the database wait did not refuse the boot: $(tail -3 "$work/db-wait.log")"
+fi
+
+# $1 a container, $2 how many times its log must hold 'Done (' for it to be up.
+# Waits up to 120 s.
+await_done() {
+  local i
+  for i in $(seq 1 120); do
+    [ "$(docker logs "$1" 2>&1 | grep -c 'Done (' || true)" -ge "$2" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# $1 a restart policy. Runs the release image detached with its stdin open, as
+# deploy/production/compose.yaml does, on a volume of its own.
+start_policy_instance() {
+  # container-cleanup: keep the restart policy needs the container to outlive each exit, and cleanup removes it
+  docker run -d -i --restart "$1" --name "$restartc" -m 2g --cpus 2 --network none \
+    -v "$restart_vol:/data" -v "$plugins_vol:/plugins" "${boot_args[@]}" -e RIFTAL_PLUGINS= "$image:$tag_n" >/dev/null
+}
+
+# What an engine's shutdown at a host's reboot does to the instance: SIGTERM to
+# PID 1, which leaves Docker with no manual stop on record. `docker kill` would
+# record one, and a real reboot is not tried here.
+start_policy_instance "$instance_restart"
+if await_done "$restartc" 1 && docker exec "$restartc" sh -c 'kill -TERM 1' && await_done "$restartc" 2 \
+  && [ "$(docker inspect --format '{{.State.Running}} {{.RestartCount}}' "$restartc")" = "true 1" ] \
+  && [ "$(docker logs "$restartc" 2>&1 | grep -c 'Stopping other threads' || true)" -eq 1 ]; then
+  pass "SIGTERM to PID 1 saves, closes cleanly and the engine starts the instance again under $instance_restart"
+else
+  fail "the instance did not come back after SIGTERM under $instance_restart: $(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$restartc"), $(docker logs --tail 5 "$restartc" 2>&1)"
+fi
+docker stop -t 60 "$restartc" >/dev/null 2>&1 || true
+sleep 8
+if [ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$restartc")" = "exited 0 1" ]; then
+  pass "an operator's docker stop exits 0, records a manual stop, and the instance stays down under $instance_restart"
+else
+  fail "the instance after docker stop under $instance_restart is '$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$restartc")'"
+fi
+docker rm -v "$restartc" >/dev/null
+
+# The same SIGTERM under on-failure, the policy of the alpha compose file: the
+# instance exits 0 and is not started again.
+start_policy_instance on-failure
+if await_done "$restartc" 1 && docker exec "$restartc" sh -c 'kill -TERM 1'; then
+  sleep 8
+fi
+if [ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$restartc")" = "exited 0 0" ]; then
+  pass "under on-failure the same SIGTERM leaves the instance down with exit 0 and no restart"
+else
+  fail "on-failure after SIGTERM is '$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$restartc")'"
+fi
+docker rm -v "$restartc" >/dev/null
 
 # $1 tag, $2 RIFTAL_PLUGINS, $3 version the tag's stub phars carry.
 check_boot() {

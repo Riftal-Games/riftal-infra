@@ -275,9 +275,12 @@ so the first set after the swap is taken then. Read its log for `complete at`.
 **Exit: the run failed `capture fence raise answered 'busy'`.** Another run's live lease
 blocks it: `backup.sh` exits non-zero, logs the reason before any dump, writes no set and
 leaves that run's fence raised (`deploy/selftest.sh`, ADR 027 P7; CI run 41706915821,
-step "Backup job self-test"). The loop then sleeps `BACKUP_INTERVAL_SECONDS` (6 hours).
-Wait out the lease, then `docker restart "$BACKUP_SVC"` (the sleep and the restart are
-not rehearsed).
+step "Backup job self-test"). The loop then retries after `BACKUP_RETRY_SECONDS` (300 s),
+at most `BACKUP_RETRY_MAX` (3) times, and once the third retry has failed it sleeps
+`BACKUP_INTERVAL_SECONDS` (6 hours). A retry that lands after the lease ends takes the
+set, so read the log for `complete at` for a quarter of an hour first. If none comes, wait
+out the lease, then `docker restart "$BACKUP_SVC"` (the retries, the sleep and the restart
+are not rehearsed).
 
 ### 7. Settle the old folder
 

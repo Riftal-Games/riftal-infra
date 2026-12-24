@@ -54,6 +54,10 @@
 # 120 s apart park the container: the gate never returns, and the image's
 # healthcheck reads it as unhealthy. The gate writes only /tmp.
 #
+# The last step before PocketMine waits, up to RIFTAL_DB_WAIT_SECONDS, for
+# RIFTAL_DB_HOST to answer on port 3306, so an instance the engine starts at a
+# host's boot, ahead of MySQL, does not fail on a missing database.
+#
 # The image delivers its own world index and levels (ADR 043). Before /data is
 # written the boot refuses a /etc/riftal that does not match the digest list the
 # image carries, a RIFTAL_LEVEL_ZONES zone the list lacks, and any value of
@@ -426,6 +430,30 @@ if [ -f "$PM_YML" ]; then
 	chmod --reference="$PM_YML" "$PM_YML.new"
 fi
 mv -f "$PM_YML.new" "$PM_YML"
+
+# After a host reboot the engine starts this container without waiting for the
+# database, and a plugin that cannot reach it takes the whole server down within
+# seconds. The wait ends in a refusal after RIFTAL_DB_WAIT_SECONDS, 180 unless set,
+# which is past the boot gate's 120 s, so a database that is slow to come back is
+# retried for as long as it takes and the gate never parks the game. 0 does not
+# wait. Only the database's port is read, never the schema or a login.
+db_wait=${RIFTAL_DB_WAIT_SECONDS-180}
+if ! [[ $db_wait =~ ^[0-9]+$ ]]; then
+	refuse "RIFTAL_DB_WAIT_SECONDS is '$db_wait', not a number of seconds"
+fi
+if [ "$db_wait" -gt 0 ]; then
+	waited=0
+	while ! timeout 3 bash -c 'exec 3<>"/dev/tcp/$0/3306"' "$RIFTAL_DB_HOST" 2>/dev/null; do
+		if [ "$waited" -ge "$db_wait" ]; then
+			refuse "$RIFTAL_DB_HOST did not answer on port 3306 within ${db_wait}s"
+		fi
+		sleep 2
+		waited=$((waited + 2))
+	done
+	if [ "$waited" -gt 0 ]; then
+		echo "database wait: $RIFTAL_DB_HOST answered on port 3306 after ${waited}s"
+	fi
+fi
 
 cd /opt/pocketmine
 

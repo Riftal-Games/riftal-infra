@@ -22,7 +22,7 @@ FAILURES=0
 PASSES=0
 # Every assertion below must run. A harness that quietly runs fewer and still
 # prints its closing line is the exact failure it exists to catch.
-EXPECTED_ASSERTIONS=554
+EXPECTED_ASSERTIONS=556
 
 rel() { printf '%s' "${1#"$REPO_ROOT"/}"; }
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
@@ -1232,8 +1232,10 @@ production_case PRODUCTION_MIGRATE_PROFILE sed -i '/^    profiles:/d' "$PRODUCTI
 production_case PRODUCTION_BACKUP_WIRING sed -i '/riftal-world:\/worlds\/riftal-world:ro/d' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_BACKUP_WIRING sed -i '/riftal-sets:\/backups/d' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_BACKUP_WIRING sed -i 's#riftal-capture:/capture:ro#riftal-capture:/capture#' "$PRODUCTION_COMPOSE"
-production_case PRODUCTION_BACKUP_WIRING sed -i '/^    restart: unless-stopped/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_BACKUP_WIRING sed -i '/^  backup:/,/^  migrate:/{/^    restart: unless-stopped/d}' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_INSTANCE_NO_STDIN sed -i '/^    stdin_open:/d' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_RESTART sed -i '/^  instance:/,/^  backup:/s/restart: unless-stopped/restart: on-failure/' "$PRODUCTION_COMPOSE"
+production_case PRODUCTION_INSTANCE_RESTART sed -i '/^  instance:/,/^  backup:/{/^    restart:/d}' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}'
 production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" backup '^    environment:' '      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it}'
 production_case PRODUCTION_SECRET_SCOPE add_after "$PRODUCTION_COMPOSE" mysql '^    environment:' '      OTHER: ${RIFTAL_DB_PASSWORD_BACKUP:?set it}'

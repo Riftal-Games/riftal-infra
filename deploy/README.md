@@ -248,6 +248,9 @@ already produces.
 (default 21600, six hours), forever, inside the `backup` compose service. A
 failed run is logged and the loop keeps going, so one bad run does not cost
 every backup after it until someone notices the container died.
+After a failed run the next try comes after `BACKUP_RETRY_SECONDS`, at most
+`BACKUP_RETRY_MAX` times in a row, so a database that was not answering yet is
+tried again within minutes; a run that succeeds resets the count.
 
 ## Restore
 
@@ -826,8 +829,8 @@ cannot be mined.
 
 Before all of that, the script runs `/opt/riftal/boot/boot-gate.sh`, the gate the
 dev stack runs (`../images/README.md`, Restarts), which counts every start, a
-refused one included, and writes only `/tmp`. Under `restart: on-failure`, three
-starts each under 120 s apart park the container Up with the gate's
+refused one included, and writes only `/tmp`. Under `restart: on-failure` or
+`unless-stopped`, three starts each under 120 s apart park the container Up with the gate's
 `RIFTAL BOOT LOOP:` line, so a refusal does not restart forever. The image's
 `HEALTHCHECK` runs `php /opt/riftal/boot/raknet-ping.php` every 30 s, with a
 10 s timeout, 3 retries and a 180 s start period, so a parked container reads
@@ -1082,9 +1085,10 @@ holding `enabled: false`, while keeping the other file beside each. All twelve r
 then carry the given host and schema and no dev-stack text. It also checks that `RiftalCapture` is enabled on every boot and
 that a boot without it is refused, that a boot whose roster names or holds a dev
 plugin is refused, that a booted instance reads healthy, that a
-refused boot under `restart: on-failure` parks after its third start, reads
+refused boot under the production instance's restart policy parks after its third start, reads
 `unhealthy` and leaves `/data` empty, and that `RIFTAL_BOOT_STARTS` does not move
-the gate's file there. `instance-levels-check-selftest.sh` runs unchanged against
+the gate's file there. It also holds the restart decision of `unless-stopped` and
+the wait for the database (`ROLLOUT.md`, "After a reboot"). `instance-levels-check-selftest.sh` runs unchanged against
 the shared `level-args.sh`.
 
 It also compares the Mines config rendered without `RIFTAL_MINES_CONFIG` with the
@@ -1507,6 +1511,8 @@ found. A hit means the credential is rotated at its source first.
 | `BACKUP_RETENTION` | no | `10` | The newest backup sets kept before pruning |
 | `BACKUP_RETENTION_DAYS` | no | `7` | Also keep the newest set of each of this many UTC days, today included; `0` keeps only the newest `BACKUP_RETENTION` |
 | `BACKUP_INTERVAL_SECONDS` | no | `21600` | `backup-loop.sh` only |
+| `BACKUP_RETRY_SECONDS` | no | `300` | `backup-loop.sh` only: the wait after a failed run, before an early retry |
+| `BACKUP_RETRY_MAX` | no | `3` | `backup-loop.sh` only: early retries in a row after a failure, then the loop waits `BACKUP_INTERVAL_SECONDS`; `0` never retries early |
 | `PARTIAL_MAX_AGE_MINUTES` | no | `360` | Age past which a leftover `.partial` is swept |
 | `LOCK_MAX_AGE_MINUTES` | no | `90` | Age past which a held `.lock` is presumed abandoned and swept |
 | `CAPTURE_FENCE_MAX_SECONDS` | no | `1800` | The capture fence's lease, from before the dump until every volume is verified. Must be above `CAPTURE_HOLD_MAX_SECONDS` and at most `3600`, or the run refuses to start |

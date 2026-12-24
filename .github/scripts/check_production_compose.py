@@ -61,6 +61,8 @@ which address and with which flags is check_port_policy.py --production's.
                                   instance, or no restart: unless-stopped
   PRODUCTION_INSTANCE_NO_STDIN    the instance lacks stdin_open: true, so `stop`
                                   cannot be typed at it
+  PRODUCTION_INSTANCE_RESTART     the instance's restart is not unless-stopped,
+                                  so a host reboot leaves the game down
   PRODUCTION_SECRET_SCOPE         mysql, backup or instance reads a password
                                   that is not its own
   PRODUCTION_DEV_PATH             riftal_dev, RIFTAL_DEV_ENV, riftal-dev-bots,
@@ -335,6 +337,13 @@ def lint_ops(services, recorded, add):
             "PRODUCTION_INSTANCE_NO_STDIN",
             "services.instance",
             "lacks stdin_open: true, so `stop` cannot be typed at it.",
+        )
+    if instance.get("restart") != "unless-stopped":
+        add(
+            "PRODUCTION_INSTANCE_RESTART",
+            "services.instance",
+            f"restart is {instance.get('restart', 'unset')!r}, not unless-stopped: "
+            "a host reboot stops the game with exit 0 and on-failure leaves it down.",
         )
 
     backup = services.get("backup")

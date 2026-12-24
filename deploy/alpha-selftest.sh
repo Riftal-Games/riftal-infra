@@ -30,7 +30,8 @@
 #   writes an account row and a marker file in the instance's level, and takes
 #     a coordinated backup while the instance runs, whose manifest must carry
 #     capture_mode held and a capture_fence line;
-#   stops the instance with `stop` on its stdin, restores that set as root in a
+#   stops the instance (`stop` on its stdin for the alpha compose, a container
+#     stop for the production one), restores that set as root in a
 #     one-off B container onto fresh volumes with neither ALLOW_UNCAPTURED_SET
 #     nor ALLOW_UNFENCED_SET, after showing that the fresh volumes hold neither
 #     the table nor the marker, and restore.sh refuse a copy of the set that
@@ -172,11 +173,17 @@ await_done() {
   done
   die "the instance did not reach Done: $(tail -15 "$2")"
 }
-# $1 the instance container, $2 a file for its log. Sends stop on its stdin and
-# waits for it to exit by itself.
+# $1 the instance container, $2 a file for its log. The alpha compose restarts
+# only on failure, so `stop` on its stdin leaves it down. The production compose
+# restarts unless stopped, which starts the game again after a console `stop`,
+# so there the container is stopped. Both wait for the exit by itself.
 stop_instance() {
   local i
-  printf 'stop\n' | docker attach --sig-proxy=false "$1" >/dev/null 2>&1 || true
+  if [ "$STACK" = production ]; then
+    docker stop -t 300 "$1" >/dev/null 2>&1 || true
+  else
+    printf 'stop\n' | docker attach --sig-proxy=false "$1" >/dev/null 2>&1 || true
+  fi
   for i in $(seq 1 120); do
     [ "$(docker inspect --format '{{.State.Status}}' "$1")" = running ] || break
     sleep 1

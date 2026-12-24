@@ -140,8 +140,10 @@ and starting a new id list at a wipe is a decision, not a step here.
 
 1. **Announce** the window in Discord, per the policy and `../CLAUDE.md`'s
    rollout rules.
-2. **Stop every instance** with `stop` on stdin, waiting for the shutdown line.
-   Never kill one. The wipe clears their volumes, so none may be running to
+2. **Stop every instance**, waiting for the shutdown line: `stop` on stdin for one
+   that restarts only on failure (the dev stack, the alpha), and for the production
+   instance `docker compose stop -t 300 instance`, since a console `stop` exits 0
+   and its `restart: unless-stopped` starts it again at once. Never kill one. The wipe clears their volumes, so none may be running to
    write to one. `wipe.sh` refuses while any other session is connected to
    the server, whatever its default database, but that check reads one moment
    and is a backstop, not a lock. Anything else holding a connection, such as

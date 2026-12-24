@@ -7,7 +7,13 @@
 # new tag's tree (deploy/production/ and instances/), default
 # $RELEASES_DIR/release-<tag>. The running tag and tree come from the instance
 # container's labels. GREEN, AMBER and RED are in ROLLOUT.md; go takes GREEN only.
-# A run killed midway keeps its lock.
+# A run killed midway keeps its lock, with its pid, its start time, the boot it ran
+# in and the step it reached. unlock removes a lock only when that process is gone
+# and no one-off container of the project runs, and says what state the stack was
+# left in and the one command that follows (ROLLOUT.md, "A deploy that was cut off").
+# The game is stopped as a container (`docker compose stop`), never by `stop` on its
+# console: the instance restarts unless an operator stopped it, so a console stop,
+# which exits 0, would be started again at once.
 set -uo pipefail
 
 STATE_DIR="${RIFTAL_DEPLOY_STATE:-$HOME/.riftal-deploy}"
@@ -39,7 +45,7 @@ LOCKED=0 CLASS=green LOG=/dev/null
 REASONS=()
 say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
 stop_run() { say "STOP: $*"; exit 1; }
-usage() { echo 'usage: riftal-deploy.sh status | fetch <tag> <release digest> <ops digest> | plan <tag> [--tree <dir>] | go <tag> [--now] [--tree <dir>] | back' >&2; exit 2; }
+usage() { echo 'usage: riftal-deploy.sh status | fetch <tag> <release digest> <ops digest> | plan <tag> [--tree <dir>] | go <tag> [--now] [--tree <dir>] | back | unlock' >&2; exit 2; }
 tail_log() { tail -n "$2" "$1" 2>/dev/null | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/x.x.x.x/g' | cut -c1-160 | sed 's/^/    /'; }
 polls() { echo $((($1 + POLL - 1) / POLL)); }
 # $1 a tree, then compose arguments.
@@ -57,28 +63,44 @@ restarts() { docker inspect --format '{{.RestartCount}}' "$1" 2>/dev/null; }
 # is cut off after $3 seconds. docker attach ignores TERM, so the cut is a KILL,
 # which ends only the attach client and leaves the container running.
 console() { printf '%s\n' "$2" | timeout -s KILL "$3" docker attach --sig-proxy=false "$1" >/dev/null 2>&1; }
+# $1 a pid. Prints field 22 of its /proc stat, its start time in ticks after boot;
+# nothing when it does not run. The command name in field 2 may hold spaces, so
+# everything up to its closing bracket is cut first.
+proc_start() { sed -e 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}'; }
+boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
+# $1 a file of the lock, then its content. Only a run that holds the lock writes.
+lock_put() {
+  [ "$LOCKED" = 1 ] || return 0
+  printf '%s\n' "${*:2}" >"$STATE_DIR/lock/$1"
+}
+lock_hint() { echo "if that run was cut off and is gone, 'riftal-deploy.sh unlock' says what state it left and what to run next"; }
 lock_take() {
   { mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"; } || stop_run "cannot create the state directory"
-  mkdir "$STATE_DIR/lock" 2>/dev/null || stop_run "another run holds the lock (process $(cat "$STATE_DIR/lock/pid" 2>/dev/null || echo unknown)); nothing changed"
+  mkdir "$STATE_DIR/lock" 2>/dev/null || stop_run "another run holds the lock (process $(cat "$STATE_DIR/lock/pid" 2>/dev/null || echo unknown)); nothing changed; $(lock_hint)"
   echo $$ >"$STATE_DIR/lock/pid"
   LOCKED=1
+  lock_put start "$(proc_start $$)"
+  lock_put boot "$(boot_id)"
+  lock_put cmd "$1"
+  lock_put step begin
   LOG="$STATE_DIR/run.log"; : >"$LOG"
 }
 trap '[ "$LOCKED" != 1 ] || rm -rf "$STATE_DIR/lock"' EXIT
 trap 'LOCKED=2; stop_run "interrupted; the lock is kept, read status before another run"' INT TERM HUP
-# Sets CUR_ID, CUR_TAG and CUR_TREE from the one instance container.
-current() {
+# Sets CUR_ID, CUR_TAG and CUR_TREE from the one instance container, or FIND_ERR.
+find_instance() {
   local ids wd filters=(--filter label=com.docker.compose.service=instance)
   [ -z "$PROJECT" ] || filters+=(--filter "label=com.docker.compose.project=$PROJECT")
   mapfile -t ids < <(docker ps -aq "${filters[@]}" 2>/dev/null)
-  [ "${#ids[@]}" -eq 1 ] || stop_run "found ${#ids[@]} instance containers, not one"
+  [ "${#ids[@]}" -eq 1 ] || { FIND_ERR="found ${#ids[@]} instance containers, not one"; return 1; }
   CUR_ID="${ids[0]}"
   CUR_TAG="$(docker inspect --format '{{.Config.Image}}' "$CUR_ID" 2>/dev/null)"
   CUR_TAG="${CUR_TAG#"$IMAGE":}"
   wd="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$CUR_ID" 2>/dev/null)"
   CUR_TREE="${wd%/deploy/production}"
-  [ -n "$CUR_TAG" ] && [ -d "$CUR_TREE" ] || stop_run "cannot read the running tag and its tree"
+  [ -n "$CUR_TAG" ] && [ -d "$CUR_TREE" ] || { FIND_ERR="cannot read the running tag and its tree"; return 1; }
 }
+current() { find_instance || stop_run "$FIND_ERR"; }
 
 # The larger of the status answer's count and the log's joins less leaves; no
 # answer counts as one player.
@@ -125,11 +147,15 @@ backup_idle() { ! dcf "$1" logs --no-color backup 2>&1 | awk '/dumping database/
 healthy() { [ "$(health "$1")" = healthy ]; }
 worker_up() { local log; log="$(dcf "$NEW_TREE" logs --no-color --no-log-prefix feedback 2>&1)"; grep -q 'webhook read' <<<"$log"; }
 
-# $1 a tree, $2 an instance container, $3 set on the way back. The game's own
-# `stop`, then exit 0 and the core's closing line. A server that never reached
-# Done holds no world, and one on the way back may have crashed or been parked
-# and not hear a console, so those containers are stopped as containers. Logs are
-# captured before grep: a match that ends the pipe early fails docker under pipefail.
+# $1 a tree, $2 an instance container, $3 set on the way back. The container is
+# stopped with `docker compose stop`: core takes SIGTERM into the same shutdown() as
+# its `stop` command, so the game saves, exits 0 and logs its closing line, and
+# Docker records a manual stop, which the instance's restart policy honours over a
+# reboot. A game that has not stopped after 300 seconds is killed by Docker and
+# reads as a failed stop. A server that never reached Done holds no world, and one
+# on the way back may have crashed or been parked, so those get a shorter wait and
+# no closing line is demanded. Logs are captured before grep: a match that ends the
+# pipe early fails docker under pipefail.
 stop_game() {
   local t1 log
   [ "$(docker inspect --format '{{.State.Running}}' "$2" 2>/dev/null)" = true ] || return 0
@@ -141,7 +167,7 @@ stop_game() {
     return 0
   fi
   t1="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  console "$2" stop 180
+  dcl "$1" stop -t 300 instance
   [ "$(timeout 120 docker wait "$2" 2>/dev/null)" = 0 ] || return 1
   log="$(docker logs --since "$t1" "$2" 2>&1)"
   grep -qF 'Stopping other threads' <<<"$log"
@@ -422,6 +448,7 @@ step_set() {
   dcf "$CUR_TREE" run --rm -T backup /opt/riftal/ops/deploy/backup.sh >"$log" 2>&1
   rc=$?
   SET_NAME="$(sed -nE 's/^backup ([0-9TZ]+): complete at \/backups\/.*/\1/p' "$log" | tail -n 1)"
+  lock_put set "$SET_NAME"
   if [ "$rc" != 0 ] || [ -z "$SET_NAME" ] \
     || ! docker run --rm -m 1g --cpus 1 --network none -v "$SETS_VOLUME":/backups:ro "$OPS_IMAGE:$CUR_TAG" \
       cat "/backups/$SET_NAME/manifest.txt" 2>/dev/null | awk '/^capture_mode\.riftal-world: stopped$/{m=1} /^capture_fence: ./{f=1} END{exit !(m&&f)}'; then
@@ -439,11 +466,17 @@ step_grants() {
     || { tail_log "$STATE_DIR/grants.log" 3; restore_old "the grants check refuses"; }
   say "grants: ok"
 }
+# $1 a tree. The command that starts the whole stack of that tree as it is.
+start_line() { echo "cd $1 && docker compose ${PROJECT_ARGS[*]} --env-file $SECRETS -f deploy/production/compose.yaml -f deploy/production/feedback.compose.yaml up -d mysql backup instance feedback"; }
+# $1 the set, $2 the tag that was stopped, $3 the start line.
+migrate_advice() {
+  echo "the set is $1. $2 can be started again, unless a migration itself failed (ROLLOUT.md, \"A migration that fails partway\"), with this command:"$'\n'"    $3"$'\n'"  Do not use back, its previous tag is an older release."
+}
 # No restore follows a failure here: ROLLOUT.md, "A migration that fails partway".
 step_migrate() {
   local log="$STATE_DIR/migrate.log" mysql rc end start
-  start="cd $CUR_TREE && docker compose ${PROJECT_ARGS[*]} --env-file $SECRETS -f deploy/production/compose.yaml -f deploy/production/feedback.compose.yaml up -d mysql backup instance feedback"
-  end="the set is $SET_NAME. $CUR_TAG can be started again, unless a migration itself failed (ROLLOUT.md, \"A migration that fails partway\"), with this command:"$'\n'"    $start"$'\n'"  Do not use back, its previous tag is an older release."
+  start="$(start_line "$CUR_TREE")"
+  end="$(migrate_advice "$SET_NAME" "$CUR_TAG" "$start")"
   mysql="$(dcf "$NEW_TREE" ps -q mysql 2>/dev/null)"
   dcf "$NEW_TREE" run --rm -T migrate >"$log" 2>&1
   rc=$?
@@ -521,7 +554,7 @@ cmd_fetch() {
   [ $# -eq 3 ] || usage
   plain_tag "$tag" || stop_run "'$tag' is not a plain tag"
   [[ "$rd" =~ ^sha256:[0-9a-f]{64}$ && "$od" =~ ^sha256:[0-9a-f]{64}$ ]] || stop_run "a digest is not sha256:<64 hex>"
-  [ ! -d "$STATE_DIR/lock" ] || stop_run "another run holds the lock; nothing pulled"
+  [ ! -d "$STATE_DIR/lock" ] || stop_run "another run holds the lock; nothing pulled; $(lock_hint)"
   { mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"; } || stop_run "cannot create the state directory"
   r="$REGISTRY_RELEASE@$rd" o="$REGISTRY_OPS@$od"
   for k in "$r" "$o"; do
@@ -550,30 +583,161 @@ cmd_plan() {
 
 cmd_go() {
   parse_release_args "$@"
-  lock_take
+  lock_take go
   current
+  lock_put from "$CUR_TAG" "$CUR_TREE"
   resolve_new "$NEW_TAG"
+  lock_put to "$NEW_TAG" "$NEW_TREE"
   classify
   print_class
   [ "$CLASS" = green ] || stop_run "$CLASS release, nothing changed"
-  for step in wait custody stop set grants migrate start worker watch; do "step_$step"; done
+  for step in wait custody stop set grants migrate start worker watch; do
+    lock_put step "$step"
+    "step_$step"
+  done
   say "DONE $NEW_TAG, previous $CUR_TAG, set $SET_NAME"
 }
 
 cmd_back() {
   local tree
-  lock_take
+  lock_take back
   current
+  lock_put from "$CUR_TAG" "$CUR_TREE"
   read -r NEW_TAG tree <"$STATE_DIR/previous" 2>/dev/null || stop_run "no previous tag is recorded"
   NEW_TREE="$tree"
   [ -d "$NEW_TREE" ] || stop_run "the previous tree is gone"
+  lock_put to "$NEW_TAG" "$NEW_TREE"
   classify
   print_class
   [ "$CLASS" = green ] || stop_run "back is a tag swap and this is not a green release"
   say "players on $(players_on "$CUR_ID")"
+  lock_put step swap
   swap_back "$CUR_TREE" "$NEW_TREE" || stop_run "the way back did not finish; read the instance log"
   printf '%s %s\n' "$CUR_TAG" "$CUR_TREE" >"$STATE_DIR/previous"
   say "back on $NEW_TAG, healthy"
+}
+
+# Sets HOLDER_NOTE. Succeeds when the process that took the lock may still run. A
+# lock with no pid file is one a run is taking this minute or one cut off between
+# its mkdir and its pid, so only its age tells them apart. A lock that records a
+# start time and a boot is held only by that very process in that very boot; one
+# that records a pid alone cannot tell a reused pid, so a live pid holds it.
+holder_alive() {
+  local lock="$STATE_DIR/lock" pid start boot
+  pid="$(cat "$lock/pid" 2>/dev/null)"
+  if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+    if [ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+      HOLDER_NOTE="the lock holds no pid and is under a minute old, so a run may be taking it now"
+      return 0
+    fi
+    return 1
+  fi
+  [ -d "/proc/$pid" ] || return 1
+  start="$(cat "$lock/start" 2>/dev/null)"
+  boot="$(cat "$lock/boot" 2>/dev/null)"
+  if [ -z "$start" ] || [ -z "$boot" ]; then
+    HOLDER_NOTE="process $pid is alive and this lock records no start time to tell it from a reused pid ($(ps -o pid=,lstart=,args= -p "$pid" 2>/dev/null | cut -c1-120)); if it is not a riftal-deploy.sh run, remove $lock by hand"
+    return 0
+  fi
+  [ "$boot" = "$(boot_id)" ] || return 1
+  [ "$start" = "$(proc_start "$pid")" ] || return 1
+  HOLDER_NOTE="process $pid, the run that took the lock, is still running"
+}
+
+# $1 the lock directory. Says what the cut-off run left and the one command that
+# follows. The instance container is read as it is now.
+unlock_report() {
+  local lock="$1" cmd step line from_tag="" from_tree="" to_tag="" to_tree="" set_name run h
+  cmd="$(cat "$lock/cmd" 2>/dev/null || echo unknown)"
+  step="$(cat "$lock/step" 2>/dev/null || echo unknown)"
+  read -r from_tag from_tree <"$lock/from" 2>/dev/null || true
+  read -r to_tag to_tree <"$lock/to" 2>/dev/null || true
+  set_name="$(cat "$lock/set" 2>/dev/null || echo unknown)"
+  say "the run was $cmd and was cut off in its step $step"
+  if ! find_instance; then
+    say "the instance cannot be read ($FIND_ERR); no command is named, read the containers by hand"
+    return 0
+  fi
+  run="$(docker inspect --format '{{.State.Running}}' "$CUR_ID" 2>/dev/null)"
+  h="$(health "$CUR_ID")"
+  say "the instance container holds $CUR_TAG, running ${run:-unknown}, health ${h:-none}"
+  case "$cmd/$step" in
+    go/begin | go/wait | go/custody)
+      if [ "$run" = true ]; then
+        say "next: nothing. The game was never stopped."
+      else
+        say "next: the game is down; this starts $CUR_TAG as it was:"
+        say "    $(start_line "$CUR_TREE")"
+      fi ;;
+    go/stop | go/set | go/grants)
+      say "next: nothing of the new tag started; this starts $CUR_TAG as it was:"
+      say "    $(start_line "$CUR_TREE")" ;;
+    go/migrate)
+      while IFS= read -r line; do say "$line"; done < <(migrate_advice "$set_name" "$CUR_TAG" "$(start_line "$CUR_TREE")") ;;
+    go/start | go/worker | go/watch)
+      if [ -n "$from_tag" ] && [ "$CUR_TAG" = "$from_tag" ]; then
+        say "next: the new tag ${to_tag:-unknown} never replaced $CUR_TAG; this starts $CUR_TAG as it was:"
+        say "    $(start_line "$CUR_TREE")"
+      elif [ "$h" = healthy ] && [ "$step" = watch ]; then
+        say "next: nothing. The new tag runs healthy; its watch did not end, so read status again later."
+      elif [ "$h" = healthy ]; then
+        say "next: this starts the worker and leaves the healthy game as it is:"
+        say "    $(start_line "$CUR_TREE")"
+      else
+        say "next: back. The new tag is not healthy and the previous tag was recorded before it started."
+      fi ;;
+    back/swap)
+      if [ -n "$to_tag" ] && [ "$CUR_TAG" = "$to_tag" ]; then
+        if [ "$run" = true ] && [ "$h" = healthy ]; then
+          say "next: nothing. $to_tag, the tag back returns to, runs healthy."
+          if [ "$(awk 'NR == 1 { print $1 }' "$STATE_DIR/previous" 2>/dev/null)" = "$CUR_TAG" ] && [ -n "$from_tree" ]; then
+            say "the previous-tag record still names $CUR_TAG, which now runs; this sets it back to $from_tag before back runs again:"
+            say "    printf '%s %s\\n' $from_tag $from_tree >$STATE_DIR/previous"
+          fi
+        elif [ "$run" = true ]; then
+          say "next: nothing yet. $to_tag was started and is not healthy; read status again in a minute, then its log."
+        elif [ -n "$to_tree" ]; then
+          say "next: $to_tag was created and is not running; this starts it:"
+          say "    $(start_line "$to_tree")"
+        else
+          say "no command is named: the lock records no target tree"
+        fi
+      elif [ "$run" = true ] && [ "$h" = healthy ]; then
+        say "next: nothing. The game was not swapped: $CUR_TAG, the tag back was leaving, runs healthy. back can be run again if it is still wanted."
+        say "back stops the feedback worker first; if it is down, this starts it and leaves the healthy game as it is:"
+        say "    $(start_line "$CUR_TREE")"
+      elif [ "$run" = true ]; then
+        say "next: nothing yet. The game was not swapped and is not healthy: it may be in its own shutdown. Read its log for 'Stopping other threads' and status again in a minute, then decide on back."
+      else
+        say "the run stopped the game and $to_tag never started; read the instance log for 'Stopping other threads'."
+        say "next: back, which finishes the way back with its backup wait and its backup stop. To start $CUR_TAG as it was instead:"
+        say "    $(start_line "$CUR_TREE")"
+      fi ;;
+    back/*)
+      if [ "$run" = true ]; then
+        say "next: nothing. back had stopped nothing and swapped nothing. back can be run again if it is still wanted."
+      else
+        say "next: the game is down and back had stopped nothing, so read the instance log; this starts $CUR_TAG as it was:"
+        say "    $(start_line "$CUR_TREE")"
+      fi ;;
+    *)
+      say "no command is named: the lock records no step. Read status and the instance log." ;;
+  esac
+}
+
+cmd_unlock() {
+  local lock="$STATE_DIR/lock" project="$PROJECT" one filters=(--filter label=com.docker.compose.oneoff=True)
+  [ -d "$lock" ] || { say "no run holds the lock; nothing to unlock"; return 0; }
+  if holder_alive; then stop_run "$HOLDER_NOTE; the lock stays"; fi
+  if [ -z "$project" ] && find_instance; then
+    project="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$CUR_ID" 2>/dev/null)"
+  fi
+  [ -z "$project" ] || filters+=(--filter "label=com.docker.compose.project=$project")
+  one="$(docker ps "${filters[@]}" --format '{{.Names}} ({{.Image}})' 2>/dev/null)" || stop_run "cannot list the one-off containers; the lock stays"
+  [ -z "$one" ] || stop_run "a one-off container left by the run that was cut off still runs: ${one//$'\n'/; }. Let it finish or stop it as a container, then run unlock again; the lock stays"
+  unlock_report "$lock"
+  rm -rf "$lock"
+  say "the lock is removed"
 }
 
 case "${1:-}" in
@@ -582,5 +746,6 @@ case "${1:-}" in
   plan) shift; cmd_plan "$@" ;;
   go) shift; cmd_go "$@" ;;
   back) cmd_back ;;
+  unlock) cmd_unlock ;;
   *) usage ;;
 esac

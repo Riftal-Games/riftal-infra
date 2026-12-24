@@ -85,7 +85,7 @@ services:
       - riftal-world:/data
       - riftal-capture:/capture:ro
     stdin_open: true
-    restart: on-failure
+    restart: unless-stopped
     mem_limit: 4G
     cpus: 4
     logging:

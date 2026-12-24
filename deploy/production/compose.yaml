@@ -90,11 +90,15 @@ services:
         condition: service_healthy
       backup:
         condition: service_started
-    # The clean shutdown is `stop` typed on this stdin.
+    # The stdin is the operator's console for commands other than `stop`: a clean
+    # `stop` exits 0, and under this policy the engine starts the game again at
+    # once. The clean shutdown is `docker compose stop -t 300 instance`, which
+    # core takes into the same shutdown() and Docker records as a manual stop.
     stdin_open: true
-    # on-failure, because the release image's boot gate parks a start loop and
-    # a clean `stop` exits 0 and must stay stopped.
-    restart: on-failure
+    # unless-stopped, so the game comes back after a host reboot, whose SIGTERM
+    # core also exits 0 on, and stays down after an operator's `docker stop`. The
+    # release image's boot gate still parks a start loop: it never exits.
+    restart: unless-stopped
     # Saving the levels can outlast docker's default 10 s before the kill.
     stop_grace_period: 60s
     mem_limit: 4G
