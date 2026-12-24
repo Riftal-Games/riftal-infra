@@ -1420,7 +1420,7 @@ Description=Riftal host watch, one check
 Type=oneshot
 Environment=DOCKER_HOST=unix://%t/docker.sock
 ExecStart=%h/riftal-watch.sh
-RuntimeMaxSec=300
+TimeoutStartSec=300
 ```
 
 `~/.config/systemd/user/riftal-watch.timer`, then `systemctl --user daemon-reload` and

@@ -128,6 +128,7 @@ HOST_SCRIPTS=(
   deploy/custody-alert-check.sh deploy/grants-revoke-check.sh
   deploy/write-latency-probe.sh deploy/write-latency-check.sh deploy/rare-census.sh
   deploy/feedback-report.sh deploy/riftal-deploy.sh
+  deploy/riftal-watch.sh
   migrations/run-migrations.sh images/loads-check.sh
 )
 
@@ -155,6 +156,7 @@ NOT_CARRIED_SCRIPTS=(
   deploy/history-credential-check.sh deploy/history-credential-selftest.sh
   deploy/release-rehearsal.sh deploy/release-rehearsal-lib.sh deploy/release-rehearsal-selftest.sh
   deploy/riftal-deploy-selftest.sh deploy/deploy-rehearsal.sh deploy/deploy-rehearsal-selftest.sh
+  deploy/riftal-watch-selftest.sh
   deploy/registry-push.sh deploy/registry-push-selftest.sh
   deploy/plugin-cache.sh deploy/plugin-cache-selftest.sh
 )

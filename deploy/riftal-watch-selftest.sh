@@ -172,7 +172,11 @@ echo "running healthy" >"$W/fake/state"
 echo 429 >"$W/fake/curl-code"
 runs 6
 rm -f "$W/fake/curl-code"
+echo "running unhealthy" >"$W/fake/state"
 runs 7 8
+same "an end that failed and a game that went bad again posts no end" 1 "$(posted)"
+echo "running healthy" >"$W/fake/state"
+runs 9 10
 same "an end that failed is posted on a later run, once" 2 "$(posted)"
 same "after two tries at it" 3 "$(attempts)"
 
@@ -238,6 +242,15 @@ echo "running unhealthy" >"$W/fake/state"
 mkdir -p "$W/deploy/lock"
 runs 0 5
 same "a lock with no pid, made just now, waits" 0 "$(posted)"
+reset
+echo "running unhealthy" >"$W/fake/state"
+runs 0 5
+mkdir -p "$W/deploy/lock" && echo "$LIVE_PID" >"$W/deploy/lock/pid"
+runs 6 30 46
+same "a deploy lock that comes after a start posts no end and no second start" 1 "$(posted)"
+echo "running healthy" >"$W/fake/state"
+runs 47 48
+same "and one end once the game is healthy" 2 "$(posted)"
 
 printf '\n== docker does not answer\n'
 reset
@@ -363,9 +376,10 @@ if [ -z "${RIFTAL_WATCH:-}" ]; then
   mutate "a start is posted every run" '[ ! -e "$STATE_DIR/$name.sent" ] || return 0' ':'
   mutate "a start is recorded before the post" 'if post "$3"; then sput "$name.sent" "$(now)"; say "$name: start posted"; else say "$name: start not posted yet"; fi ;;' 'sput "$name.sent" "$(now)"; post "$3" ;;'
   mutate "an end with no start is posted" '[ -e "$STATE_DIR/$name.sent" ] || return 0' ':'
+  mutate "a bad game that is not due ends the alert" '  GAME_ACTIVE=hold' '  GAME_ACTIVE=0'
   mutate "the deploy lock is ignored" 'if deploy_running && [ "$age" -lt "$limit" ]; then return 0; fi' ':'
   mutate "the deploy lock waits forever" 'if deploy_running && [ "$age" -lt "$limit" ]; then return 0; fi' 'if deploy_running; then return 0; fi'
-  mutate "the address is a curl argument" 'code="$(printf '"'"'url = "%s"\n'"'"' "$WEBHOOK" | timeout "$((CURL_SECONDS + 10))" curl --config - -sS -o /dev/null \' 'code="$(timeout "$((CURL_SECONDS + 10))" curl "$WEBHOOK" -sS -o /dev/null \'
+  mutate "the address is a curl argument" 'code="$(printf '"'"'url = "%s"\n'"'"' "$WEBHOOK" | timeout -k 5 "$((CURL_SECONDS + 10))" curl --config - -sS -o /dev/null \' 'code="$(timeout -k 5 "$((CURL_SECONDS + 10))" curl "$WEBHOOK" -sS -o /dev/null \'
   mutate "no hysteresis" 'elif [ "$mb" -ge $((DISK_MIN_MB + DISK_MARGIN_MB)) ]; then' 'elif [ "$mb" -ge "$DISK_MIN_MB" ]; then'
   mutate "a partial set counts" "grep -E '^[0-9]{8}T[0-9]{6}[0-9]*Z\$' <<<\"\$newest\" | LC_ALL=C sort | tail -n 1)\"" '  newest="$(grep -E "^[0-9]{8}T" <<<"$newest" | LC_ALL=C sort | tail -n 1)"'
   mutate "any address is accepted" 'if [[ "$v" =~ $ADDRESS_RE ]]; then' 'if [ -n "$v" ]; then'

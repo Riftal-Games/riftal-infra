@@ -36,7 +36,7 @@ RUN_SECONDS="${RIFTAL_WATCH_RUN_SECONDS:-60}"
 CURL_SECONDS="${RIFTAL_WATCH_CURL_SECONDS:-20}"
 
 say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
-dk() { timeout "$DOCKER_SECONDS" docker "$@"; }
+dk() { timeout -k 5 "$DOCKER_SECONDS" docker "$@"; }
 sget() { cat "$STATE_DIR/$1" 2>/dev/null; }
 sput() { printf '%s\n' "$2" >"$STATE_DIR/$1"; }
 sdel() { rm -f "$STATE_DIR/$1"; }
@@ -73,7 +73,7 @@ load_webhook() {
   elif [ "$DOCKER_UP" = 1 ]; then
     image="${READER:-$(sget reader-image)}"
     [ -n "$image" ] || return 0
-    v="$(timeout "$RUN_SECONDS" docker run --rm --network none -m 64m --cpus 1 --user 1000:1000 \
+    v="$(timeout -k 5 "$RUN_SECONDS" docker run --pull never --rm --network none -m 64m --cpus 1 --user 1000:1000 \
       -v "$SECRETS_DIR":/f:ro --entrypoint sh "$image" \
       -c 'if [ -e /f/alert_webhook ]; then head -c 512 /f/alert_webhook; else exit 3; fi' 2>/dev/null)"
     rc=$?
@@ -109,7 +109,7 @@ post() {
   local body="$STATE_DIR/body.json" code
   [ "$WEBHOOK_STATE" = set ] || return 1
   printf '{"content":"%s","allowed_mentions":{"parse":[]}}\n' "$1" >"$body"
-  code="$(printf 'url = "%s"\n' "$WEBHOOK" | timeout "$((CURL_SECONDS + 10))" curl --config - -sS -o /dev/null \
+  code="$(printf 'url = "%s"\n' "$WEBHOOK" | timeout -k 5 "$((CURL_SECONDS + 10))" curl --config - -sS -o /dev/null \
     -w '%{http_code}' --max-time "$CURL_SECONDS" -H 'Content-Type: application/json' \
     --data-binary "@$body" 2>/dev/null)" || return 1
   [[ "$code" =~ ^2[0-9][0-9]$ ]]
@@ -160,7 +160,7 @@ containers() {
   dk ps -aq "${filters[@]}" 2>/dev/null
 }
 
-# Sets GAME_ACTIVE and GAME_REASON.
+# Sets GAME_ACTIVE to 1, 0 or hold, 0 only for a healthy instance, and GAME_REASON.
 check_game() {
   local ids n state since age limit
   GAME_ACTIVE=0 GAME_REASON="" DOCKER_UP=0
@@ -189,6 +189,7 @@ check_game() {
     sdel game.bad
     return 0
   fi
+  GAME_ACTIVE=hold
   since="$(sget game.bad)"
   if ! [[ "$since" =~ ^[0-9]+$ ]]; then since="$(now)"; sput game.bad "$since"; fi
   age=$(($(now) - since))
@@ -210,7 +211,7 @@ check_backup() {
   fi
   image="${READER:-$(sget reader-image)}"
   [ -n "$image" ] || return 0
-  newest="$(timeout "$RUN_SECONDS" docker run --rm --network none -m 64m --cpus 1 -v "$SETS_VOLUME":/backups:ro \
+  newest="$(timeout -k 5 "$RUN_SECONDS" docker run --pull never --rm --network none -m 64m --cpus 1 -v "$SETS_VOLUME":/backups:ro \
     --entrypoint ls "$image" -1 /backups 2>/dev/null)" || return 0
   newest="$(grep -E '^[0-9]{8}T[0-9]{6}[0-9]*Z$' <<<"$newest" | LC_ALL=C sort | tail -n 1)"
   limit=$((interval * 2))
