@@ -73,6 +73,10 @@ jobs:
       - name: Pull mysql:8 runs before every step that runs mysql:8
         run: bash .github/scripts/pull-mysql-order.sh
 
+      # A fake curl and a fake docker, so no network and no daemon is involved.
+      - name: Self-test, prove a kept download is used only when it matches
+        run: bash .github/scripts/ci-downloads-selftest.sh
+
       # docker compose config only, no container, so these also run before
       # any container step.
       - name: Self-test, prove the wslc run drift check can fail
@@ -429,6 +433,12 @@ jobs:
       - name: Label this job's containers
         run: bash .github/scripts/ci-docker-label.sh
 
+      # After the label, whose docker shim it calls. On a slow line and a runner
+      # that keeps none of the files yet, each run adds to what the next one has.
+      - name: Download Composer and its packages, or use the runner's copies
+        timeout-minutes: 20
+        run: bash .github/scripts/ci-composer-cache.sh --no-dev
+
       - name: Release image self-test
         run: bash deploy/release-image-selftest.sh
 
@@ -606,6 +616,12 @@ jobs:
       - name: Pull mysql:8
         run: bash .github/scripts/pull-mysql.sh
 
+      # The two compose self-tests build the release image, which installs the
+      # feedback worker's packages.
+      - name: Download Composer and its packages, or use the runner's copies
+        timeout-minutes: 20
+        run: bash .github/scripts/ci-composer-cache.sh --no-dev
+
       # Builds images/backup and runs backup.sh in it, so the flock paths of the
       # held capture run here. mysql:8 has no flock.
       - name: Backup job self-test
@@ -668,13 +684,17 @@ jobs:
       # riftal-game is private and this job's token cannot read it, so the
       # clone uses a read-only deploy key, as level-venue.yml does. The ref is a
       # full commit, riftal-game main's head with the feedback plugin, whose
-      # migrations, grants, texts and numbers the tests read.
+      # migrations, grants, texts and numbers the tests read. Only the two
+      # folders that hold them are downloaded.
       - name: riftal-game migrations, grants, texts and numbers
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Riftal-Games/riftal-game
           ref: 0566ef877c2e1533a117b5d0bbdb8abb177a2a61
           path: .game-src
+          sparse-checkout: |
+            lib/resources/sql
+            feedback
           ssh-key: ${{ secrets.RIFTAL_GAME_READ_KEY }}
           persist-credentials: false
 
@@ -687,6 +707,10 @@ jobs:
       # copy cannot go stale unseen.
       - name: Pull mysql:8
         run: bash .github/scripts/pull-mysql.sh
+
+      - name: Download Composer and its packages, or use the runner's copies
+        timeout-minutes: 20
+        run: bash .github/scripts/ci-composer-cache.sh
 
       - name: Feedback worker tests
         timeout-minutes: 20
