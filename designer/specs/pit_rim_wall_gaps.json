@@ -1,0 +1,30 @@
+{
+  "world": "pit",
+  "replace": "minecraft:air",
+  "fills": [
+    {"bounds": {"min": [79, 228, -91], "max": [79, 228, -91]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [81, 228, -89], "max": [81, 228, -89]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [82, 228, -88], "max": [82, 228, -88]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [83, 228, -87], "max": [83, 228, -87]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [84, 228, -86], "max": [84, 228, -86]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=short,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [85, 228, -86], "max": [85, 228, -86]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=short,wall_connection_type_west=short,wall_post_bit=true]"},
+    {"bounds": {"min": [88, 228, -82], "max": [88, 228, -82]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [89, 228, -81], "max": [89, 228, -81]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [85, 228, 85], "max": [85, 228, 85]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [82, 228, 88], "max": [82, 228, 88]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [89, 228, 81], "max": [89, 228, 81]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [90, 228, 80], "max": [90, 228, 80]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [91, 228, 79], "max": [91, 228, 79]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-87, 228, 84], "max": [-87, 228, 84]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=short,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-86, 228, 84], "max": [-86, 228, 84]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=short,wall_post_bit=true]"},
+    {"bounds": {"min": [-85, 228, 85], "max": [-85, 228, 85]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-84, 228, 86], "max": [-84, 228, 86]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-82, 228, 88], "max": [-82, 228, 88]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-81, 228, 89], "max": [-81, 228, 89]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-89, 228, -81], "max": [-89, 228, -81]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-84, 228, -87], "max": [-84, 228, -87]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=short,wall_connection_type_north=none,wall_connection_type_south=short,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-83, 228, -87], "max": [-83, 228, -87]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=short,wall_post_bit=true]"},
+    {"bounds": {"min": [-82, 228, -88], "max": [-82, 228, -88]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"},
+    {"bounds": {"min": [-81, 228, -89], "max": [-81, 228, -89]}, "block": "minecraft:stone_brick_wall[wall_connection_type_east=none,wall_connection_type_north=none,wall_connection_type_south=none,wall_connection_type_west=none,wall_post_bit=true]"}
+  ]
+}

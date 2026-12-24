@@ -160,6 +160,7 @@ checks:
       - specs/pit_steps_clear.json
       - specs/pit_ways_clear.json
       - specs/pit_wayfinding_clear.json
+      - specs/pit_rim_wall_gaps_clear.json
       - specs/pit_pay_windows_l01_clear.json
       - specs/pit_farm_clear.json
       - specs/pit_pay_windows_l03_l14_flat_clear.json
@@ -185,6 +186,7 @@ checks:
       - specs/pit_south_rim.json
       - specs/pit_wayfinding.json
       - specs/pit_rim_edge_fix.json
+      - specs/pit_rim_wall_gaps.json
       - specs/pit_pay_windows_l01.json
       - specs/pit_prop_racks.json
       - specs/pit_farm.json
