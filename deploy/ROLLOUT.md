@@ -1169,6 +1169,10 @@ the `mysql@sha256` image, and the previous release's tree, which `back` needs.
 
 ## This update on the live host: feedback in chat only
 
+This is the worked example for a hand-run update: each command, and what a pass looks
+like. Its tags, digests and approvals belong to that one update. The server has moved
+on since, and who runs an update now is in `/deploy-release`.
+
 The live host has run `2026-12-15-corecc65a7f-game0566ef8-infra28cf3ff` since 19:29:51Z
 on 2026-12-15, from the tree `OLD`, with the feedback plugin on, the AI on and the worker
 running. This update moves it to `2026-12-15-corecc65a7f-game0342eaa-infrae425234`
@@ -1407,15 +1411,16 @@ outcome on the action bar. A restore of the set from step 2 is only for damaged 
 and only until the first player has joined; after that it is Nasir's call (When a
 restore is a rollback).
 
-## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
+## The host deployer, `riftal-deploy.sh`
 
 `deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
 script for the service user, each condition a person read for a refusal
-(riftal-infra#1826). The release run rehearses it on a throwaway production stack
+(riftal-infra#1826). It is how a GREEN release reaches the live host, run by the
+conductor as `/deploy-release` says; an AMBER or RED one takes the steps by hand.
+The release run rehearses it on a throwaway production stack
 of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status`,
 `plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
-must come back by itself. It has never run on the live host. Until Nasir says yes
-it is installed nowhere, and the steps above stay the way to update. It needs the
+must come back by itself. It needs the
 images loaded (`transfer-images.sh load`, or its own `fetch`) and the new tag's
 tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home).
 

@@ -1,39 +1,25 @@
 # dev-stack: the second instance, `instance-b`
 
-This content belongs in `.claude/skills/dev-stack/SKILL.md`, in the same place
-as the rest of the bring-up steps, replacing that file's unfilled "Two
-instances" checklist. It lives here instead because no agent in this
-environment can edit a `SKILL.md` file: the tool permission layer declines
-the edit outright regardless of what this repo's own `.claude/settings.json`
-or agent definitions say. **A human needs to fold this into
-`.claude/skills/dev-stack/SKILL.md` by hand.**
+`images/compose.yaml` defines two instances on one image tag and one `mysql`.
+`dev-stack.ps1` starts only the first, so `instance-b` is started by hand with
+the command below, once `/dev-stack` has the rest running.
 
-Two corrections to the current SKILL.md text:
+## Second instance (`instance-b`)
 
-1. The "Bring it up" section's opening line still reads "one core
-   `instance`". Since riftal-infra#129, `images/compose.yaml` defines two:
-   `instance` and `instance-b`, same image tag, sharing the one `mysql`
-   service. The line should say so.
-2. The "Two instances" section is an unfilled checklist with no concrete
-   command, unlike the hand-translated `wslc run` commands already given for
-   `mysql` and `instance`. The command below is that translation, verified by
-   QA against a running `riftal-mysql` and `riftal-instance` as part of
-   riftal-infra#129's review (PR #129, QA comment, 2026-09-27): both
-   instances reached `Done (`, distinct `INSTANCE_ID` confirmed via `wslc
-   inspect`, distinct worlds confirmed in the boot log (`Preparing world
-   "mine_a"` vs `Preparing world "plots_b"`), and a RakNet ping against each
-   published port answered with a distinct MOTD on the same protocol number.
-
-## 6. Second instance (`instance-b`)
-
-Run this alongside the primary instance from step 5, on the same
+Run this alongside the primary instance, on the same
 `riftal-dev` network and against the same `riftal-mysql`. Nothing here
 starts a second database: `instance-b` reaches the one `mysql` service the
 same way `instance` does, by network alias.
 
-`INSTANCE_B_BIND` and `INSTANCE_B_ID` come from `images/.env`, same
-loopback-by-default rule as `INSTANCE_BIND`. Re-source the `.env` block from
-the top of this runbook if either was just edited.
+`INSTANCE_B_BIND` and `INSTANCE_B_ID` come from `images/.env`, and
+`INSTANCE_B_BIND` stays `127.0.0.1`. From Git Bash in this repository, load the
+file first, and again after an edit:
+
+```sh
+export MSYS_NO_PATHCONV=1
+INFRA="$(cygpath -m "$PWD")"
+set -a; . images/.env; set +a
+```
 
 ```sh
 wslc run -d -i --name riftal-instance-b --network riftal-dev \
@@ -105,7 +91,7 @@ RiftalAccounts), and `require-items.sh` for `RiftalItems.phar`
 nobody.
 
 - [ ] The log reaches `Done (` for `riftal-instance-b`, same checks as the
-      primary instance in step 5: no `[.../CRITICAL]`, `[.../EMERGENCY]`,
+      primary instance: no `[.../CRITICAL]`, `[.../EMERGENCY]`,
       `[.../ALERT]` or `[.../ERROR]` line, `Online mode is disabled` present.
 - [ ] `wslc inspect riftal-instance-b` shows `INSTANCE_ID=dev-2` (or whatever
       `INSTANCE_B_ID` was set to), distinct from the primary instance's

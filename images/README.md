@@ -2,7 +2,7 @@
 
 The local dev stack (`compose.yaml`) and the plugins mounted into it. See
 `/dev-stack` for the runbook, and `../docs/dev-stack-two-instance.md` for the
-`instance-b` bring-up steps pending manual folding into that skill.
+`instance-b` bring-up steps.
 
 ## Instance environment variables
 

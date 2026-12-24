@@ -37,8 +37,8 @@ end; their named volumes (`riftal-world-b`, `designer-world`) were left in place
 Held for the duration, per `dev-stack.ps1`'s own convention:
 
 ```
-$ mkdir C:/Users/nasir/riftal-games/devtools/.stack-lock
-$ printf "infra" > C:/Users/nasir/riftal-games/devtools/.stack-lock/owner
+$ mkdir <workspace>/devtools/.stack-lock
+$ printf "infra" > <workspace>/devtools/.stack-lock/owner
 $ date -u
 Mon Sep 28 00:45:02 UTC 2026
 ```
@@ -48,11 +48,11 @@ Released at the end, after teardown, by removing the directory.
 ## 1. Regular dev stack, via the Docker fallback engine
 
 ```
-$ cd C:/Users/nasir/riftal-games
+$ cd <workspace>
 $ pwsh -NoProfile -File dev-stack.ps1 -Engine docker start
 riftal-mysql ready
 riftal-instance ready
-relay ready on 127.0.0.1:19142 -> 192.168.0.123:19132
+relay ready on 127.0.0.1:19142 -> <distro address>:19132
 ```
 
 `riftal-instance`'s own log, read after the fact with `docker logs`, since
@@ -67,10 +67,8 @@ relay ready on 127.0.0.1:19142 -> 192.168.0.123:19132
 
 ## 2. Second instance, `riftal-instance-b`
 
-`dev-stack.ps1` does not manage this one (`docs/dev-stack-two-instance.md` is the
-translation that has never been folded into `.claude/skills/dev-stack/SKILL.md`
-because no agent in this environment can edit that file). Run by hand, same shape as
-that doc, adapted to the Docker fallback engine instead of `wslc`:
+`dev-stack.ps1` does not manage this one. Run by hand, same shape as
+`docs/dev-stack-two-instance.md`, adapted to the Docker fallback engine instead of `wslc`:
 
 A copy of this command must append `--auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0` to `POCKETMINE_ARGS`, or a crash uploads its dump, the boot checks for updates over plain http and core reports usage to an outside host; only `0` disables any of them, since `(bool) "false"` is `true` (riftal-infra#232, riftal-infra#1298, riftal-infra#1690).
 
@@ -173,21 +171,21 @@ published on `0.0.0.0`.
 Not required by riftal-infra#162 (the pings above already prove the three ports don't
 collide, from a single consistent vantage point), but cheap to add: from Windows,
 through the bridged distro address `dev-stack.ps1` itself discovered
-(`relay ready on 127.0.0.1:19142 -> 192.168.0.123:19132`, above), using
+(`relay ready on 127.0.0.1:19142 -> <distro address>:19132`, above), using
 `devtools/node_modules/bedrock-protocol`'s `ping()`:
 
 ```
-$ node -e "... ping({host:'192.168.0.123', port:19132, timeout:3000, transport:'raknet'}) ..."
+$ node -e "... ping({host:'<distro address>', port:19132, timeout:3000, transport:'raknet'}) ..."
 try 0 PONG {"motd":"riftal-dev", ..., "protocol":"2193","version":"1.26.50", ...}
 try 1 PONG {"motd":"riftal-dev", ...}
 try 2 PONG {"motd":"riftal-dev", ...}
 
-$ node -e "... ping({host:'192.168.0.123', port:19133, timeout:3000}) ..."
-riftal-instance-b 192.168.0.123:19133 {"motd":"riftal-dev-b", ..., "protocol":"2193","version":"1.26.50", ...}
+$ node -e "... ping({host:'<distro address>', port:19133, timeout:3000}) ..."
+riftal-instance-b <distro address>:19133 {"motd":"riftal-dev-b", ..., "protocol":"2193","version":"1.26.50", ...}
 ```
 
 One thing worth recording rather than silently discarding: the very first attempt at
-`192.168.0.123:19132`, before pinning `transport: 'raknet'`, came back `NO PONG: All
+`<distro address>:19132`, before pinning `transport: 'raknet'`, came back `NO PONG: All
 promises were rejected`. `bedrock-protocol`'s default `ping()` races a `raknet` probe
 against a `nethernet` one with `Promise.any` (`node_modules/bedrock-protocol/src/
 createClient.js:118-129`); nothing on this stack speaks NetherNet, so that race can
@@ -241,7 +239,7 @@ them.
 Lock released last:
 
 ```
-$ rm -rf C:/Users/nasir/riftal-games/devtools/.stack-lock
+$ rm -rf <workspace>/devtools/.stack-lock
 ```
 
 ## Verdict
