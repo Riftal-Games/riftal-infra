@@ -71,7 +71,12 @@ EOF
 chmod +x "$W/bin/"*
 
 ok() { printf 'ok   %s\n' "$1"; }
-bad() { printf 'FAIL %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
+# A mutated copy stops at its first red check; the whole suite is slow.
+bad() {
+  printf 'FAIL %s\n' "$1"
+  FAILURES=$((FAILURES + 1))
+  if [ -n "${RIFTAL_WATCH:-}" ]; then exit 1; fi
+}
 # $1 label, $2 expected, $3 actual
 same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: expected [$2] got [$3]"; fi; }
 has() { if grep -qF -- "$2" <<<"$3"; then ok "$1"; else bad "$1: no [$2] in [$3]"; fi; }
@@ -350,7 +355,8 @@ if [ -z "${RIFTAL_WATCH:-}" ]; then
   mutate() {
     local label="$1" from="$2" to="$3" n=${#pids[@]}
     if ! grep -qF -- "$from" "$DIR/riftal-watch.sh"; then bad "mutant '$label': the line it changes is gone"; return; fi
-    awk -v from="$from" -v to="$to" 'index($0, from) { sub(/.*/, to) } { print }' "$DIR/riftal-watch.sh" >"$M/$n.sh"
+    FROM="$from" TO="$to" awk 'index($0, ENVIRON["FROM"]) { $0 = ENVIRON["TO"] } { print }' "$DIR/riftal-watch.sh" >"$M/$n.sh"
+    if cmp -s "$DIR/riftal-watch.sh" "$M/$n.sh"; then bad "mutant '$label' changed nothing"; return; fi
     RIFTAL_WATCH="$M/$n.sh" bash "${BASH_SOURCE[0]}" >"$M/$n.out" 2>&1 &
     pids+=($!) labels+=("$label")
   }
@@ -361,7 +367,7 @@ if [ -z "${RIFTAL_WATCH:-}" ]; then
   mutate "the deploy lock waits forever" 'if deploy_running && [ "$age" -lt "$limit" ]; then return 0; fi' 'if deploy_running; then return 0; fi'
   mutate "the address is a curl argument" 'code="$(printf '"'"'url = "%s"\n'"'"' "$WEBHOOK" | timeout "$((CURL_SECONDS + 10))" curl --config - -sS -o /dev/null \' 'code="$(timeout "$((CURL_SECONDS + 10))" curl "$WEBHOOK" -sS -o /dev/null \'
   mutate "no hysteresis" 'elif [ "$mb" -ge $((DISK_MIN_MB + DISK_MARGIN_MB)) ]; then' 'elif [ "$mb" -ge "$DISK_MIN_MB" ]; then'
-  mutate "a partial set counts" "grep -E '^[0-9]{8}T[0-9]{6}[0-9]*Z\$' <<<\"\$newest\" | LC_ALL=C sort | tail -n 1)\"" 'grep -E "^[0-9]{8}T" <<<"$newest" | LC_ALL=C sort | tail -n 1)"'
+  mutate "a partial set counts" "grep -E '^[0-9]{8}T[0-9]{6}[0-9]*Z\$' <<<\"\$newest\" | LC_ALL=C sort | tail -n 1)\"" '  newest="$(grep -E "^[0-9]{8}T" <<<"$newest" | LC_ALL=C sort | tail -n 1)"'
   mutate "any address is accepted" 'if [[ "$v" =~ $ADDRESS_RE ]]; then' 'if [ -n "$v" ]; then'
   mutate "the missing webhook logs every run" '[ "$last" = "$WEBHOOK_STATE" ] && return 0' ':'
   for i in "${!pids[@]}"; do
