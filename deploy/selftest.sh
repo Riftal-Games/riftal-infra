@@ -92,6 +92,9 @@ section() { printf '\n== %s\n' "$1"; }
 # Any argument past the first 5 is forwarded to backup.sh itself, so a
 # caller can drive its __test_acquire_lock / __test_release_lock entry
 # points (riftal-infra#173) instead of always running the full script.
+# BACKUP_RETENTION_DAYS=0 makes retention count every name, so the set counts
+# below do not depend on a run crossing midnight UTC; deploy/retention-selftest.sh
+# judges the days rule.
 run_backup() {
   local retention="$1" host="$2" password="$3" partial_max_age="${4:-360}" lock_max_age="${5:-90}"
   local script="${BACKUP_SCRIPT:-$SCRIPT_DIR/backup.sh}" mount=()
@@ -106,7 +109,7 @@ run_backup() {
     -v "$BACKUPS_VOL:/backups" -v "$CAPTURE_VOL:/capture" \
     -v "$WORLD_A_VOL:/worlds/world-a:ro" -v "$WORLD_B_VOL:/worlds/world-b:ro" \
     -e MYSQL_HOST="$host" -e MYSQL_USER=root -e MYSQL_PASSWORD="$password" \
-    -e MYSQL_DATABASE=riftal_selftest -e BACKUP_RETENTION="$retention" \
+    -e MYSQL_DATABASE=riftal_selftest -e BACKUP_RETENTION="$retention" -e BACKUP_RETENTION_DAYS=0 \
     -e PARTIAL_MAX_AGE_MINUTES="$partial_max_age" -e LOCK_MAX_AGE_MINUTES="$lock_max_age" \
     -e STEAL_RACE_TEST_STALL_SECONDS="${STEAL_RACE_TEST_STALL_SECONDS:-0}" \
     -e DISCARD_RACE_TEST_STALL_SECONDS="${DISCARD_RACE_TEST_STALL_SECONDS:-0}" \
