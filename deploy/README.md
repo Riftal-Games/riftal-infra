@@ -140,11 +140,21 @@ the schema and recreates each procedure under its original `DEFINER`.
 
 ## Retention
 
-`BACKUP_RETENTION` (default 10, see `images/.env.example`) is how many backup
-sets survive. After a successful run, `backup.sh` lists `BACKUP_ROOT`'s
-subdirectories, oldest first, and removes whichever are beyond that count.
+Two numbers decide which sets survive. `BACKUP_RETENTION` (default 10, see
+`images/.env.example`) keeps the newest that many sets. `BACKUP_RETENTION_DAYS`
+(default 7) also keeps the newest set of each of the last that many UTC days,
+today included, so a day with many sets, each deploy takes at least one, cannot
+push every older day out. A set is kept when either number keeps it, so at most
+`BACKUP_RETENTION + BACKUP_RETENTION_DAYS - 1` sets stand, 16 at the defaults.
+`0` days keeps the newest `BACKUP_RETENTION` and nothing else, and counts every
+name as a set.
+
+After a successful run, `backup.sh` lists `BACKUP_ROOT`'s subdirectories and
+removes the sets neither number keeps. With days on, a name that is not a
+set's timestamp is neither counted nor removed.
 Pruning only happens after a run succeeds, so a failed run never deletes a
 good backup to make room for the one it never produced.
+`deploy/retention-selftest.sh` runs the rule over two simulated weeks.
 
 That listing excludes any `*.partial`, `.lock`, and `.lock.discard.*` entry
 outright, so none of the three is ever counted as a backup or pruned as one.
@@ -402,9 +412,10 @@ What this means for backup and restore:
   the binlog for an investigation, as long as the files are younger than 30
   days. A restore onto a fresh server starts with no binlog history at all.
 - **The binlog outlasts every backup set.** At the default schedule
-  (`BACKUP_RETENTION` 10, `BACKUP_INTERVAL_SECONDS` 21600) the oldest set is
-  2.5 days old, well inside 30 days. Raising either so that
-  `BACKUP_RETENTION * BACKUP_INTERVAL_SECONDS` passes 30 days leaves the
+  (`BACKUP_RETENTION` 10, `BACKUP_RETENTION_DAYS` 7, `BACKUP_INTERVAL_SECONDS`
+  21600) the oldest set is under 7 days old, well inside 30 days. Raising
+  `BACKUP_RETENTION_DAYS` past 30, or the others so that
+  `BACKUP_RETENTION * BACKUP_INTERVAL_SECONDS` passes 30 days, leaves the
   oldest sets older than any change history the binlog still holds.
 - **The binlog costs disk on the MySQL volume.** 30 days of row images for
   every write is sized by write volume, not by database size, so watch the
@@ -1497,7 +1508,8 @@ found. A hit means the credential is rotated at its source first.
 | `MYSQL_DATABASE` | yes | | `riftal_dev` in the local stack |
 | `BACKUP_ROOT` | no | `/backups` | Where backup sets land; must be a volume, never the container's own layer |
 | `WORLDS_DIR` | no | `/worlds` | Parent of one subdirectory per world volume |
-| `BACKUP_RETENTION` | no | `10` | Backup sets kept before pruning |
+| `BACKUP_RETENTION` | no | `10` | The newest backup sets kept before pruning |
+| `BACKUP_RETENTION_DAYS` | no | `7` | Also keep the newest set of each of this many UTC days, today included; `0` keeps only the newest `BACKUP_RETENTION` |
 | `BACKUP_INTERVAL_SECONDS` | no | `21600` | `backup-loop.sh` only |
 | `BACKUP_RETRY_SECONDS` | no | `300` | `backup-loop.sh` only: the wait after a failed run, before an early retry |
 | `BACKUP_RETRY_MAX` | no | `3` | `backup-loop.sh` only: early retries in a row after a failure, then the loop waits `BACKUP_INTERVAL_SECONDS`; `0` never retries early |

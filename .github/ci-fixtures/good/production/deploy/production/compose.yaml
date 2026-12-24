@@ -33,6 +33,11 @@ services:
       - riftal-mysql:/var/lib/mysql
     mem_limit: 2G
     cpus: 2
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
   backup:
     image: riftal/backup:2026.11.12-a
@@ -45,6 +50,11 @@ services:
     restart: unless-stopped
     mem_limit: 1G
     cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   migrate:
     image: riftal/backup:2026.11.12-a
@@ -54,6 +64,11 @@ services:
       RIFTAL_DB_PASSWORD_BACKUP: ${RIFTAL_DB_PASSWORD_BACKUP:?set it}
     mem_limit: 1G
     cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   instance:
     image: riftal/pocketmine-mp:2026.11.12-a
@@ -73,3 +88,8 @@ services:
     restart: unless-stopped
     mem_limit: 4G
     cpus: 4
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"

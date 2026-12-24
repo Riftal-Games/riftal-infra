@@ -166,9 +166,10 @@ production instance restarts unless stopped, so it takes
    `restore.sh` refuses a set with no `worlds/` directory or no world tar in
    it (`restore.sh:29`, `:34`).
 5. Retention prunes the set once `BACKUP_RETENTION` later runs complete,
-   scheduled ones included: 2.5 days at the defaults (`README.md`, Retention).
-   A window that could outlast that copies the set out of `BACKUP_ROOT` first,
-   and where to is Nasir's call.
+   scheduled ones included: 2.5 days at the defaults, unless it is the newest
+   set of its UTC day and that day is one of the last 7 (`README.md`, Retention).
+   Do not count on that. A window that could outlast 2.5 days copies the set
+   out of `BACKUP_ROOT` first, and where to is Nasir's call.
 
 ### Count `gangs` before a run that applies 0010
 
@@ -1110,6 +1111,65 @@ An image tag built before `RiftalFeedback` joined the roster stops the boot on a
 `RIFTAL_PLUGINS` that names it. A rollback to such a tag takes `RiftalFeedback` out
 of `RIFTAL_PLUGINS` in the same step, and stops the worker first, since its login
 and tables stay in the database.
+
+## What fills the host's disk: not yet applied on the live host
+
+Every service of `deploy/production/compose.yaml` and `feedback.compose.yaml` caps its
+log with `json-file`, and `check_production_compose.py` refuses one that does not
+(riftal-infra#1888). A container made before that keeps its old, unlimited log until it
+is recreated. `dc` is the function in "This update on the live host".
+
+**The release that carries this goes by hand.** The compose file differs beyond the
+tag, so `riftal-deploy.sh plan` classes it RED and `go` refuses it (`classify`, the
+`bundle` comparison).
+
+| Thing | Largest it can reach | What bounds it |
+|---|---|---|
+| `instance` log | 500 MB | 10 files of 50 MB |
+| `mysql` log | 100 MB | 5 files of 20 MB |
+| `backup` log | 50 MB | 5 files of 10 MB |
+| `migrate` log | 30 MB | 3 files of 10 MB |
+| `feedback` log | 50 MB | 5 files of 10 MB |
+| Binary logs | not a size: 30 days of writes | `--binlog-expire-logs-seconds=2592000`, purged as a file rotates, so a little over 30 days; a file is at most 1 GiB, MySQL's default |
+| Backup sets | 16 sets | `BACKUP_RETENTION` 10 + `BACKUP_RETENTION_DAYS` 7 - 1, which `retention-selftest.sh` asserts; plus the set being written, and a `.partial` from a killed run until the next run sweeps it |
+| Old images | no bound | nothing removes them |
+
+The logs add up to 730 MB. `riftal-deploy.sh` reads the whole instance log for its
+`Done (` line (`stop_game`) and its joins and leaves (`players_on`), and the backup log
+for its last run, which 500 MB and 50 MB hold at a game's normal rate; that rate is not
+measured. A `Done (` line rotated away makes `stop_game` treat the game as not started
+and stop it as a container with `-t 120`, not by its console. Also unbounded: the MySQL data, the world volume, which grow
+with players, and one `release-<tag>` tree in the service user's home for each release.
+
+**What a set needs on disk is not measured.** Read it, without changing anything, from
+the running backup container, and read the whole host's use with `docker system df`:
+
+```sh
+dc exec -T backup sh -c 'du -sm /backups/*'
+dc exec -T mysql sh -c 'du -ch /var/lib/mysql/binlog.0* | tail -n 1'
+```
+
+At the defaults `/backups` holds at most 16 times the largest set, plus the one being
+written.
+
+**Remove an old image.** `riftal-deploy.sh back` reads the previous tag from the first
+word of `~/.riftal-deploy/previous` and needs both `riftal/pocketmine-mp:<tag>` and
+`riftal/backup:<tag>` on the host, and its tree (the second word). Keep the running tag
+and that one. `riftal-deploy.sh status` prints them as `current <tag>, previous <tag>`.
+
+```sh
+docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -E '^riftal/(pocketmine-mp|backup):'
+docker image ls --digests --filter 'reference=ghcr.io/riftal-games/*'
+docker rmi riftal/pocketmine-mp:<old tag> riftal/backup:<old tag>
+docker rmi ghcr.io/riftal-games/riftal-release@sha256:<its digest> ghcr.io/riftal-games/riftal-ops@sha256:<its digest>
+docker image inspect riftal/pocketmine-mp:<previous tag> riftal/backup:<previous tag> >/dev/null && echo previous kept
+```
+
+Name each image by its tag, one release at a time. Never `docker image prune -a` or
+`docker system prune -a`: the previous tag is an image no container uses, and they
+take it. `fetch` leaves the registry copy by digest beside the local tag, and the layers
+stay until both are removed. Docker refuses to remove an image a container uses. Leave
+the `mysql@sha256` image, and the previous release's tree, which `back` needs.
 
 ## This update on the live host: feedback in chat only
 
