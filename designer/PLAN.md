@@ -23,6 +23,7 @@ Three layers, mirroring what a browser automation library gives a coding agent:
 | `snapshot.py` | `.npz` snapshots, diff, restore of changed cells, persisted undo manifest |
 | `render.py` | ASCII heightmap, top-down PNG, isometric PNG, slice, side-by-side |
 | `verify.py` | pure numpy checks: paths, travel time, hitbox and warp safety, containment, light, holes, `mine_valid` |
+| `pit_scan.py` | offline scan of the whole pit for floating blocks, places no one can reach and traps (`pit/README.md`) |
 | `checks.py` | `checks.yaml` bound to named things, one fetch per world, markdown report |
 | `terrain.py` | height and slope stats, flat-site search, terraform with feathering |
 | `builders/` | mine, road, perimeter, platform, stairs, room, plot_grid, signage; JSON specs, palettes by role |

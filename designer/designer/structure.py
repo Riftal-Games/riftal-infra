@@ -22,7 +22,7 @@ import numpy as np
 
 from designer.blocks import AIR
 from designer.bridge import Bridge
-from designer.mcstructure import open_structure, read_structure
+from designer.mcstructure import Structure, open_structure, read_structure
 
 CELL = 16
 MANIFEST = "manifest.json"
@@ -129,8 +129,8 @@ class _Hashing:
         return self.digest.hexdigest()
 
 
-def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
-    """Cut ``source`` into cell files under ``out`` and write ``out/manifest.json``.
+def read_source(source: Path) -> tuple[Structure, dict[int, np.ndarray], str]:
+    """The structure, its layers and its sha256: layer 0 is the palette index of each cell, x then y then z, -1 for no state.
 
     Layer 0 is held as int16 for the cut, 93 MB for the pit, since the file lists its palette after its indexes.
     """
@@ -151,6 +151,12 @@ def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
         raise StructureBuildError(f"layers {sorted(layers)} do not match a structure of {structure.cells} cells")
     if layers[1][0]:
         raise StructureBuildError(f"layer 1 holds {int(layers[1][0])} blocks; a waterlogged or second-layer block would be dropped")
+    return structure, layers, structure_sha256
+
+
+def convert(source: Path, out: Path, spec: StructureSpec) -> Converted:
+    """Cut ``source`` into cell files under ``out`` and write ``out/manifest.json``."""
+    structure, layers, structure_sha256 = read_source(source)
     sx, sy, sz = structure.size
     counts = np.bincount(layers[0][layers[0] >= 0], minlength=len(structure.palette))
     palette = [spec.substitutes.get(state.name, state.key) for state in structure.palette]
