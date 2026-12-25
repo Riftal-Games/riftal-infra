@@ -12,7 +12,7 @@
     ]
   },
   "chunks": 784,
-  "content_sha256": "5147249d6f6ed0ec8282f556ba9f1a6e818572180a318230506489f9cb1f54d8",
+  "content_sha256": "0b266922435df7d378d3c7829577bab6d18da38f84edca94475783bd94472ea0",
   "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
   "counts": {
     "pit_matches_handoff": {
@@ -108,8 +108,8 @@
   "designbridge_commit": "0566ef877c2e1533a117b5d0bbdb8abb177a2a61",
   "generator": "void",
   "inputs": {
-    "levels/pit.json": "fb9735a8ec37f6ea6e5b73e98d1aed52b857b1250453b5741316272069c5ab17",
-    "pit/pit.sha256": "f0f8a34224e91323788a27327969e6fe947971dd734958a20ce76caaee673f71",
+    "levels/pit.json": "184033bd0d93ee03967c5e15fe566d2bfae7e913fe9cfa8f8d46ef5d8e191fed",
+    "pit/pit.sha256": "d981397391879cb50a62ad4b8c0da35a13be56b9943c129e20c1cf11406a0fdb",
     "sources/rift_prison/pins.json": "619c63d14ef14239abef15b330c7e3ae718ac936bd74ea455aa40378f8ad411c",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
     "specs/pit_clear.json": "2a18390914868207f9bd7a26be28b65b31e9364848e7017ac7840605f3f62acf",
@@ -135,6 +135,8 @@
     "specs/pit_prop_racks.json": "302ef28dc770a6166062de4a8d20167baed5a08cf39fbbe46f7a3d6b7638f1d4",
     "specs/pit_rim_crane_fences.json": "0be4c6049d3bb9945753823796a5a0ea1f7ed7b6f4840230a439e190bf8c6362",
     "specs/pit_rim_edge_fix.json": "68ed13ec06d6c6b9b9ed95cb4ecd6d59f2f5425acec34cda645aa1576ff8c56a",
+    "specs/pit_rim_wall_gaps.json": "88d4c749139f901f192ab5bb5b9c7959344595fe8e357c6c6de4f91bea357d82",
+    "specs/pit_rim_wall_gaps_clear.json": "7c15268e02bd38ccc22e56083097668aaa477614c59ad99a2edb65ceda52264a",
     "specs/pit_south_rim.json": "77a4ecc341a72ff0eac33995307bfc7c54f68369a897891915e4fb7387d19f46",
     "specs/pit_south_rim_clear.json": "4d55255ffd55b69701412cfc9379feaeaf9387b57fe114557d76fa40d64b18bf",
     "specs/pit_south_wall_closure.json": "b3dd5295608641ed78e7ff7daaf83c670b850ee584d18cbbbb5f2d71bff6a1c8",
@@ -148,13 +150,14 @@
     "specs/pit_steps_clear.json": "4df94e9b09bf9e5cb41fe711d7affdae853d54e5560c816ea7bdc5ae55eb4e7a",
     "specs/pit_stone.json": "4837da57428e5dafc435f8a358d14726e84b9fe94584afaba0c02f1ae8df205f",
     "specs/pit_structure.json": "7df2c53e8262e04293d889ec7d4a24dffda139faae3214ca9482b5ac92d70c28",
+    "specs/pit_tower_parapets.json": "f49415334c9cde26453a4214ce3a3c2fb92b133a3e711e0b421e2cc8f82d34a5",
     "specs/pit_wayfinding.json": "d2d685b93255abb3e90899ae8af89d44d93cd7600919c317b392aec43246e2af",
     "specs/pit_wayfinding_clear.json": "b45757f56f17203d895b4835204b1c921403a2038d032d7edffb0420ebbbb834",
     "specs/pit_ways.json": "d295d9b1d2c0828a2a84e01d848be085485c9181d05cee0ceb002ee9e10064a8",
     "specs/pit_ways_clear.json": "c2c554abb04129eb052767b4582c21cd531e4f1239639af263c149c4e9985300"
   },
   "seed": 0,
-  "size_bytes": 11665146,
+  "size_bytes": 12669830,
   "structure": {
     "cells": 4304,
     "cells_sha256": "615038ccf9e08d2702bd837607ced0fbc2c4b43d698bda6062d0cf355b1662b5",
@@ -177,6 +180,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "5ae3a600be2567a4549ecd12da280955a528ca2a",
+  "toolkit_commit": "3d5d6a7406af78fca5a0f4844b6c6979626aef9f",
   "zone": "pit"
 }

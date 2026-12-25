@@ -24,7 +24,7 @@
     "specs/quarry_access_south.json": "a45ce80171adfe58964838cd248adddbd5dab9fc13fd560f1e22855a1e9d3019"
   },
   "seed": 23,
-  "size_bytes": 499549,
-  "toolkit_commit": "5ae3a600be2567a4549ecd12da280955a528ca2a",
+  "size_bytes": 498398,
+  "toolkit_commit": "3d5d6a7406af78fca5a0f4844b6c6979626aef9f",
   "zone": "quarry"
 }
