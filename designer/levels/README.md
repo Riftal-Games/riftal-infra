@@ -92,6 +92,15 @@ read and written by `designer/level.py`.
   `pit_rim_edge_fix.json` only adds solid blocks over air, so no player steps off the prison or into a
   pocket they cannot leave: bars in the corner towers' lower windows, stone and copper beside mine 1
   and two stones by mine 8's south stair. It has no clear spec and is an `additions` entry alone.
+  `pit_rim_wall_gaps_clear.json` and `pit_rim_wall_gaps.json` follow it: 24 `stone_brick_wall` pieces on the
+  four diagonal corners of the rim road, where the wall along its inner edge is missing posts and a player stepped
+  through onto a ledge one block wide that no step leads back from. Each continues the line, an isolated post
+  touching the next only at a corner as the pieces there do. Three of them land beside a piece the source wrote
+  with no arm toward them, and the source never writes two pieces side by side unjoined, so the clear empties those
+  three and the spec writes each pair joined. `designer.pit_road.pockets` is the rule `tests/test_pit_rim_road.py`
+  holds the painted recipe to: from the road, the cells at feet y 228 joined to the south stairs' top on the
+  flat, no step lands in a place that no steps lead back from but by a fall over 3 blocks. A drop from the corner
+  towers' upper floors begins off the road and is not looked at.
   `pit_farm_clear.json` and `pit_farm.json`, the builder's files (the second repacked to three
   fills a line), hang the farm shelf on the south wall's outside and cut its gate through the
   parapet; the pit index's `farms` sets are the plants that spec places.
