@@ -115,6 +115,12 @@ read and written by `designer/level.py`.
   are `additions` entries alone: nine stone bricks at x -42 that continue the farm's end wall above
   its top, so a jump from the south stalls cannot clear it, and 24 dark oak fences on the feet of the
   crane huts, six boxes of four that close the gaps a player could jump out through.
+  `pit_tower_parapets.json`, an `additions` entry alone, follows them: 168 `iron_bars` at the top of six corner towers, one in
+  each gap between the merlons of the parapet, joined to the merlon on each side. Through those gaps a player dropped from the
+  tower onto the wall below and walked its top to the rock outside the prison, 368 cells from which a step leads out; the two
+  towers on the gate side are closed by barriers and are not written. `designer.pit_road.leaks` is the rule
+  `tests/test_pit_tower_parapets.py` holds the painted recipe to: walking from the rim road, with the gate's tunnel, barbican and
+  forecourt never entered, no step, drop or sprint jump lands past the rim's outer radius and under its floor.
   `pit_mine1_clear.json` and `pit_mine1.json` follow the pay booths: lamps in the fixed floor and pillars of
   mines 1 to 3, a shored mouth over each stair into mine 1, a coal heap and an ore tub beside each
   bridge, and half steps out of the contested mine. The clear empties the 489 solid cells the piece
