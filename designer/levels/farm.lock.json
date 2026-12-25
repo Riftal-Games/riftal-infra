@@ -24,7 +24,7 @@
     "specs/farm_access_south.json": "08660cc6600251364699c4b8593fd95cc200a9ba8c96a4d9e604d26199d237c3"
   },
   "seed": 23,
-  "size_bytes": 476833,
-  "toolkit_commit": "3d5d6a7406af78fca5a0f4844b6c6979626aef9f",
+  "size_bytes": 476030,
+  "toolkit_commit": "862e926c744921b59932b249cda448cb1a85133e",
   "zone": "farm"
 }
