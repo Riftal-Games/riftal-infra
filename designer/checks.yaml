@@ -188,6 +188,7 @@ checks:
       - specs/pit_rim_edge_fix.json
       - specs/pit_rim_wall_gaps.json
       - specs/pit_tower_parapets.json
+      - specs/pit_stair_post_caps.json
       - specs/pit_pay_windows_l01.json
       - specs/pit_prop_racks.json
       - specs/pit_farm.json
