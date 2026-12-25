@@ -103,9 +103,12 @@ def outside_mask(bounds: Bounds, index: Mapping[str, Any]) -> np.ndarray:
     """The cells past the rim's outer radius and below its floor, the rock round the prison, which ``pit_scan.name_places`` calls outside the wall."""
     rim = index["zones"]["rim"]
     cx, cz = index["centres"]["pit"]
-    y, z, x = np.indices(bounds.shape)
-    past = np.hypot(x + bounds.min[0] - cx, z + bounds.min[2] - cz) > rim["r"][1]
-    return past & (y + bounds.min[1] < rim["min"][1])
+    ny, nz, nx = bounds.shape
+    z = np.arange(nz).reshape(nz, 1) + (bounds.min[2] - cz)
+    x = np.arange(nx).reshape(1, nx) + (bounds.min[0] - cx)
+    past = np.hypot(x, z) > rim["r"][1]
+    below = np.arange(ny) + bounds.min[1] < rim["min"][1]
+    return below[:, None, None] & past[None, :, :]
 
 
 def gate_mask(bounds: Bounds, index: Mapping[str, Any]) -> np.ndarray:
