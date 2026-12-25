@@ -49,7 +49,9 @@ def test_region_fetch_tiles_and_merges_equal_to_a_direct_build(fake: FakeBridge,
     box = Bounds((-50, 0, -50), (149, 127, 149))
     region = fetch_region(bridge, WORLD, box)
     assert len(_calls(fake, "get_region")) == 4 and region.bounds == box and region.palette[0] == AIR
-    np.testing.assert_array_equal(_names(region.palette, region.blocks), _names(FakeWorld.PALETTE, fake.worlds[WORLD].blocks(box)))
+    # Numbers and not names: an array of names takes over 100 bytes for every cell of the five million.
+    numbers = np.array([FakeWorld.PALETTE.index(name) for name in region.palette], dtype=np.int16)
+    np.testing.assert_array_equal(numbers[region.blocks], fake.worlds[WORLD].blocks(box))
     assert region.counts()[GRASS] == 150 * 150
 
 

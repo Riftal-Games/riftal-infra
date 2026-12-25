@@ -11,12 +11,10 @@ from designer import checks as checks_mod
 from designer.blocks import AIR
 from designer.config import PROJECT_ROOT
 from designer.level import load_recipe
-from designer.pit_census import SOURCE_DIR, STRUCTURE, read_json
-from designer.pit_handoff import expected_blocks, source_cells
 from designer.pit_index import OUT_DIR, decode_set, set_name
 from designer.region import Bounds
-from designer.structure import StructureSpec
 from designer.world_index import WorldIndex
+from tests.test_pit_steps import CONTEXT, source_blocks
 
 Pos = tuple[int, int, int]
 TABLE, SHELF = "minecraft:enchanting_table", "minecraft:bookshelf"
@@ -123,11 +121,10 @@ def test_the_level_recipe_builds_every_station_spec_and_the_read_back_expects_ea
 
 def the_source_around(blocks: dict[Pos, str]) -> tuple[Bounds, np.ndarray, dict[str, int]]:
     """The pinned source as the build cuts it, over the station's box grown by one cell on every side."""
-    spec = StructureSpec.from_dict(read_json(PROJECT_ROOT / "specs" / "pit_structure.json"))
     axes = list(zip(*blocks, strict=True))
     box = Bounds(tuple(min(a) - 1 for a in axes), tuple(max(a) + 1 for a in axes))
-    ids = {AIR: 0}
-    return box, expected_blocks(source_cells(SOURCE_DIR / STRUCTURE, spec), box, ids), ids
+    source, names = source_blocks()
+    return box, source[CONTEXT.slices(box)], {name: i for i, name in enumerate(names)}
 
 
 def test_the_pinned_source_holds_air_at_every_station_cell_and_every_gap_cell_and_a_solid_block_under_each_station_block() -> None:
