@@ -73,21 +73,16 @@ def walk_of(level: Region, layer: dict) -> Walk:
 class Walks:
     def __init__(self, level: Region, index: dict) -> None:
         self.level, self.layers = level, {layer["layer"]: layer for layer in index["layers"]}
+        self.walks: dict[int, Walk] = {}
 
     def of(self, k: int) -> Walk:
-        layer = self.layers[k]
-        key = (k, layer["stand_y"])
-        if key not in WALKS:
-            WALKS[key] = walk_of(self.level, layer)
-        return WALKS[key]
-
-
-WALKS: dict[tuple[int, int], Walk] = {}
+        if k not in self.walks:
+            self.walks[k] = walk_of(self.level, self.layers[k])
+        return self.walks[k]
 
 
 @pytest.fixture(scope="module")
 def walks(level: Region, index: dict) -> Walks:
-    WALKS.clear()
     return Walks(level, index)
 
 

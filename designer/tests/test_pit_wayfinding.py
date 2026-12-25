@@ -14,13 +14,12 @@ from designer import fills
 from designer.blocks import AIR, base_name
 from designer.config import PROJECT_ROOT
 from designer.level import load_recipe
-from designer.pit_census import SOURCE_DIR, STRUCTURE, read_json
-from designer.pit_handoff import expected_blocks, source_cells
 from designer.pit_index import OUT_DIR
 from designer.region import Bounds, Region
-from designer.structure import StructureSpec
 from designer.verify import path_exists
 from designer.world_index import WorldIndex
+from tests.test_pit_steps import CONTEXT as SOURCE_BOX
+from tests.test_pit_steps import source_blocks
 
 Pos = tuple[int, int, int]
 CLEAR, LIGHTS = "specs/pit_wayfinding_clear.json", "specs/pit_wayfinding.json"
@@ -71,11 +70,9 @@ def _under(pos: Pos, by: int = 1) -> Pos:
 @pytest.fixture(scope="module")
 def levels() -> tuple[Region, Region]:
     """``CONTEXT`` as the recipe builds it, without and with the two wayfinding steps."""
-    spec = StructureSpec.from_dict(read_json(PROJECT_ROOT / "specs" / "pit_structure.json"))
-    ids = {AIR: 0}
-    blocks = expected_blocks(source_cells(SOURCE_DIR / STRUCTURE, spec), CONTEXT, ids)
-    names = [name for name, _ in sorted(ids.items(), key=lambda kv: kv[1])]
-    before = Region("pit", CONTEXT, blocks, list(names))
+    source, names = source_blocks()
+    blocks = source[SOURCE_BOX.slices(CONTEXT)]
+    before = Region("pit", CONTEXT, blocks.copy(), list(names))
     after = Region("pit", CONTEXT, blocks.copy(), list(names))
     for step in load_recipe("pit").steps:
         if step.build != "fill_box":
