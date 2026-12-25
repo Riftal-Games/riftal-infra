@@ -121,6 +121,12 @@ read and written by `designer/level.py`.
   towers on the gate side are closed by barriers and are not written. `designer.pit_road.leaks` is the rule
   `tests/test_pit_tower_parapets.py` holds the painted recipe to: walking from the rim road, with the gate's tunnel, barbican and
   forecourt never entered, no step, drop or sprint jump lands past the rim's outer radius and under its floor.
+  `pit_stair_post_caps.json`, an `additions` entry alone, follows it: 26 blocks, one on top of the post (a fence or a wall, once
+  with a lantern on it) at the foot of a short flight of stairs on layers 3, 4, 6, 10 and 12. A player stepped down from the
+  flight onto the post's top and no step led back up. Each cap is the block of the flight's own mass (polished andesite, deepslate
+  or blackstone) and the cell above it is the new floor, a step from the flight.
+  `tests/test_pit_stair_post_caps.py` holds the painted recipe to `pit_scan`'s own traps: 26 before, none after, and the cells a
+  player reaches differ by exactly the 26 and the 26 above them.
   `pit_mine1_clear.json` and `pit_mine1.json` follow the pay booths: lamps in the fixed floor and pillars of
   mines 1 to 3, a shored mouth over each stair into mine 1, a coal heap and an ore tub beside each
   bridge, and half steps out of the contested mine. The clear empties the 489 solid cells the piece

@@ -27,6 +27,7 @@
     {"build": "fill_box", "spec": "specs/pit_rim_wall_gaps_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_rim_wall_gaps.json"},
     {"build": "fill_box", "spec": "specs/pit_tower_parapets.json"},
+    {"build": "fill_box", "spec": "specs/pit_stair_post_caps.json"},
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l01_clear.json"},
     {"build": "fill_box", "spec": "specs/pit_pay_windows_l01.json"},
     {"build": "fill_box", "spec": "specs/pit_prop_racks.json"},

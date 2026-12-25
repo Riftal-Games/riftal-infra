@@ -1,0 +1,32 @@
+{
+  "world": "pit",
+  "replace": "minecraft:air",
+  "fills": [
+    {"bounds": {"min": [35, 174, -99], "max": [35, 174, -99]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-38, 174, -98], "max": [-38, 174, -98]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-98, 174, -38], "max": [-98, 174, -38]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [99, 174, 35], "max": [99, 174, 35]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-99, 174, 35], "max": [-99, 174, 35]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [35, 174, 99], "max": [35, 174, 99]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [37, 154, -92], "max": [37, 154, -92]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-37, 154, -92], "max": [-37, 154, -92]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [92, 154, -37], "max": [92, 154, -37]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-92, 154, -37], "max": [-92, 154, -37]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [92, 154, 37], "max": [92, 154, 37]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-92, 154, 37], "max": [-92, 154, 37]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [-37, 154, 92], "max": [-37, 154, 92]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [37, 154, 92], "max": [37, 154, 92]}, "block": "minecraft:polished_andesite"},
+    {"bounds": {"min": [43, 114, -76], "max": [43, 114, -76]}, "block": "minecraft:polished_deepslate"},
+    {"bounds": {"min": [76, 114, -43], "max": [76, 114, -43]}, "block": "minecraft:polished_deepslate"},
+    {"bounds": {"min": [-43, 114, 76], "max": [-43, 114, 76]}, "block": "minecraft:polished_deepslate"},
+    {"bounds": {"min": [-76, 115, 43], "max": [-76, 115, 43]}, "block": "minecraft:polished_deepslate"},
+    {"bounds": {"min": [31, 34, -55], "max": [31, 34, -55]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [55, 34, -31], "max": [55, 34, -31]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [-55, 34, 31], "max": [-55, 34, 31]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [-31, 34, 55], "max": [-31, 34, 55]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [26, -6, -44], "max": [26, -6, -44]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [-44, -6, -26], "max": [-44, -6, -26]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [44, -6, 26], "max": [44, -6, 26]}, "block": "minecraft:polished_blackstone"},
+    {"bounds": {"min": [-26, -6, 44], "max": [-26, -6, 44]}, "block": "minecraft:polished_blackstone"}
+  ]
+}
