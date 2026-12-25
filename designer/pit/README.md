@@ -13,6 +13,17 @@ strip. Only the gate, doorway, point and rim site bounds, and the sell and rank-
 `specs/pit_index.json`; the flight and balcony bounds (`HALF_BAND`, each terrace's wall radius) are in
 `designer/pit_index.py`.
 
+`gallery_stairs` lists the ways down between a layer's cell galleries, layers 1 to 12, as
+`{"layer", "row", "top", "bottom"}` in world coordinates, ordered by layer, row, then the top's x and z (176 entries).
+`row` is the row of cells the way leads down from: row 2 is catwalk 1, five blocks above the terrace walkway, row 3 is
+catwalk 2, five above that. For a flight of five stairs `top` is the cell a player's feet are in on the last step, at the gallery's
+standing height, and `bottom` the standable cell by the first step at the lower floor's, the cell in front of it unless the
+catwalk's edge leaves that without a floor. `designer/pit_index.py` finds the flights as the five-stair runs of the structure's
+stairs on each wall's ring outside the grand stairways. Three stretches between two grand stairways hold cells and no flight, layer 10
+(x and z both below zero, and both above) and layer 11 (both below). Their entries, for rows 2 and 3, are the wall ladders of the
+index's `ladders` that pass both catwalks, and `top` and `bottom` are cells of the ladder itself at the gallery's and the lower floor's
+standing heights (12 of the 176).
+
 `racks` maps `rack_south`, `rack_west`, `rack_north` and `rack_east` to `point` (where a trail ends), `count` and
 `positions`: every cell the fills of `specs/pit_prop_racks.json` give the upright oak log inside the box
 `specs/pit_index.json` declares for that rack, in world coordinates, ascending x, then y, then z, each once. Posts,

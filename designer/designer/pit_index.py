@@ -38,6 +38,9 @@ OUT_DIR = ROOT / "pit"
 MAGIC = b"RPS1"
 HEADER = struct.Struct("<4s7i")
 PLACEHOLDER = "minecraft:packed_mud"
+AIR = "minecraft:air"
+# Blocks that give a player no floor.
+OPEN = (AIR, "minecraft:barrier")
 # Bedrock's id for the plain terracotta routes.json calls contested_placeholder.
 CONTESTED_PLACEHOLDER = "minecraft:hardened_clay"
 INDEX, MANIFEST, CONTESTED = "pit_index.json", "pit.sha256", "mine_sets/contested.bin"
@@ -48,6 +51,16 @@ POSITIONS = (
 RACKS = ("rack_south", "rack_west", "rack_north", "rack_east")
 FARMS = ("farm_wheat", "farm_carrots", "farm_potatoes")
 BANDS = {"south": ("z", 1), "north": ("z", -1), "east": ("x", 1), "west": ("x", -1)}
+# The stairs the catwalk flights are built of, one for each masonry band of the pit wall.
+GALLERY_STAIRS = ("minecraft:stone_brick_stairs", "minecraft:deepslate_brick_stairs", "minecraft:polished_blackstone_brick_stairs")
+# The x and z a stair of each ``weirdo_direction`` rises towards.
+RISE = ((1, 0), (-1, 0), (0, 1), (0, -1))
+GALLERY_LAYERS = 12
+# Row 2 is catwalk 1, five blocks above the terrace, row 3 catwalk 2, five above that.
+GALLERY_ROWS = (2, 3)
+FLIGHT_STEPS = 5
+# The grand stairways take every column within this many blocks of an axis.
+GRAND_HALF = 16
 HALF_BAND = 16
 # The deck whose south balcony holds two furnaces.
 BALCONY_LAYER = 12
@@ -139,6 +152,123 @@ def placeholder_positions(
     with open_structure(path) as stream:
         read_structure(stream, collect)
     return {name: np.concatenate(rows) + np.array(spec.world_min()) for name, rows in found.items()}
+
+
+class Blocks(NamedTuple):
+    """The structure's first layer as palette indices ``ids[x, y, z]``, from ``low`` in the level."""
+
+    ids: np.ndarray
+    palette: list[Any]
+    low: Vec
+
+    def name(self, pos: Vec) -> str:
+        x, y, z = (p - lo for p, lo in zip(pos, self.low, strict=True))
+        if min(x, y, z) < 0 or any(i >= n for i, n in zip((x, y, z), self.ids.shape)):
+            return AIR
+        return str(self.palette[int(self.ids[x, y, z])].name)
+
+    def standable(self, pos: Vec) -> bool:
+        """Solid under the feet and nothing in the two cells the player fills."""
+        x, y, z = pos
+        return self.name((x, y - 1, z)) not in OPEN and self.name(pos) == AIR and self.name((x, y + 1, z)) == AIR
+
+
+def layer_blocks(path: Path, spec: StructureSpec) -> Blocks:
+    with open_structure(path) as stream:
+        structure = read_structure(stream, _drain)
+    sx, sy, sz = structure.size
+    ids = np.zeros(sx * sy * sz, dtype=np.int16)
+
+    def collect(layer: int, chunks: Any) -> None:
+        for start, chunk in chunks:
+            if layer == 0:
+                ids[start:start + len(chunk)] = chunk
+
+    with open_structure(path) as stream:
+        read_structure(stream, collect)
+    return Blocks(ids.reshape(sx, sy, sz), structure.palette, spec.world_min())
+
+
+def upright_stairs(blocks: Blocks) -> dict[Vec, int]:
+    """Position of every straight, upright stair of ``GALLERY_STAIRS``, with the way it rises."""
+    facing = {
+        i: int(state.states["weirdo_direction"]) for i, state in enumerate(blocks.palette)
+        if state.name in GALLERY_STAIRS and not state.states["upside_down_bit"] and state.states["minecraft:corner"] == "none"
+    }
+    found = np.argwhere(np.isin(blocks.ids, list(facing)))
+    return {(int(x) + blocks.low[0], int(y) + blocks.low[1], int(z) + blocks.low[2]): facing[int(blocks.ids[x, y, z])] for x, y, z in found}
+
+
+def flight_foot(stairs: dict[Vec, int], top: Vec, base: int) -> Vec | None:
+    """The first step of the flight whose last step is ``top``, or None when the stairs below it make no flight.
+
+    Each step is one block lower than the next and one block behind it, or one block to the side of that
+    where the wall's curve moves the lane.
+    """
+    way = stairs[top]
+    dx, dz = RISE[way]
+    cur = top
+    for y in range(top[1] - 1, base, -1):
+        behind = [(cur[0] - dx + s * abs(dz), y, cur[2] - dz + s * abs(dx)) for s in (-1, 0, 1)]
+        behind = [p for p in behind if stairs.get(p) == way]
+        if len(behind) != 1:
+            return None
+        cur = behind[0]
+    return cur
+
+
+def flight_bottom(blocks: Blocks, foot: Vec, way: int) -> Vec:
+    """Where a player stands to step onto the first step: the cell in front of it at its own height, or, where
+    the catwalk's edge leaves that cell without a floor, the nearest standable cell touching the step, wall side first."""
+    dx, dz = RISE[way]
+    side = (abs(dz), abs(dx))
+    if side[0] * foot[0] + side[1] * foot[2] < 0:
+        side = (-side[0], -side[1])
+    front = (foot[0] - dx, foot[1], foot[2] - dz)
+    around = [
+        front, (foot[0] + side[0], foot[1], foot[2] + side[1]), (front[0] + side[0], foot[1], front[2] + side[1]),
+        (foot[0] - side[0], foot[1], foot[2] - side[1]), (front[0] - side[0], foot[1], front[2] - side[1]),
+    ]
+    return next((p for p in around if blocks.standable(p)), front)
+
+
+def gallery_stairs(
+    blocks: Blocks, layers: list[dict[str, Any]], cells: list[dict[str, Any]], ladders: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Every way down between the cell galleries of layers 1 to 12, ordered by layer, row, then the x and z of its top.
+
+    A flight is a run of ``FLIGHT_STEPS`` stairs on the ring of a layer's wall outside the grand stairways,
+    starting at ``terrace_y`` for row 2 and five above it for row 3. ``top`` is the cell a player's feet are
+    in on the last step, ``bottom`` the standable cell by the first, at the lower floor's standing height.
+    A stretch between two grand stairways that has cells on a row and no flight has the wall ladders that
+    pass both catwalks instead: ``top`` and ``bottom`` are cells of the ladder itself, at the heights of the
+    gallery and of the floor below it.
+    """
+    stairs = upright_stairs(blocks)
+    flights = []
+    for entry in layers[:GALLERY_LAYERS]:
+        wall, k = entry["wall_radius"], entry["layer"]
+        for row, base in zip(GALLERY_ROWS, (entry["terrace_y"], entry["terrace_y"] + FLIGHT_STEPS), strict=True):
+            tops = sorted(
+                p for p in stairs
+                if p[1] == base + FLIGHT_STEPS and min(abs(p[0]), abs(p[2])) > GRAND_HALF and wall - 5 <= math.hypot(p[0], p[2]) <= wall + 1
+            )
+            found = []
+            for top in tops:
+                foot = flight_foot(stairs, top, base)
+                if foot is None:
+                    raise PitIndexError(f"the stair at {top} on layer {k} ends no flight of {FLIGHT_STEPS} steps")
+                bottom = flight_bottom(blocks, foot, stairs[top])
+                found.append({"layer": k, "row": row, "top": [top[0], top[1] + 1, top[2]], "bottom": list(bottom)})
+            flown = {(f["top"][0] > 0, f["top"][2] > 0) for f in found}
+            housed = {(c["outside_door"][0] > 0, c["outside_door"][2] > 0) for c in cells if c["layer"] == k and c["row"] == row}
+            rungs = sorted(
+                (m["x"], m["z"]) for m in ladders
+                if m["layer"] == k and m["y_from"] <= base + 1 and m["y_to"] >= base + FLIGHT_STEPS + 1 and (m["x"] > 0, m["z"] > 0) in housed - flown
+            )
+            found += [{"layer": k, "row": row, "top": [x, base + FLIGHT_STEPS + 1, z], "bottom": [x, base + 1, z]} for x, z in rungs]
+            flights += sorted(found, key=lambda f: (f["top"][0], f["top"][2]))
+    return flights
 
 
 class Mine(NamedTuple):
@@ -471,7 +601,7 @@ def ore_problems(source: Path = SOURCE_DIR, root: Path = ROOT, pit: Path = OUT_D
 
 def index_document(
     source: Path, layout: dict[str, Any], world_index: dict[str, Any], origin: Vec, files: dict[str, bytes], gate: ArchSpec,
-    racks: dict[str, dict[str, Any]],
+    racks: dict[str, dict[str, Any]], blocks: Blocks,
 ) -> dict[str, Any]:
     routes, handoff = (read_json(source / n) for n in ("routes.json", "cells.json"))
     cells = [{**{k: c[k] for k in ("id", "layer", "row", "number", "faces")}, **{k: _w(c[k], origin) for k in POSITIONS}} for c in handoff["cells"]]
@@ -504,7 +634,7 @@ def index_document(
         "build_box": _box(routes["build_box_local"]["min"], routes["build_box_local"]["max"], origin),
         "counts": counts,
         "layers": _layers(routes, origin, files), "decks": _decks(routes, origin), "cells": cells, "ladders": ladders, "stairs": stairs,
-        "transit": transit,
+        "gallery_stairs": gallery_stairs(blocks, _layers(routes, origin, files), cells, ladders), "transit": transit,
         "gate": {n: _box(b["min"], b["max"], origin) for n, b in layout["gate"].items()},
         "bridges": bridges,
         "floor": {
@@ -534,7 +664,7 @@ def build_files(source: Path = SOURCE_DIR, root: Path = ROOT) -> dict[str, bytes
     racks = rack_entries(layout, read_json(root / layout["racks"]["spec"]), spec.origin)
     files.update(farm_files(layout, read_json(root / layout["farms"]["spec"])))
     gate = ArchSpec.from_dict(read_json(root / "specs" / "plots_gate.json"))
-    document = index_document(source, layout, read_json(root / "world_index.json"), spec.origin, files, gate, racks)
+    document = index_document(source, layout, read_json(root / "world_index.json"), spec.origin, files, gate, racks, layer_blocks(source / STRUCTURE, spec))
     files[INDEX] = (json.dumps(document, separators=(",", ":")) + "\n").encode("utf-8")
     files[MANIFEST] = "".join(f"{hashlib.sha256(files[n]).hexdigest()}  {n}\n" for n in sorted(files)).encode("utf-8")
     return files
