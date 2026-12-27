@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Self-test that RiftalNetherNetTimeout gives NetherNet a 30 s channel timeout
-# and changes nothing else (PocketMine-MP#289).
+# and six unfinished negotiations per address, and changes nothing else
+# (PocketMine-MP#289).
 #
-# ConfigureTest.php calls the configurator inside the pinned core image. Then the
+# ConfigureTest.php calls the configurator inside the pinned core image, and runs
+# the library's own negotiator with the result: six clients of one address wait
+# 29 s, all six open, and six more may then negotiate, so an open connection
+# holds no place. A seventh is refused, and the timeout frees every place. Then the
 # real core boots with the shipped plugin and StopProbe beside it, once with
 # NetherNet and once with RakNet alone. The configurator runs on the NetherNet
 # thread, where no other plugin can observe it, so a control shows that the
 # thread reaches it: a copy whose configure() throws must put its message in the
-# log and stop the boot. Two more controls mutate the configurator and
+# log and stop the boot. Three more controls mutate the configurator and
 # ConfigureTest.php must reject each.
 #
 # Runs the pinned core image from ../../core-image.sha, present only on the
@@ -21,12 +25,12 @@ PLUGIN="$DIR/../RiftalNetherNetTimeout.php"
 core_image || { printf 'the NetherNet channel timeout was never checked\n'; exit 1; }
 IMAGE="$CORE_IMAGE"
 ERRORS='CRITICAL|EMERGENCY|Exception|Stack trace|Fatal error'
-APPLIED='NetherNet channel timeout 30.0 s'
+APPLIED='NetherNet channel timeout 30.0 s, 6 unfinished negotiations per address'
 THROWN='nethernet-timeout-selftest: configure ran'
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=13
+EXPECTED_ASSERTIONS=14
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -55,6 +59,7 @@ mutant() {
   stack "$1" "$work/$1.php"
 }
 mutant other-timeout 'CHANNEL_TIMEOUT = 30.0;' 'CHANNEL_TIMEOUT = 5.0;'
+mutant other-limit 'MAX_NEGOTIATIONS_PER_ADDRESS = 6;' 'MAX_NEGOTIATIONS_PER_ADDRESS = 2;'
 mutant dropped-field 'gatheringTimeout: $defaults->gatheringTimeout,' ''
 mutant throwing 'configure(ServerConfiguration $defaults) : ServerConfiguration{' \
   "configure(ServerConfiguration \$defaults) : ServerConfiguration{ throw new \\InvalidArgumentException('$THROWN');"
@@ -87,12 +92,12 @@ boot() {
 
 logged() { grep -qF "$1" "$work/log"; }
 
-printf '\n== the configurator returns 30.0 s and every other default\n'
+printf '\n== the configurator returns 30.0 s, 6 per address and every other default\n'
 configure_test shipped
 { [ "$status" -eq 0 ] && logged 'configure-test: PASS'; } \
   && pass "ConfigureTest.php passes" || fail "ConfigureTest.php exited $status"
 
-for control in other-timeout:channelTimeout dropped-field:gatheringTimeout; do
+for control in other-timeout:channelTimeout other-limit:maxNegotiationsPerAddress dropped-field:gatheringTimeout; do
   printf '\n== control: %s must fail ConfigureTest.php\n' "${control%:*}"
   configure_test "${control%:*}"
   { [ "$status" -eq 1 ] && logged "configure-test: FAIL: ${control#*:}"; } \
@@ -132,4 +137,4 @@ if [ "$FAILURES" -ne 0 ]; then
   printf '%s self-test assertion(s) failed\n' "$FAILURES"
   exit 1
 fi
-printf 'all %s assertions passed: NetherNet gets a 30 s channel timeout and keeps every other default.\n' "$PASSES"
+printf 'all %s assertions passed: NetherNet gets a 30 s channel timeout, 6 unfinished negotiations per address and keeps every other default.\n' "$PASSES"
