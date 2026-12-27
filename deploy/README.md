@@ -850,8 +850,12 @@ backup of that instance succeeds.
 
 `RiftalNetherNetTimeout.php` gives a NetherNet negotiation 30 s to open its data
 channels in place of the 5 s default, so a first join is not lost while the
-client asks whether to trust the server (PocketMine-MP#289). It changes no other
-setting and does nothing on an instance without NetherNet.
+client asks whether to trust the server (PocketMine-MP#289). It lets one address have
+six negotiations unfinished at once. A connection whose data channels are open is
+finished and does not count. NetherNet blocks an address that asks for a seventh for
+5 minutes, so the number leaves room for several people behind one home connection to
+join together. It changes no other setting and does nothing on an instance without
+NetherNet.
 `images/plugins/nethernet-timeout/selftest.sh` holds it.
 
 `RiftalDifficulty.php` runs every level on normal difficulty from boot, whatever

@@ -6,7 +6,7 @@
  * @version 0.1.0
  * @api 5.0.0
  * @softdepend RiftalCustody
- * @description Gives a NetherNet negotiation 30 s to open its data channels, so a first join is not lost while the client asks whether to trust the server.
+ * @description Gives a NetherNet negotiation 30 s to open its data channels, so a first join is not lost while the client asks whether to trust the server, and lets one address hold six unfinished ones.
  */
 
 // The softdepend keeps RiftalCustody enabled until this plugin has disabled
@@ -36,6 +36,13 @@ final class ChannelTimeoutConfigurator extends NetherNetServerConfigurator{
 	// plausibly needs (PocketMine-MP#289).
 	public const CHANNEL_TIMEOUT = 30.0;
 
+	// How many negotiations one address may have unfinished. A connection whose
+	// data channels are open is finished and holds no place. NetherNet blocks an
+	// address that asks for one more for 5 minutes, so six leaves room for a
+	// home where four people join for the first time together and two of them
+	// have to try again within CHANNEL_TIMEOUT.
+	public const MAX_NEGOTIATIONS_PER_ADDRESS = 6;
+
 	public function configure(ServerConfiguration $defaults) : ServerConfiguration{
 		return new ServerConfiguration(
 			identityProvider: $defaults->identityProvider,
@@ -47,7 +54,7 @@ final class ChannelTimeoutConfigurator extends NetherNetServerConfigurator{
 			channelTimeout: self::CHANNEL_TIMEOUT,
 			maxRemoteCandidates: $defaults->maxRemoteCandidates,
 			maxNegotiations: $defaults->maxNegotiations,
-			maxNegotiationsPerAddress: $defaults->maxNegotiationsPerAddress,
+			maxNegotiationsPerAddress: self::MAX_NEGOTIATIONS_PER_ADDRESS,
 			advertisedAddresses: $defaults->advertisedAddresses
 		);
 	}
@@ -63,6 +70,10 @@ final class Main extends PluginBase{
 			throw new \LogicException("Core registers no NetherNet transport");
 		}
 		$transport->setConfigurator(new ChannelTimeoutConfigurator());
-		$this->getLogger()->info(sprintf("NetherNet channel timeout %.1F s", ChannelTimeoutConfigurator::CHANNEL_TIMEOUT));
+		$this->getLogger()->info(sprintf(
+			"NetherNet channel timeout %.1F s, %d unfinished negotiations per address",
+			ChannelTimeoutConfigurator::CHANNEL_TIMEOUT,
+			ChannelTimeoutConfigurator::MAX_NEGOTIATIONS_PER_ADDRESS
+		));
 	}
 }
