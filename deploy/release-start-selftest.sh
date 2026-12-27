@@ -60,6 +60,11 @@
 # values, and a boot with the other ICE pair must change only those in an edited
 # one. Every bad ICE or advertise value, and a pocketmine.yml that cannot be
 # rewritten, must stop the start command.
+# A booted instance must give its counts in the RakNet pong and in the NetherNet
+# answer the server list reads, and must not answer a query, which the plain core
+# image does. A boot over twelve archived server logs must keep the newest ten by
+# name and every other file, and a running instance must do the same at each
+# interval.
 # Needs the core image pinned in images/core-image.sha and a committed, clean
 # checkout, since the tags name the riftal-infra commit. Everything it creates
 # is named riftal_smoke_ and removed on exit.
@@ -71,7 +76,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=147
+EXPECTED_ASSERTIONS=154
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -130,7 +135,8 @@ await_health() {
 # server, waits for Done, sends stop on stdin and waits for the container to
 # exit. The container removes itself when it stops; --rm removes only anonymous
 # volumes, so named volumes survive for the next boot. With HEALTH_FILE set, the
-# running server's health status is written there before the stop.
+# running server's health status is written there before the stop, and with
+# WHILE_UP set, that function is called while the server runs.
 serve() {
   local log="$1" fifo="$work/stdin" i pid
   shift
@@ -147,6 +153,9 @@ serve() {
   if [ -n "${HEALTH_FILE:-}" ]; then
     await_health "$cname" healthy >"$HEALTH_FILE"
   fi
+  if [ -n "${WHILE_UP:-}" ]; then
+    "$WHILE_UP"
+  fi
   { echo stop >&3; } 2>/dev/null || true
   exec 3>&-
   for i in $(seq 1 90); do
@@ -154,6 +163,38 @@ serve() {
     sleep 1
   done
   wait "$pid" || true
+}
+
+# Prints the online and maximum counts of the RakNet pong and of the NetherNet
+# answer, then the full query answer with "|" for each NUL, or "none".
+cat > "$work/answers.php" <<'PHP'
+<?php
+ini_set('default_socket_timeout', '5');
+$udp = stream_socket_client('udp://127.0.0.1:19132');
+stream_set_timeout($udp, 2);
+$ask = static function (string $packet, string $type) use ($udp): string {
+  fwrite($udp, $packet);
+  do {
+    $got = (string) fread($udp, 65535);
+  } while ($got !== '' && $got[0] !== $type);
+  return $got;
+};
+$ping = "\x01" . pack('J', 1) . "\x00\xff\xff\x00\xfe\xfe\xfe\xfe\xfd\xfd\xfd\xfd\x12\x34\x56\x78" . pack('J', 1);
+for ($i = 0; $i < 20; $i++) {
+  $pong = explode(';', $ask($ping, "\x1c"));
+  $probe = json_decode((string) @file_get_contents('http://127.0.0.1:19132/v1/join'), true);
+  if (count($pong) > 5 && isset($probe['players'], $probe['maxPlayers'])) {
+    break;
+  }
+  usleep(500000);
+}
+$token = $ask("\xfe\xfd\x09" . pack('N', 1), "\x09");
+$query = $token === '' ? '' : $ask("\xfe\xfd\x00" . pack('NN', 1, (int) substr($token, 5)) . "\xff\xff\xff\x01", "\x00");
+printf("pong %s/%s nethernet %s/%s query %s\n", $pong[4] ?? '-', $pong[5] ?? '-', $probe['players'] ?? '-',
+  $probe['maxPlayers'] ?? '-', $query === '' ? 'none' : strtr(substr($query, 5), "\0", '|'));
+PHP
+read_answers() {
+  docker exec -i "$cname" php <"$work/answers.php" >"$work/answers" 2>&1 || true
 }
 
 cat > "$work/stub.php" <<'PHP'
@@ -207,8 +248,14 @@ content_a="$(printf 'a%.0s' {1..64})"
 content_b="$(printf 'b%.0s' {1..64})"
 content_other="$(printf 'c%.0s' {1..64})"
 docker volume create "$gen_vol" >/dev/null
-serve "$work/gen.log" -v "$gen_vol:/data" \
+WHILE_UP=read_answers serve "$work/gen.log" -v "$gen_vol:/data" \
   -e "POCKETMINE_ARGS=--level-name=smoke_a --level-type=flat --xbox-auth=false --auto-report.enabled=0 --auto-updater.enabled=0 --anonymous-statistics.enabled=0" "$CORE_IMAGE"
+case "$(cat "$work/answers")" in
+  "pong 0/20 nethernet 0/20 query "*"|plugins|"*"player_||"*)
+    pass "control: the plain core image gives its counts and answers a query" ;;
+  *) fail "control: the plain core image answers: $(cat "$work/answers")" ;;
+esac
+: >"$work/answers"
 for vol in "${level_vols[@]}"; do
   docker volume create "$vol" >/dev/null
 done
@@ -415,6 +462,10 @@ for address in "" 0.0.0.0 "203.0.113.10 203.0.113.11" 203.0.113.10,203.0.113.11 
     "RIFTAL_NETHERNET_ADVERTISE=$address"
 done
 
+for seconds in "" 0 daily; do
+  expect_level_refusal "the log interval '$seconds'" "not a number of seconds above 0" "RIFTAL_LOG_PRUNE_SECONDS=$seconds"
+done
+
 # $1 the case, $2 the content of a /data/pocketmine.yml on a volume of its own.
 # The refusal must stage nothing and leave the file as it was.
 pm_yml_refusal() {
@@ -607,11 +658,16 @@ index_label="$(docker image inspect --format '{{index .Config.Labels "org.riftal
 log_n="$work/boot-$tag_n-$$.log"
 log_m="$work/boot-$tag_m-$$.log"
 
-HEALTH_FILE="$work/health" check_boot "$tag_n" "RiftalMines,RiftalRanks, RiftalCells RiftalEconomy" 1.0.0
+HEALTH_FILE="$work/health" WHILE_UP=read_answers check_boot "$tag_n" "RiftalMines,RiftalRanks, RiftalCells RiftalEconomy" 1.0.0
 if [ "$(cat "$work/health" 2>/dev/null)" = healthy ]; then
   pass "the booted instance reads healthy by the image's healthcheck"
 else
   fail "the booted instance reads '$(cat "$work/health" 2>/dev/null)', not healthy"
+fi
+if [ "$(cat "$work/answers")" = "pong 0/20 nethernet 0/20 query none" ]; then
+  pass "the booted instance gives its counts and answers no query"
+else
+  fail "the booted instance answers: $(cat "$work/answers")"
 fi
 missing=""
 for entry in ${levels_label//,/ }; do
@@ -705,6 +761,20 @@ docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint 
 docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data:ro" --entrypoint cat "$image:$tag_n" \
   /data/pocketmine.yml >"$work/pm-before.yml"
 chmod 0644 "$work/pm-before.yml"
+# Twelve archived logs whose modification times run against their names, beside
+# a file that is not one.
+docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint sh "$image:$tag_n" -c '
+  cd /data/log_archive && echo kept >notes.txt &&
+  for d in 01 02 03 04 05 06 07 08 09 10 11 12; do
+    echo "$d" >"server.2026-01-${d}T00.00.00.0.log" && touch -d "2026-02-01 -${d} days" "server.2026-01-${d}T00.00.00.0.log"
+  done'
+# $1 and $2 the first and the last day of ten archived logs. Prints what the
+# archive then lists.
+archive_of() {
+  local d
+  echo notes.txt
+  for d in $(seq -w "$1" "$2"); do echo "server.2026-01-${d}T00.00.00.0.log"; done
+}
 log_mux="$work/boot-mux-$$.log"
 boot "$tag_n" "" "$log_mux" -e RIFTAL_NETHERNET_ICE_PORTS=19140-19140 -e RIFTAL_NETHERNET_ICE_UDP_MUX=true \
   -e RIFTAL_NETHERNET_ADVERTISE=203.0.113.10
@@ -713,6 +783,13 @@ if out="$(pm_yml_is true 19140 203.0.113.10 "$work/pm-before.yml" 2>&1)" && grep
   pass "a boot with the mux pair changed the three values of an edited pocketmine.yml and no other"
 else
   fail "after the mux boot: $out $(grep -E 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_mux"; tail -5 "$log_mux")"
+fi
+archived="$(docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data:ro" --entrypoint sh "$image:$tag_n" -c \
+  'test -s /data/server.log && ls -A /data/log_archive' || true)"
+if [ "$archived" = "$(archive_of 03 12)" ] && grep -qxF 'log archive: the newest 10 are kept, checked every 86400s' "$log_mux"; then
+  pass "a boot kept the newest ten archived logs, the file beside them and server.log, and checks again each day"
+else
+  fail "a boot over twelve archived logs left: $archived, and logged: $(grep 'log archive' "$log_mux")"
 fi
 # Every boot from here reuses /data, so each must replace the read-only copies
 # already on it.
@@ -821,7 +898,21 @@ sed '/^  \(lumber\|mine_a\|mine_b\|quarry\|farm\): "worlds\//d' "$work/mines-bak
 printf '# riftal_dev password: "x"\n' >>"$work/mines-own.yml"
 chmod 0644 "$work/mines-own.yml"
 log_own="$work/boot-own-$$.log"
-boot "$tag_n" RiftalMines "$log_own" -e "RIFTAL_MINES_CONFIG=$override" -v "$work/mines-own.yml:$override:ro"
+# Adds three newer archived logs beside a running server and waits up to 30 s for
+# the oldest three to go.
+add_archives() {
+  docker exec "$cname" sh -c 'cd /data/log_archive || exit
+    for d in 13 14 15; do echo "$d" >"server.2026-01-${d}T00.00.00.0.log"; done
+    for i in $(seq 1 30); do [ -e server.2026-01-05T00.00.00.0.log ] || break; sleep 1; done
+    test -s /data/server.log && ls -A' >"$work/archived" 2>&1 || true
+}
+WHILE_UP=add_archives boot "$tag_n" RiftalMines "$log_own" -e RIFTAL_LOG_PRUNE_SECONDS=1 \
+  -e "RIFTAL_MINES_CONFIG=$override" -v "$work/mines-own.yml:$override:ro"
+if [ "$(cat "$work/archived")" = "$(archive_of 06 15)" ]; then
+  pass "a running instance keeps the newest ten archived logs at each interval"
+else
+  fail "three more archived logs beside a running instance left: $(cat "$work/archived")"
+fi
 mines_on_volume >"$work/mines-got.yml" || true
 if ! cmp -s <(render_of "$work/mines-baked.yml") <(render_of "$work/mines-own.yml") \
   && cmp -s "$work/mines-got.yml" <(render_of "$work/mines-own.yml"); then
