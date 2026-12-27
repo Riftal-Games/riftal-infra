@@ -76,7 +76,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=151
+EXPECTED_ASSERTIONS=154
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -460,6 +460,10 @@ done
 for address in "" 0.0.0.0 "203.0.113.10 203.0.113.11" 203.0.113.10,203.0.113.11 host.example 203.0.113.256 ::1; do
   expect_level_refusal "the advertise value '$address'" "not one IPv4 address other than 0.0.0.0" \
     "RIFTAL_NETHERNET_ADVERTISE=$address"
+done
+
+for seconds in "" 0 daily; do
+  expect_level_refusal "the log interval '$seconds'" "not a number of seconds above 0" "RIFTAL_LOG_PRUNE_SECONDS=$seconds"
 done
 
 # $1 the case, $2 the content of a /data/pocketmine.yml on a volume of its own.

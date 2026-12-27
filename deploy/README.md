@@ -476,7 +476,9 @@ missing. A boot's performance warnings come just before its boot line and so
 land in the piece before; they carry no custody line. `../images/loads-check.sh`
 already fails one boot on any `EMERGENCY` line; this is the view across boots.
 A log left out of the middle of the list makes two stops look consecutive or
-hides one between them, so give it every lifetime in order.
+hides one between them, so give it every lifetime in order. The release image
+keeps the newest ten archived logs ("Release image" below), so the oldest
+piece can be a lifetime whose start is gone.
 `custody-alert-check-selftest.sh` proves each rule in CI against fixture logs.
 
 ## Rare census
@@ -784,6 +786,17 @@ stops the boot. An instance's `--level-name` comes from its `POCKETMINE_ARGS`. A
 release compose must set no `command:` or `entrypoint:` on a release-image service
 and mount nothing at or below `/etc/riftal` or `/opt/riftal`; a mount over
 `/opt/riftal/boot` replaces the digest list and the scripts it vouches for.
+
+Core moves `server.log` into `/data/log_archive` each time it reaches 32 MB. The
+script keeps the newest ten of those archived logs, about 320 MB, and removes older
+ones just before it starts PocketMine and once a day while the instance runs.
+`server.log` and any file there that is not a `server.*.log` stay.
+`RIFTAL_LOG_PRUNE_SECONDS` changes the interval, and a value that is not a number
+above 0 stops the boot before `/data` is written.
+
+PocketMine starts with `--enable-query=0`, so an instance answers no query. The
+server list takes the name and the counts from the RakNet pong and from the
+NetherNet answer at `/v1/join`, which core gives whether or not it answers queries.
 
 An instance serves its own mines, under the same tag as every other instance,
 through `RIFTAL_MINES_CONFIG`: the path in the container of a file the operator
@@ -1094,7 +1107,10 @@ the shared `level-args.sh`.
 It also compares the Mines config rendered without `RIFTAL_MINES_CONFIG` with the
 image's, boots once with the variable and a mounted file with a shorter `worlds`
 list, whose comment the rendered file must not carry, checks each refusal of that
-variable and that the image's own Mines config, unused then, stops no boot.
+variable and that the image's own Mines config, unused then, stops no boot. It asks a
+booted instance for its two counts and for a query answer, which only the plain core
+image gives, and checks that the newest ten archived logs are left after a boot and
+while an instance runs.
 
 ### Resource packs
 

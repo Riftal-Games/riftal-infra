@@ -80,6 +80,14 @@
 # /data/resource_packs on every boot, with the resource_packs.yml that forces
 # them, so every joining client is sent the packs the image holds and a client
 # that declines is refused.
+#
+# Core moves server.log into /data/log_archive each time it reaches 32 MB. The
+# newest ten of those are kept: older ones are removed before PocketMine starts
+# and every RIFTAL_LOG_PRUNE_SECONDS, a day unless set, while it runs. server.log
+# and every other file stay.
+#
+# PocketMine starts with --enable-query=0, so it answers no query. The server
+# list takes its counts from the RakNet pong and the NetherNet answer.
 set -euo pipefail
 
 ROOT=/opt/riftal
@@ -92,6 +100,8 @@ DIGESTS=$BOOT/etc-riftal.sha256
 LEVELS=/etc/riftal/levels
 PM_YML=/data/pocketmine.yml
 PM_YML_DEFAULT=phar:///opt/pocketmine/PocketMine-MP.phar/resources/pocketmine.yml
+LOG_ARCHIVE=/data/log_archive
+LOGS_KEPT=10
 
 refuse() {
 	echo "start-release.sh: $1" >&2
@@ -110,6 +120,14 @@ config_source() {
 	else
 		printf '%s\n' "$ROOT/plugin_data/$1/config.yml"
 	fi
+}
+
+# Core names an archived log server.<date>T<time>.<n>.log, so the names sort
+# oldest first.
+prune_log_archive() {
+	[ -d "$LOG_ARCHIVE" ] || return 0
+	find "$LOG_ARCHIVE" -maxdepth 1 -type f -name 'server.*.log' -print0 |
+		LC_ALL=C sort -z | head -z -n "-$LOGS_KEPT" | xargs -0r rm -f --
 }
 
 # $1 the file to read, $2 the file to write, $3 ice-udp-mux, $4 and $5 the ends of
@@ -363,6 +381,11 @@ if ! [[ $advertise =~ ^$octet(\.$octet){3}$ ]] || [ "$advertise" = 0.0.0.0 ]; th
 	refuse "RIFTAL_NETHERNET_ADVERTISE is '$advertise', not one IPv4 address other than 0.0.0.0"
 fi
 
+log_prune=${RIFTAL_LOG_PRUNE_SECONDS-86400}
+if ! [[ $log_prune =~ ^[1-9][0-9]*$ ]]; then
+	refuse "RIFTAL_LOG_PRUNE_SECONDS is '$log_prune', not a number of seconds above 0"
+fi
+
 # Rendered outside /data, so a file that cannot be rewritten stops the boot
 # before /data is written.
 pm_yml_source=$PM_YML_DEFAULT
@@ -455,6 +478,14 @@ if [ "$db_wait" -gt 0 ]; then
 	fi
 fi
 
+# A log that cannot be removed is no reason to keep the game down. The loop ends
+# with the container.
+echo "log archive: the newest $LOGS_KEPT are kept, checked every ${log_prune}s"
+prune_log_archive || echo "start-release.sh: $LOG_ARCHIVE could not be cleared of old logs" >&2
+while sleep "$log_prune"; do
+	prune_log_archive || echo "start-release.sh: $LOG_ARCHIVE could not be cleared of old logs" >&2
+done &
+
 cd /opt/pocketmine
 
 ansi_args=()
@@ -462,4 +493,4 @@ if [ "${POCKETMINE_ANSI:-auto}" = "1" ] || { [ "${POCKETMINE_ANSI:-auto}" = "aut
 	ansi_args=(--enable-ansi)
 fi
 
-exec php PocketMine-MP.phar --no-wizard "${ansi_args[@]}" --data=/data --plugins="$roster" "${pm_args[@]}"
+exec php PocketMine-MP.phar --no-wizard "${ansi_args[@]}" --data=/data --plugins="$roster" --enable-query=0 "${pm_args[@]}"
