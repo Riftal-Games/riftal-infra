@@ -13,7 +13,7 @@
   },
   "chunks": 784,
   "content_sha256": "d06fd3b56b4bd5ecd77e07e3154ab8b6e85b74109931e29a915d018e2d79e64a",
-  "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
+  "core_image": "sha256:38857fd4492bb47df5216e8b08108d8343765d48f845353a7e3401084dc3f969",
   "counts": {
     "pit_matches_handoff": {
       "01_read_back": {
@@ -158,7 +158,7 @@
     "specs/pit_ways_clear.json": "c2c554abb04129eb052767b4582c21cd531e4f1239639af263c149c4e9985300"
   },
   "seed": 0,
-  "size_bytes": 12240578,
+  "size_bytes": 9051429,
   "structure": {
     "cells": 4304,
     "cells_sha256": "615038ccf9e08d2702bd837607ced0fbc2c4b43d698bda6062d0cf355b1662b5",
@@ -181,6 +181,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "862e926c744921b59932b249cda448cb1a85133e",
+  "toolkit_commit": "a62c511cb87d57872fed325cedf53865321aa7da",
   "zone": "pit"
 }

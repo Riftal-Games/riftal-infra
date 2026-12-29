@@ -13,7 +13,7 @@
   },
   "chunks": 328,
   "content_sha256": "2bbb5abd22fa23461a481c937dea7e7c0a76eb863dd1243a25de84da1bbf66bf",
-  "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
+  "core_image": "sha256:38857fd4492bb47df5216e8b08108d8343765d48f845353a7e3401084dc3f969",
   "designbridge_commit": "0566ef877c2e1533a117b5d0bbdb8abb177a2a61",
   "generator": "normal",
   "inputs": {
@@ -24,7 +24,7 @@
     "specs/farm_access_south.json": "08660cc6600251364699c4b8593fd95cc200a9ba8c96a4d9e604d26199d237c3"
   },
   "seed": 23,
-  "size_bytes": 476030,
-  "toolkit_commit": "862e926c744921b59932b249cda448cb1a85133e",
+  "size_bytes": 499286,
+  "toolkit_commit": "a62c511cb87d57872fed325cedf53865321aa7da",
   "zone": "farm"
 }

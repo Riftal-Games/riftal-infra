@@ -13,7 +13,7 @@
   },
   "chunks": 4489,
   "content_sha256": "53c7e7a9b034aaed25dc9a847701841de9614a645ebae9eeada3a22cb0679a8c",
-  "core_image": "sha256:02c7ed35e7b7ae2f2ca0e62cc618cd1d6a0559b3f4de7be6eba7cff30f0f19bd",
+  "core_image": "sha256:38857fd4492bb47df5216e8b08108d8343765d48f845353a7e3401084dc3f969",
   "designbridge_commit": "0566ef877c2e1533a117b5d0bbdb8abb177a2a61",
   "generator": "normal",
   "inputs": {
@@ -23,7 +23,7 @@
     "specs/plots_gate.json": "5eb33d043080372efcff7755c44d73467d98c54d2c33e5bee3355ebbe47c0774"
   },
   "seed": 20260907,
-  "size_bytes": 14942902,
-  "toolkit_commit": "862e926c744921b59932b249cda448cb1a85133e",
+  "size_bytes": 15593857,
+  "toolkit_commit": "a62c511cb87d57872fed325cedf53865321aa7da",
   "zone": "plots"
 }
