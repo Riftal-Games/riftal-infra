@@ -76,7 +76,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=154
+EXPECTED_ASSERTIONS=155
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -166,10 +166,21 @@ serve() {
 }
 
 # Prints the online and maximum counts of the RakNet pong and of the NetherNet
-# answer, then the full query answer with "|" for each NUL, or "none".
+# answer, then the full query answer with "|" for each NUL, or "none". With
+# PONG_FIXTURE set it reads a built pong instead and prints its two counts.
 cat > "$work/answers.php" <<'PHP'
 <?php
 ini_set('default_socket_timeout', '5');
+// The pong's first 35 bytes are binary: the packet id, the time, the server's
+// random id, the magic and a length. Only what follows them is split on ";".
+$fields = static fn (string $pong): array => explode(';', $pong);
+if (getenv('PONG_FIXTURE') !== false) {
+  $magic = "\x00\xff\xff\x00\xfe\xfe\xfe\xfe\xfd\xfd\xfd\xfd\x12\x34\x56\x78";
+  $status = 'MCPE;riftal;2225;1.26.70;7;20;1;riftal;Survival;1;19132;19133;';
+  $built = $fields("\x1c" . pack('J', 1) . str_repeat(';', 8) . $magic . pack('n', strlen($status)) . $status);
+  printf("fixture %s/%s\n", $built[4] ?? '-', $built[5] ?? '-');
+  exit;
+}
 $udp = stream_socket_client('udp://127.0.0.1:19132');
 stream_set_timeout($udp, 2);
 $ask = static function (string $packet, string $type) use ($udp): string {
@@ -181,7 +192,7 @@ $ask = static function (string $packet, string $type) use ($udp): string {
 };
 $ping = "\x01" . pack('J', 1) . "\x00\xff\xff\x00\xfe\xfe\xfe\xfe\xfd\xfd\xfd\xfd\x12\x34\x56\x78" . pack('J', 1);
 for ($i = 0; $i < 20; $i++) {
-  $pong = explode(';', $ask($ping, "\x1c"));
+  $pong = $fields($ask($ping, "\x1c"));
   $probe = json_decode((string) @file_get_contents('http://127.0.0.1:19132/v1/join'), true);
   if (count($pong) > 5 && isset($probe['players'], $probe['maxPlayers'])) {
     break;
@@ -242,6 +253,14 @@ for version in 1.0.0 2.0.0 0.0.1; do
   docker run --rm -m 1g --cpus 1 -v "$work:/work" --entrypoint php "$CORE_IMAGE" \
     -d phar.readonly=0 /work/stub.php "/work/$version" "$version"
 done
+
+fixture_answer="$(docker run --rm -i -m 1g --cpus 1 --network none -e PONG_FIXTURE=1 --entrypoint php "$CORE_IMAGE" \
+  <"$work/answers.php" 2>&1 || true)"
+if [ "$fixture_answer" = "fixture 7/20" ]; then
+  pass "a pong whose server id holds eight 0x3b bytes reads its counts"
+else
+  fail "a pong whose server id holds 0x3b reads: $fixture_answer"
+fi
 
 core_id="$(image_config_digest "$CORE_IMAGE")"
 content_a="$(printf 'a%.0s' {1..64})"
