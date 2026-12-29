@@ -173,7 +173,7 @@ cat > "$work/answers.php" <<'PHP'
 ini_set('default_socket_timeout', '5');
 // The pong's first 35 bytes are binary: the packet id, the time, the server's
 // random id, the magic and a length. Only what follows them is split on ";".
-$fields = static fn (string $pong): array => explode(';', $pong);
+$fields = static fn (string $pong): array => explode(';', substr($pong, 35));
 if (getenv('PONG_FIXTURE') !== false) {
   $magic = "\x00\xff\xff\x00\xfe\xfe\xfe\xfe\xfd\xfd\xfd\xfd\x12\x34\x56\x78";
   $status = 'MCPE;riftal;2225;1.26.70;7;20;1;riftal;Survival;1;19132;19133;';
