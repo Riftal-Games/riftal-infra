@@ -261,7 +261,7 @@ jobs:
           ids="$(docker ps -aq --filter "name=^riftal_smoke_feedback_${GITHUB_RUN_ID}_")"
           [ -z "$ids" ] || docker stop -t 60 $ids
 
-      # DevTools loads DesignBridge from source. pmmp-core cc65a7f1 holds it
+      # DevTools loads DesignBridge from source. pmmp-core dcf02abd holds it
       # at tests/plugins/DevTools as a submodule, and the ref below is the
       # gitlink that commit pins, so a checkout of pmmp-core alone would leave
       # the folder empty.
