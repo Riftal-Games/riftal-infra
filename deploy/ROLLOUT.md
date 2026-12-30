@@ -203,8 +203,9 @@ Rollout rules).
 
 Before it:
 
-1. Stop cleanly every instance that started on the new tag, and the `backup`
-   service.
+1. Stop cleanly every instance that started on the new tag, the `backup`
+   service and the feedback worker (`dcf stop feedback`). `restore.sh` refuses
+   while any other session is connected to the database, and the worker holds one.
 2. Run `restore.sh` with `BACKUP_SET` the recorded set, as in `README.md`,
    Running it locally. Success is `restore <set>: complete, database <db> and
    <n> world volume(s) rebuilt` (`restore.sh:208`), `<n>` the count in the
@@ -265,6 +266,9 @@ Before it:
      before riftal-game PR #454 (`cea814f`), a release with no `grants.sql`,
      is never a rollback, serial or by restore: see No rollback to a plugin
      build from before riftal-game PR #454, below.
+4. Start the feedback worker again, last, once the instances are up
+   (`dcf up -d --no-deps feedback`, "The feedback worker in a rollout"). Its login
+   is provisioned by step 3's run, so it starts only after it.
 
 ### A migration that fails partway
 
@@ -1452,7 +1456,7 @@ nothing running, replace it:
 ```sh
 dcf stop -t 10 backup
 cd "$OLD"
-dcf up -d mysql backup instance feedback
+dcf up -d --no-deps mysql backup instance feedback
 ```
 
 A `backup` replaced in the middle of a run is killed after its 10 seconds, its cleanup
@@ -1516,7 +1520,9 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
   `economy_listing_purchase` (A migration that drops a routine, above). Every
   instance and the worker stop first, the `backup` service stops before the window's
   one `backup.sh` run, and nothing starts again until `migrate` has exited 0 with
-  `applying grants from <file>`.
+  `applying grants from <file>`. The one exception is the furnace reopen below: the
+  live tag's instance and `backup` service are started again from `OLD`, on the schema
+  as it was, so that the owner a furnace entry names can join.
 - The order is the stop, the window's set (it holds the old pit, and is the restore),
   the level swap and its check, with one repeat: when the furnace check sends the old
   build up again, the instance is stopped cleanly after it and a new set is taken and
@@ -1564,6 +1570,25 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
   works for the live container (`on-failure`) and for the new one (`unless-stopped`). A
   `stop` typed on the new container's console exits 0, and `unless-stopped` starts the
   game again at once.
+- Measured on the live host, 2026-12-30, with nobody online: the game was unreachable
+  for 82 seconds, from the window's stop mark (15:35:05Z) to the healthy new instance
+  (about 15:36:27Z). The steps' own times in that time, in seconds: the stop step 17
+  (worker and instance stopped in about 1, a 5 second wait, then the backup service's
+  10 second grace before it was killed; it takes no set), the set, one `backup.sh` run
+  and its read-back, 2, the furnace check and the level swap 1, the check that the new
+  pit hashes to its manifest, the image's label and the lock's content, with the old
+  level whole beside it, 1, the migrate step 10 (MySQL replaced from the new tree and
+  back to healthy, the reads before the migration, and the nine migrations with the
+  grants themselves 1), and the start of `backup` and the instance up to healthy 6.
+  They add to 37, and the other 45 or so seconds are the pauses between one step
+  ending and the next being started by hand; the outputs' times resolve to a second.
+  A `go` has no such pauses. After healthy, and not downtime: the start step's checks
+  took 16 more seconds (a 15 second wait, then the boot log, ports, allow-list and the
+  deployer's record), the feedback worker's start and its log read 5, and the closing
+  reads 2.
+  - The `backup` container ended with exit code 137 at the stop, since `backup-loop.sh`
+    does not act on SIGTERM within the 10 second grace. Its last run had ended, and the
+    set taken afterwards verified whole.
 - Once the instance is healthy, a client's server list still shows the name and the
   player count. The instance starts with `--enable-query=0` and takes six
   unfinished NetherNet negotiations per address (`README.md`), and the list is where
@@ -1576,6 +1601,17 @@ expire an open buy order, which keeps its coins escrowed in the order row until 
 newer build runs again; enforce a mute or a ban; show a gang leave notice. A restore
 of the window's set is only for damaged data, and only until the first player has
 joined. The old tree's `dcf up -d` starts the old compose, without the new log caps.
+
+The start from the old tree names `backup`, `instance` and `feedback`, and not `mysql`:
+
+```sh
+cd "$OLD"
+dcf up -d --no-deps backup instance feedback
+```
+
+Naming `mysql` would replace it with the old tree's definition, which has no log caps,
+under the default 10 second grace. `mysql` is started from the old tree
+(`dcf up -d --no-deps -t 120 mysql`) only when it is not running healthy.
 
 The old build does not need the old pit back. Rolling an image tag back never rolls a
 level back (ADR 009 item 7), and what the new pit changes is geometry: walls and
@@ -1694,7 +1730,10 @@ of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status
 `plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
 must come back by itself. It is installed on the live host, in the service user's
 `bin`, with its own state directory, and the updates of 2026-12-19 and 2026-12-20 ran
-through its `go`: the game stopped to healthy in 11 seconds. Run it with
+through a `go` of it: the game stopped to healthy in 11 seconds. The installed copy
+read on 2026-12-30 is the file as of 2026-12-17 and carries no later change, so a
+release tree's own copy is what `plan`, `status` and `go` are called from
+("The update that carries migrations 0066 to 0076"). Run it with
 `RIFTAL_DEPLOY_STATE` set to that directory. The images come from the registry by its
 `fetch`, and the new tag's tree is extracted beside the running one (`--tree <dir>`,
 else `release-<tag>` in the service user's home).
