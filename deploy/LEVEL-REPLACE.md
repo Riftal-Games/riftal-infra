@@ -357,6 +357,11 @@ absent and `a leftover name exists` when `.rejected-` is present, exit 1, nothin
 
 **After an instance ran on the new level.** Choose with Nasir. First repeat step 1: a
 live server holds the folder open, and a later save writes into whatever is at that path.
+For a level that holds cells (the pit), run the furnace command of step 3 now, with the
+instance stopped, and do not put the old folder back while it names an account: a cell
+furnace placed on the new level, whose return waited, is renamed away with that folder and
+the old one has none at that cell, so its contents would be lost. The owner entry is
+cleared only by its owner being online, as in step 3.
 
 - *Level only.* Valid only if nothing in the database depends on the level, such as a
   mine reset that has written rows. With `.replaced-<zone>-<stamp>` still on the volume,

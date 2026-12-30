@@ -1536,13 +1536,30 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
 - `grants-revoke-check.sh` finds no REVOKE in this `grants.sql`, so it passes.
   `migrate` applies the grants file after the migrations, which gives back the
   `EXECUTE` grants 0074 and 0075 dropped.
-- The start recreates `mysql`, `backup` and `instance`, because the compose now sets
-  log caps (instance 10 files of 50 MB, `mysql` 5 of 20 MB, `backup` 5 of 10 MB,
-  `migrate` 3 of 10 MB, the worker 5 of 10 MB), `BACKUP_RETENTION_DAYS` (7 unless
-  the secrets file sets it) and `restart: unless-stopped`. A recreated container's
-  `docker logs` go with it; the game's own log stays in `/data`. `mysql` stops by
-  SIGTERM and starts on the same volume: its `ready for connections` line comes before
-  the instance starts.
+- The new compose gives `mysql`, `backup` and `instance` log caps (instance 10 files
+  of 50 MB, `mysql` 5 of 20 MB, `backup` 5 of 10 MB, `migrate` 3 of 10 MB, the worker
+  5 of 10 MB), `BACKUP_RETENTION_DAYS` (7 unless the secrets file sets it) and
+  `restart: unless-stopped`, so the running containers differ from their new
+  definitions and Compose replaces each one it is asked to start. A recreated
+  container's `docker logs` go with it; the game's own log stays in `/data`.
+  - `mysql` is replaced once, on purpose, at the start of the migrate step, from the
+    new tree: `docker compose up -d --no-deps -t 120 mysql`, a 120 second stop grace
+    (its default is 10), a wait for `healthy`, and a read that its log caps are the
+    new ones. A bare `docker compose run migrate` would replace it too, through the
+    dependency and with the short grace, and under the step's own reads, so every
+    `migrate` call in this update is `run --rm -T --no-deps migrate`. The step fails on
+    any `NOT AS EXPECTED` line, a changed mysql container included.
+  - `backup` and `instance` are started afterwards with `up -d --no-deps`, `backup`
+    first, since `instance` only waits for `backup` to have started.
+  - Going back leaves `mysql` as it is: a second replacement from the old tree adds
+    nothing.
+- Every `plan` and `status` in this update is called from a release tree's own copy of
+  `riftal-deploy.sh` (`release-<tag>/deploy/riftal-deploy.sh`), never from the copy
+  installed in the host's `~/bin`. The copy at `a536e76` stops the game with a `stop` on
+  its console, which `unless-stopped` undoes at once. The `sha256` of the installed copy
+  is read beside the new tree's before the window. Any later `go` comes from its
+  release tree too, or the installed copy is replaced as a step of its own, under the
+  same yes as the update.
 - The instance is stopped as a container, `docker compose stop -t 300 instance`, which
   works for the live container (`on-failure`) and for the new one (`unless-stopped`). A
   `stop` typed on the new container's console exits 0, and `unless-stopped` starts the
