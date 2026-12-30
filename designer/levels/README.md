@@ -148,7 +148,9 @@ read and written by `designer/level.py`.
   `block` in the set's box, refusing a set the manifest does not vouch for, a set position
   not holding `from`, and any `from` in the box that the set lacks. The manifest is hashed
   into `inputs`, and `content_sha256` covers the level after the fill. The pit lists
-  layers 4 to 14, so layers 1 to 3 keep their placeholder for `mines` to fill.
+  layers 4, 5 and 7 to 14, so layers 1 to 3 and 6 keep their placeholder for `mines` to fill.
+  Layer 6 is left out because its mix holds stone: `mines` treats stone as a placeholder only
+  where a mix has none, so a stone-filled layer 6 would read as already filled.
 - A `plot_gate_valid` check (`world`, `location`, `max_plot_side_chunks`, `border_chunks`) reads
   the index alone and takes `plot_grid_valid`'s grid and edge as valid. It refuses a `plot_gate`
   region that is not the only one of its tag in the world, meets the reserved square of any cell

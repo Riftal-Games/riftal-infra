@@ -1,4 +1,4 @@
-"""The pit recipe's two fills: bedrock under the build box, and stone over the mines of layers 4 to 14 (spec 026, criteria 4 and 8)."""
+"""The pit recipe's two fills: bedrock under the build box, and stone over the mines of layers 4, 5 and 7 to 14 (spec 026, criteria 4 and 8)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 
 from designer import fills, level, mcstructure, pit_census
 from designer.bridge import Bridge
@@ -23,6 +24,7 @@ from tests.fake_bridge import FakeBridge, FakeWorld
 from tests.test_structure import MUD, STONE as STONE_I, structure_bytes
 
 BEDROCK, STONE, MUD_NAME = "minecraft:bedrock", "minecraft:stone", "minecraft:packed_mud"
+MINES_TEMPLATE = PROJECT_ROOT.parent / "images" / "plugins" / "instance-only" / "RiftalMines.config.yml.template"
 BOX = Bounds((0, 60, 0), (31, 70, 31))
 LAYER_1, LAYER_2, LAYER_3 = [(7, 65, 7)], [(5, 65, 5), (6, 65, 6)], [(12, 65, 12)]
 
@@ -58,13 +60,25 @@ def test_the_committed_bedrock_fill_holds_every_position_at_y_minus_64_and_nothi
     assert BEDROCK not in {above.palette[i] for i in np.unique(above.blocks)}
 
 
-def test_the_committed_stone_fill_names_layers_4_to_14_and_each_has_a_set_the_manifest_vouches_for() -> None:
+def test_the_committed_stone_fill_names_layers_4_5_and_7_to_14_and_each_has_a_set_the_manifest_vouches_for() -> None:
     spec = _read("specs/pit_stone.json")
-    assert (spec["layers"], spec["from"], spec["block"]) == (list(range(4, 15)), MUD_NAME, STONE)
+    assert (spec["layers"], spec["from"], spec["block"]) == ([4, 5, *range(7, 15)], MUD_NAME, STONE)
     sets = fills.read_sets(PROJECT_ROOT / spec["sets"], spec["manifest"], spec["layers"])
     assert sorted(sets) == spec["layers"]
     recipe = load_recipe("pit")
     assert all(recipe.bounds.intersect(box) == box and len(points) > 0 for box, points in sets.values())
+
+
+# A mine refills at start only while it holds a placeholder, and the mines plugin counts the fill's block as
+# one only where the layer's own mix lacks it. A layer whose mix holds the fill's block would read its fresh fill
+# as a finished one and stay plain until mined down to its reset.
+@pytest.mark.skipif(not MINES_TEMPLATE.is_file(), reason="images/plugins is not mounted, as in the container test run")
+def test_no_layer_in_the_stone_fill_has_the_fills_block_in_its_own_ore_mix() -> None:
+    spec = _read("specs/pit_stone.json")
+    rings = yaml.safe_load(MINES_TEMPLATE.read_text(encoding="utf-8"))["pit"]["rings"]
+    mixes = {ring["layer"]: set(ring["ores"]) for ring in rings}
+    assert set(spec["layers"]) <= set(mixes)
+    assert [layer for layer in spec["layers"] if spec["block"] in mixes[layer]] == []
 
 
 def _write_sets(root: Path, sets: dict[int, tuple[tuple[int, int, int], tuple[int, int, int], list[tuple[int, int, int]]]]) -> None:
