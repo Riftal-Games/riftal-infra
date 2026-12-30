@@ -65,7 +65,7 @@ protects by that prefix), `station_furnace_smithy_1` to `_6` (19 to 21 at 228 an
 RiftalWelcome leads a player to the nearest `station_furnace*` point, so every furnace has one. `board_rim_south` is the middle
 of the board's wall, -12 231 130. The smithy points are tied to `rim`, since x 19 to 24 is past the `rim_south` box (x -16 to 16)
 but inside the ring; `balcony_south_12` is layer 12's south balcony. `gate_hall_west` and `gate_hall_east` are tied to
-`gate_arch_west` and `gate_arch_east`, the corridors' boxes (z 74 to 82), since the hall's own box starts at z 82. Name readers:
+`gate_arch_west` and `gate_arch_east`, the corridors' boxes (z 71 to 82, from the terrace's walkway to the hall), since the hall's own box starts at z 82. Name readers:
 RiftalWelcome's labels and figures, routes and racks, RiftalRares and RiftalMines' doorways look a point up by name, and
 RiftalWelcome and RiftalMines also scan the list by the prefixes `station_furnace` and `station_crafting`, which neither name
 has, so no reader is moved by the two. Here, `pit_scan` walks to every point. The pay desk, -18 to -5 at 228 128, is the region
