@@ -1473,40 +1473,71 @@ release run>`. Its infra part is the HEAD the release run checks out, so no comm
 can name the tag before the run has printed it.
 
 This is not the update "This update on the live host" describes. That section stays
-as the pattern for steps 1 to 6 and for the way back. What differs:
+as the pattern for the steps it shares with this one. `riftal-deploy.sh` is installed
+on the live host, under its own state directory, and it brings the images and the tree:
+`riftal-deploy.sh fetch <tag> <release digest> <ops digest>` pulls both by digest from
+the registry, and the tree is the tag's `deploy/` and `instances/`. What differs:
 
 - `riftal-deploy.sh plan` classes it RED: the core image differs (`cc65a7f` to
-  `dcf02abd`), so does every level's content, and `compose.yaml` differs beyond the
-  tag. `go` refuses a RED, so the update is by hand, in those steps. It is also
-  AMBER, since the migrations and `grants.sql` differ.
+  `dcf02abd`), the pit's content differs, and `compose.yaml` differs beyond the tag.
+  `go` refuses a RED, so the update is by hand. It is also AMBER, since the
+  migrations and `grants.sql` differ. `go` and `back` both stay refused for this
+  release, which leaves the deployer unable to take a wrong turn; only its record of
+  the previous tag, `previous` in its state directory, is set by hand at the start
+  step so that `status` and the next `go` name the right tags.
+- Only the pit's content differs between the locks at `a536e76` and `main`: farm,
+  lumber, mine_a, mine_b, mine_c, plots and quarry hold the same `content_sha256`. The
+  instance serves `pit`, `lumber`, `quarry` and `plots`, and a host that already has
+  `worlds/pit` keeps it: the start only logs `LEVEL DIFFERS pit`. The pit takes the
+  new level by `LEVEL-REPLACE.md` (step 3 and 4 with `ZONE=pit`, as in "The pit
+  without the block letters"), in the same window, after the window's set and before
+  `migrate`. The rim road, tower parapet and stair post fixes and the gate hall
+  corridors are in it.
+  - What the swap loses: the whole `worlds/pit` folder. Every block changed since the
+    last seed is gone (the mines come back freshly built, and any rare ore seeded
+    and not yet mined goes with them; its `rare_seeds` rows stay `seeded` until the
+    mine's next reset expires them, and its daily caps count them), and so is
+    anything held by the level's containers and entities, and `level.dat`.
+  - What survives: `players/` (inventory and ender inventory), `plugin_data/`, and the
+    shared database (balances, stash, vault, ranks, custody records). A stash belongs
+    to the player. A cell furnace goes back to its owner's ender inventory at a clean
+    stop, so none stands in the level at the swap; the step refuses unless
+    `plugin_data/RiftalCells/furnace-owners.json` holds no entry. The `plots`, `lumber`
+    and `quarry` levels are not touched. A saved position may land inside the new
+    geometry, as in `LEVEL-REPLACE.md`.
 - A full stop, as for any migration that drops a routine: 0074 drops
   `gangs_ledger_contribute` and `gangs_vault_deposit`, 0075 drops
   `economy_listing_purchase` (A migration that drops a routine, above). Every
   instance and the worker stop first, the `backup` service stops before the window's
   one `backup.sh` run, and nothing starts again until `migrate` has exited 0 with
   `applying grants from <file>`.
-- Step 3's `migrate` prints `applied 9 pending migration(s)`, with `applying` lines
+- The order is the stop, the window's set (it holds the old pit, and is the restore),
+  the level swap and its check, `migrate`, the start, the worker. The swap comes
+  before `migrate` so that a failed swap touches no schema, and a failed `migrate`
+  leaves a level that renames back.
+- `migrate` prints `applied 9 pending migration(s)`, with `applying` lines
   for exactly 0066, 0068, 0070, 0071, 0072, 0073, 0074, 0075 and 0076, in that
   order, and not `nothing pending`. Any other line, or any other number, is a stop.
   A fresh database applies 67. There is no 0067 and no 0069.
 - 0072 rebuilds `economy_ledger` (`ALGORITHM=COPY`) at about 17 microseconds a row.
-  Read `SELECT COUNT(*) FROM economy_ledger` in the step 2 window and expect that
-  many times 17 microseconds with the instance stopped. A ledger of 200,000 rows
-  took about 3.5 seconds on MySQL 8.4; it is not measured on the live MySQL.
+  Nobody may read the live ledger ahead of the window, so its size is not known: the
+  migrate step counts its rows once the game is stopped and prints the estimate
+  beside the time the run took. A ledger of 200,000 rows took about 3.5 seconds on
+  MySQL 8.4.
 - `grants-revoke-check.sh` finds no REVOKE in this `grants.sql`, so it passes.
   `migrate` applies the grants file after the migrations, which gives back the
   `EXECUTE` grants 0074 and 0075 dropped.
-- Step 4 recreates `mysql`, `backup` and `instance`, because the compose now sets log
-  caps (instance 10 files of 50 MB, `mysql` 5 of 20 MB, `backup` 5 of 10 MB,
+- The start recreates `mysql`, `backup` and `instance`, because the compose now sets
+  log caps (instance 10 files of 50 MB, `mysql` 5 of 20 MB, `backup` 5 of 10 MB,
   `migrate` 3 of 10 MB, the worker 5 of 10 MB), `BACKUP_RETENTION_DAYS` (7 unless
   the secrets file sets it) and `restart: unless-stopped`. A recreated container's
   `docker logs` go with it; the game's own log stays in `/data`. `mysql` stops by
-  SIGTERM and starts on the same volume: read its `ready for connections` line
-  before the instance starts.
-- From the new tag on, the instance stops only by `dcf stop -t 300 instance`. A
-  `stop` typed on its console exits 0, and `unless-stopped` starts the game again
-  at once. The live container runs `on-failure`, so step 2's stop of it is the same
-  command and works as written.
+  SIGTERM and starts on the same volume: its `ready for connections` line comes before
+  the instance starts.
+- The instance is stopped as a container, `docker compose stop -t 300 instance`, which
+  works for the live container (`on-failure`) and for the new one (`unless-stopped`). A
+  `stop` typed on the new container's console exits 0, and `unless-stopped` starts the
+  game again at once.
 - Once the instance is healthy, a client's server list still shows the name and the
   player count. The instance starts with `--enable-query=0` and takes six
   unfinished NetherNet negotiations per address (`README.md`), and the list is where
@@ -1517,8 +1548,17 @@ on the migrated schema and `grants.sql`, which the audits above list as not
 coupled, so the swap needs no restore. What the old build cannot do on it: cancel or
 expire an open buy order, which keeps its coins escrowed in the order row until a
 newer build runs again; enforce a mute or a ban; show a gang leave notice. A restore
-of step 2's set is only for damaged data, and only until the first player has
+of the window's set is only for damaged data, and only until the first player has
 joined. The old tree's `dcf up -d` starts the old compose, without the new log caps.
+
+The old build does not need the old pit back. Rolling an image tag back never rolls a
+level back (ADR 009 item 7), and what the new pit changes is geometry: walls and
+posts closed, free-passage boxes widened in the index the image carries. The old
+build then logs `LEVEL DIFFERS pit` and runs. The old pit is put back, by rename, only
+before the new tag has started (it loses nothing), or by Nasir's decision after the new
+tag has run, which loses what happened in the new pit (`LEVEL-REPLACE.md`, Rollback).
+`.replaced-pit-<stamp>` and the window's set stay out of retention until the swap is
+signed off.
 
 ## Watching the host, `riftal-watch.sh`: not yet applied on the live host
 
@@ -1619,17 +1659,19 @@ next timer run posts its end. Read the log with `journalctl --user -u riftal-wat
 The self-test is `deploy/riftal-watch-selftest.sh`, run in CI with a fake docker, curl,
 df and clock. Nothing has run on the live host.
 
-## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
+## The host deployer, `riftal-deploy.sh`
 
 `deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
 script for the service user, each condition a person read for a refusal
 (riftal-infra#1826). The release run rehearses it on a throwaway production stack
 of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status`,
 `plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
-must come back by itself. It has never run on the live host. Until Nasir says yes
-it is installed nowhere, and the steps above stay the way to update. It needs the
-images loaded (`transfer-images.sh load`, or its own `fetch`) and the new tag's
-tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home).
+must come back by itself. It is installed on the live host, in the service user's
+`bin`, with its own state directory, and the updates of 2026-12-19 and 2026-12-20 ran
+through its `go`: the game stopped to healthy in 11 seconds. Run it with
+`RIFTAL_DEPLOY_STATE` set to that directory. The images come from the registry by its
+`fetch`, and the new tag's tree is extracted beside the running one (`--tree <dir>`,
+else `release-<tag>` in the service user's home).
 
 - `status`: running and previous tag, health, players on, last set.
 - `fetch <tag> <release digest> <ops digest>`: pulls both images from the private
@@ -1656,9 +1698,8 @@ tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home)
 
 The compose file of a release that moves the instance from `on-failure` to
 `unless-stopped` differs beyond the tag, so `plan` classes that release RED and
-`go` refuses it: the update is by hand, as in "This update on the live host". Install
-this script on the host before it, since the script of the old tree stops the game
-by its console, which the new policy restarts at once.
+`go` refuses it: the update is by hand, as in "This update on the live host", and its
+stop is `docker compose stop -t 300 instance`, which the new policy leaves stopped.
 
 Run it detached (`tmux`): a dropped ssh session between the stop and the start would
 leave the game down. Players on is the larger of the status answer and the log's joins
