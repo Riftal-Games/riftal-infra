@@ -1497,7 +1497,10 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
     last seed is gone (the mines come back freshly built, and any rare ore seeded
     and not yet mined goes with them; its `rare_seeds` rows stay `seeded` until the
     mine's next reset expires them, and its daily caps count them), and so is
-    anything held by the level's containers and entities, and `level.dat`.
+    anything held by the level's containers and entities, and `level.dat`. That
+    includes whatever stands in the eleven shared station furnaces, which keep their
+    contents in the level and not in any owner's inventory; testers are told ahead to
+    empty them.
   - What survives: `players/` (inventory and ender inventory), `plugin_data/`, and the
     shared database (balances, stash, vault, ranks, custody records). A stash belongs
     to the player. A cell furnace goes back to its owner's ender inventory when the
@@ -1515,7 +1518,10 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
   one `backup.sh` run, and nothing starts again until `migrate` has exited 0 with
   `applying grants from <file>`.
 - The order is the stop, the window's set (it holds the old pit, and is the restore),
-  the level swap and its check, `migrate`, the start, the worker. The swap comes
+  the level swap and its check, with one repeat: when the furnace check sends the old
+  build up again, the instance is stopped cleanly after it and a new set is taken and
+  verified, and that set is the window's set from then on; the earlier one is void
+  (`LEVEL-REPLACE.md` step 3), `migrate`, the start, the worker. The swap comes
   before `migrate` so that a failed swap touches no schema, and a failed `migrate`
   leaves a level that renames back.
 - `migrate` prints `applied 9 pending migration(s)`, with `applying` lines
@@ -1560,8 +1566,8 @@ posts closed, free-passage boxes widened in the index the image carries. The old
 build then logs `LEVEL DIFFERS pit` and runs. The old pit is put back, by rename, only
 before the new tag has started (it loses nothing), or by Nasir's decision after the new
 tag has run, which loses what happened in the new pit (`LEVEL-REPLACE.md`, Rollback).
-`.replaced-pit-<stamp>` and the window's set stay out of retention until the swap is
-signed off.
+`.replaced-pit-<stamp>` and the window's set, the newest one taken when a furnace
+check reopened the old build, stay out of retention until the swap is signed off.
 
 ## Watching the host, `riftal-watch.sh`: not yet applied on the live host
 

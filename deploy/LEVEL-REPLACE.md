@@ -185,19 +185,24 @@ docker run --rm -m 256m --cpus 1 --network none -v "$VOL":/data:ro mysql:8 bash 
   body="$(cat "$f")"
   [ "$body" = "{\"entries\":[]}" ] && { echo "furnace owners: 0 entries"; exit 0; }
   [[ "$body" == "{\"entries\":[{"*"}]}" ]] || { echo "furnace owners: the file is not what the cells plugin writes: do not swap"; exit 1; }
-  echo "furnace owners: $(grep -o "\"cell\":" <<<"$body" | wc -l) entries: do not swap"
+  echo "furnace owners: accounts $(grep -o "\"account\":[0-9]*" <<<"$body" | cut -d: -f2 | sort -un | tr "\n" " ")- do not swap"
   exit 1'
 ```
 
 It passes only on exit 0 and a `furnace owners: ` line saying `no file, no entry` or
-`0 entries`. **On any other answer, do not swap, and nothing has been written.** An
-entry is cleared by its owner, not by a boot: the old build's boot returns nothing,
-because the return runs for an owner whose session is online (at login, at quit and at
-a clean stop). So start the old build again from its own tree (Rollback, "Before any
-instance started"), have each owner the entry names join once and be placed in their
-cell, stop the instance cleanly (step 1), and run this again. An owner who does not
-come is Nasir's call: leave the level unreplaced for this window, or accept that the
-swap loses that furnace's contents.
+`0 entries`. **On any other answer, do not swap, and nothing has been written.** The
+answer names the accounts (ids only) whose owners must join. An entry is cleared by its
+owner, not by a boot: the old build's boot returns nothing, because the return runs for
+an owner whose session is online (at login, at quit and at a clean stop). So start the
+old build again from its own tree (Rollback, "Before any instance started"), have each
+owner the answer names join once and be placed in their cell, then stop the instance
+cleanly (step 1), **take and verify a new set (step 2), which becomes the window's set,**
+and run this again. The set taken before the reopen is no longer a restore: its pit still
+holds the furnace contents that are now in the owners' ender inventories, so putting that
+level back would hand them out twice, and restoring the whole set would lose everything
+played since. It is void for this window, and every later step, the rollbacks included,
+means the new one. An owner who does not come is Nasir's call: leave the level
+unreplaced for this window, or accept that the swap loses that furnace's contents.
 
 ```sh
 export STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
