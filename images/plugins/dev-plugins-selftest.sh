@@ -13,12 +13,12 @@ ROOT="$(cd "$DIR/../.." && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=11
+EXPECTED_ASSERTIONS=12
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
 missed=""
-for name in RiftalDevBots.php RiftalDevFaults.php RiftalDevProofs.php RiftalDevPilot.php RiftalDevBots \
+for name in RiftalDevBots.php RiftalDevFaults.php RiftalDevProofs.php RiftalDevPilot.php RiftalDevKit.php RiftalDevStage.php RiftalDevBots \
   RiftalCaptureHarness.php DesignBridge.phar DesignBridge designbridge.phar DESIGNBRIDGE.PHAR DevTools.phar \
   DevTools_v1.19.0.phar DevFaultsCustody.php DevFaultsContracts.php CaptureProbe.php HangProbe CustodyShutdownW.php; do
   dev_plugin "$name" || missed+=" $name"
@@ -84,6 +84,9 @@ scans "a dev plugin's file name matches whatever name it declares" \
 scans "a script is read by its @name line, in a block or on one line" \
   'file_put_contents("$d/a.php", "<?php\n/**\n * @name RiftalDevBots\n * @main x\n */\n"); file_put_contents("$d/b.php", "<?php\n/** @name RiftalDevFaults */\n");' \
   $'a.php\tRiftalDevBots\nb.php\tRiftalDevFaults\nexit 0' $'a.php, which declares the name RiftalDevBots\nb.php, which declares the name RiftalDevFaults'
+scans "a script declaring the name RiftalDevKit is a dev plugin under a harmless file name" \
+  'file_put_contents("$d/GiveItems.php", "<?php\n/**\n * @name RiftalDevKit\n * @main x\n */\n");' \
+  $'GiveItems.php\tRiftalDevKit\nexit 0' "GiveItems.php, which declares the name RiftalDevKit"
 scans "a file that is no phar fails the scan by name" \
   'file_put_contents("$d/RiftalMines.phar", "no phar"); phar("RiftalLogo.phar", "name: RiftalLogo\n");' \
   $'RiftalLogo.phar\tRiftalLogo\nRiftalMines.phar: its plugin name cannot be read\nexit 1' ""

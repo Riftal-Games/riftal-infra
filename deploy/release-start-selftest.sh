@@ -76,7 +76,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=155
+EXPECTED_ASSERTIONS=156
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -460,6 +460,12 @@ chmod 0555 "$work/dev-roster.sh"
 expect_level_refusal "a start command whose roster names RiftalDevBots.php" "the roster names RiftalDevBots.php, a dev plugin" \
   -- -v "$work/dev-roster.sh:/opt/riftal/start-release.sh:ro" \
   -v "$DIR/../images/plugins/RiftalDevBots.php:/opt/riftal/plugins/RiftalDevBots.php:ro"
+sed 's/^SCRIPTS=(/&RiftalDevKit.php /' "$DIR/../images/release/start-release.sh" >"$work/devkit-roster.sh"
+chmod 0555 "$work/devkit-roster.sh"
+printf '<?php\n/**\n * @name RiftalDevKit\n */\n' >"$work/RiftalDevKit.php"
+expect_level_refusal "a start command whose roster names RiftalDevKit.php" "the roster names RiftalDevKit.php, a dev plugin" \
+  -- -v "$work/devkit-roster.sh:/opt/riftal/start-release.sh:ro" \
+  -v "$work/RiftalDevKit.php:/opt/riftal/plugins/RiftalDevKit.php:ro"
 expect_level_refusal "RIFTAL_BOOT_STARTS naming /data beside an unset RIFTAL_LEVEL_ZONES" "RIFTAL_LEVEL_ZONES is unset or empty" \
   -RIFTAL_LEVEL_ZONES RIFTAL_BOOT_STARTS=/data/boot-starts
 expect_level_refusal "an unset INSTANCE_ID" "INSTANCE_ID is unset or empty" -INSTANCE_ID
