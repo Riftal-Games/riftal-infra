@@ -1571,11 +1571,14 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
   `stop` typed on the new container's console exits 0, and `unless-stopped` starts the
   game again at once.
 - Measured on the live host, 2026-12-30, with nobody online: the game was unreachable
-  for 82 seconds, from the window's stop mark to the healthy new instance. The steps'
-  own times, in seconds: stop and set 17, verify the set 2, replace the level 1, switch
-  the tree 1, migrations 10, start until healthy 22, and the checks after it 5. They
-  add to 53 up to healthy, and the other 29 seconds are the gaps between one step
-  ending and the next being started by hand. A `go` has no such gaps.
+  for 82 seconds, from the window's stop mark (15:35:05Z) to the healthy new instance
+  (about 15:36:27Z). The steps' own times in that time, in seconds: the clean stop of
+  the instance 17 (it takes no set), the set and its check 2, the level swap 1, the
+  check that the swapped level hashes to its manifest 1, the nine migrations and the
+  grants 10, and the start up to healthy 6. They add to 37, and the other 45 seconds
+  are the pauses between one step ending and the next being started by hand. A `go`
+  has no such pauses. After healthy, and not downtime: the start step's own checks
+  took 16 more seconds, the feedback worker's start 5, and the closing checks 2.
   - The `backup` container ended with exit code 137 at the stop, since `backup-loop.sh`
     does not act on SIGTERM within the 10 second grace. Its last run had ended, and the
     set taken afterwards verified whole.
@@ -1720,8 +1723,10 @@ of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status
 `plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
 must come back by itself. It is installed on the live host, in the service user's
 `bin`, with its own state directory, and the updates of 2026-12-19 and 2026-12-20 ran
-through the `go` of the release tree's own copy, not the installed one: the game
-stopped to healthy in 11 seconds. Run it with
+through a `go` of it: the game stopped to healthy in 11 seconds. The installed copy
+read on 2026-12-30 is the file as of 2026-12-17 and carries no later change, so a
+release tree's own copy is what `plan`, `status` and `go` are called from
+("The update that carries migrations 0066 to 0076"). Run it with
 `RIFTAL_DEPLOY_STATE` set to that directory. The images come from the registry by its
 `fetch`, and the new tag's tree is extracted beside the running one (`--tree <dir>`,
 else `release-<tag>` in the service user's home).
