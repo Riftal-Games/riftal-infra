@@ -55,6 +55,8 @@ reset_warning_seconds: 5
 
 reset_sweep_min_seconds: 3
 
+riot_reset_percent: 90
+
 inventory_full_cooldown_seconds: 3
 
 break_allowance:

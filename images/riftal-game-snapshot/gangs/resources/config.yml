@@ -37,7 +37,7 @@ rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N
 # docs/tuning-numbers.md "Gang level thresholds" and "Member cap per gang level".
 # Entry N is level N; threshold is the cumulative contribution in minor units.
 levels:
-  - {threshold: 0, member_cap: 4}
+  - {threshold: 0, member_cap: 5}
   - {threshold: 20000, member_cap: 6}
   - {threshold: 60000, member_cap: 8}
   - {threshold: 120000, member_cap: 10}
@@ -93,6 +93,20 @@ refusal_reuse_seconds: 3
 # capture attempt to tell the controlling gang's members of. A whole number
 # from 1.
 capture_alert_poll_seconds: 2
+
+# riftal-game#2530's UI SPEC: /gc and /gang chat, {name} the sender, {message}
+# the text cleaned of formatting codes, refused past max_characters, 1 to 255.
+# The other three are gangs/docs/tuning-numbers.md's.
+gang_chat:
+  line: "[Gang] §7{name}:§f {message}"
+  max_characters: 100
+  line_ticks: 20
+  poll_ticks: 10
+  window_seconds: 5
+
+# riftal-game#2530: the score tag under a member's name, {gang} the gang's name.
+tag:
+  line: "§7{gang}"
 
 # docs/specs/031-contested-mine-on-the-pit-floor.md: the contested mine is
 # the cylinder the pit index zones "contested" in the pit world, its

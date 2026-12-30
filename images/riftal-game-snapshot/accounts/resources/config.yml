@@ -9,3 +9,7 @@ database:
   password: ""
   port: 3306
   worker-limit: 1
+# riftal-game#2547: how often mutes and bans are read, and the block line repeat window.
+sanctions:
+  poll-seconds: 5
+  repeat-seconds: 60

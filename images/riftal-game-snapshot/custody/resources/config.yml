@@ -25,3 +25,11 @@ tile-moves-per-tick: 1
 # so below 7 a tile opened from its far edge refuses every move; higher lets
 # a window be used from further off. At least 1. docs/tuning-numbers.md.
 tile-reach: 8
+
+# What a player sees on the disconnect after their inventory could not be
+# saved, and on every rejoin until the instance restarts. A non-empty string.
+save-refused-text: "Riftal could not save your inventory.\nJoin again after the next restart, then type /feedback"
+
+# Where that player can reach us before the restart, shown on a line of its
+# own under the text, such as a Discord invite. "" shows none. A string.
+save-refused-contact: ""

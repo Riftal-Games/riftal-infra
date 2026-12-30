@@ -67,6 +67,13 @@ reset_warning_seconds: 5
 # docs/tuning-numbers.md row, mines.reset_sweep_min_seconds.
 reset_sweep_min_seconds: 3
 
+# The percent of a pit layer mine broken before it resets while a riot's PvP
+# window is open on its layer, in place of its reset_percent, so a reset does
+# not overwrite the riot's charged ore until the mine is nearly mined out. The
+# riot's end resets the mine whatever its count. A root docs/tuning-numbers.md
+# row, mines.riot_reset_percent.
+riot_reset_percent: 90
+
 # The shortest time between two mine.inventory_full cues to one player
 # (spec 030), so a miner with a full bag hears it once, not on every break.
 # 0 cues every break whose drop cannot fit. Documented in

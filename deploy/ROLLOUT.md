@@ -114,6 +114,8 @@ target's `schema_migrations` already lists the one that created the routine:
 | 0027 | `economy_listing_collect` | 0025 |
 | 0032 | `plots_claim` | 0031 |
 | 0046 | `gangs_vault_withdraw` | 0028 |
+| 0074 | `gangs_ledger_contribute`, `gangs_vault_deposit` | 0015, 0020 |
+| 0075 | `economy_listing_purchase` | 0026 |
 
 0023's `DROP PROCEDURE IF EXISTS gangs_contested_mine_sweep` needs none: no
 earlier migration creates that procedure.
@@ -307,8 +309,11 @@ Coupled: 0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below.
 0030 is covered by 0029's entry. 0039 is not coupled on its own, but the
 `grants.sql` change of the same PR is: see PR #1888's entry below. A migration
 numbered above 0046 is unaudited until it is listed here, except 0058 to 0060
-below, and until then it is handled as An unaudited migration or `grants.sql`
-change, below, says.
+and 0066 to 0076 below, and until then it is handled as An unaudited migration
+or `grants.sql` change, below, says. There is no 0067 and no 0069 on `main`, and
+0061 to 0065 never reached it. A file numbered below the highest one a database
+has applied is refused by `run-migrations.sh`, so a later migration takes a
+number above 0076.
 
 Each check is the rule above: whether a build from before the migration's PR,
 running against the migrated schema, fails or writes rows the schema treats
@@ -319,7 +324,7 @@ only to explain what the entry's procedure prevents. `grants.sql` has its own
 audit, below.
 
 Not coupled describes the schema once the run has finished, not the run itself.
-0017, 0021, 0027 and 0046 each drop a routine, so a run that applies one to a
+0017, 0021, 0027, 0046, 0074 and 0075 each drop a routine, so a run that applies one to a
 database that already has the routine stops its callers first (A migration that
 drops a routine, above).
 
@@ -485,6 +490,40 @@ Not coupled:
     the plugin's own phar. No secret, mount, network, login or grant is added
     beyond 0060's.
 
+- 0066 to 0076, riftal-game `main` `2c9b78d8` (reading of the files, not a
+  run against a database; no rollback was rehearsed on them):
+  - 0066 (play records), 0068 (`gang_chat`), 0073 (`account_sanctions`) and
+    0075's table `listing_sale_notices` each create tables no older build
+    names. 0066's tables are written by the riots plugin only.
+  - 0070 adds `enchant_taught` and `gang_taught`, and 0076 adds `left_world`,
+    `left_layer` and `left_mine`, to `account_onboarding`, all `NOT NULL
+    DEFAULT 0` or nullable, so an older welcome build, whose `INSERT` and
+    `UPDATE` name their columns, writes rows the new columns fill with their
+    defaults. Instant adds.
+  - 0071 adds a nullable `plot_expansion_holds.amount_minor_units`. An older
+    plots build names its columns and leaves it NULL.
+  - 0072 creates `buy_orders` and four procedures, and rebuilds two tables.
+    `economy_ledger` takes a `MODIFY` of its `kind` enum, a new `order_id` and a
+    `CHECK`, which is `ALGORITHM=COPY`: writes to the ledger wait for the copy,
+    about 17 microseconds a row (riftal-game `CLAUDE.md`, "Migrations that copy
+    a table"), so it runs only in the full stop, timed from the ledger's row
+    count. Existing rows satisfy the `CHECK` since `order_id` is NULL.
+    `listings` gains `part` and its unique key becomes `(created_by_request_id,
+    part)`, an in-place rebuild. An older build's inserts name their columns,
+    leave `part` at 0, and still meet the duplicate-key error on a repeated
+    request id. What an older build cannot do is cancel or expire an open buy
+    order, so the coins escrowed in it stay in the order row until a newer build
+    runs again.
+  - 0074 creates `gang_leave_notices` and `gangs_member_remove`, and drops and
+    recreates `gangs_ledger_contribute` and `gangs_vault_deposit` with the
+    signatures of 0015 and 0020. They return `gang_gone` for an account not on
+    the roster. 0075 drops and recreates `economy_listing_purchase` with the
+    signature of 0026, and an older build calling it writes a sale notice row
+    that the newer one tells at the next login. Both drops follow A migration
+    that drops a routine, above: callers stopped, `grants.sql` applied after.
+  - Older builds do not enforce a mute or a ban, and never show a gang leave
+    notice. Neither fails; a rollback is a loss of those, not an error.
+
 ## An unaudited migration or `grants.sql` change
 
 A migration or a `grants.sql` change that the audit above or the `grants.sql`
@@ -514,8 +553,10 @@ Every version of `riftal-game/lib/resources/sql/grants.sql`, from PR #454
 REVOKE and PR #1888's REVOKEs, each with its entry below, and PR #1837's
 REVOKE on `gang_rank_cache` (`grants.sql:165` at `278bb74`), which ships in
 the same commit as 0035 and is covered by 0035's entry. A `grants.sql` change
-after `59ba01a` is unaudited until it is listed here, and until then it is
-handled as An unaudited migration or `grants.sql` change, above, says.
+after `59ba01a` is unaudited until it is listed here, except the nine changes
+of riftal-game PRs #2539, #2545, #2560, #2563, #2567, #2570, #2543, #2620 and
+#2636 below, and until then it is handled as An unaudited migration or
+`grants.sql` change, above, says.
 
 The audit covers plugin builds from riftal-game PR #454 (`cea814f`) onward,
 the first release with a `grants.sql`. A tag whose plugins were built from
@@ -543,6 +584,14 @@ Not coupled:
   build keeps every privilege it had. The full-posts change (riftal-game
   `a363ea0e`, PR #2418) adds four `EXECUTE` grants to the worker's role and has
   no REVOKE either (`grants.sql:279-282`).
+- The nine changes after `59ba01a` that ship with 0066 to 0076 (riftal-game PRs
+  #2539, #2545, #2560, #2563, #2567, #2570, #2543, #2620 and #2636, read at
+  `main` `2c9b78d8`) have no REVOKE. They add the grants on the new tables and
+  procedures and widen two existing GRANTs: `riftal_role_welcome`'s `UPDATE`
+  columns (`step, guide, food_taught` become the same three plus
+  `enchant_taught, gang_taught, left_world, left_layer, left_mine`) and the
+  plots role's `INSERT` columns (`amount_minor_units` is added). An older build
+  keeps every privilege it had.
 - PR #647 (`cfe968b`) revokes `riftal_role_accounts`, the `accounts` write
   role, from the five plugin roles (`grants.sql:38`). No plugin build writes
   `accounts` through one of them: no plugin's `src/` constructs
@@ -1414,6 +1463,62 @@ feedback form again for `/feedback` alone and for the AI's question, and answers
 outcome on the action bar. A restore of the set from step 2 is only for damaged data,
 and only until the first player has joined; after that it is Nasir's call (When a
 restore is a rollback).
+
+## The update that carries migrations 0066 to 0076
+
+The live host runs `2026-12-21-corecc65a7f-gamee299686-infraa536e76`, riftal-game
+`e299686c`, with migrations to 0060. The next tag is
+`<date>-coredcf02ab-game<7 of the built commit>-infra<7 of this repository's HEAD at the
+release run>`. Its infra part is the HEAD the release run checks out, so no commit
+can name the tag before the run has printed it.
+
+This is not the update "This update on the live host" describes. That section stays
+as the pattern for steps 1 to 6 and for the way back. What differs:
+
+- `riftal-deploy.sh plan` classes it RED: the core image differs (`cc65a7f` to
+  `dcf02abd`), so does every level's content, and `compose.yaml` differs beyond the
+  tag. `go` refuses a RED, so the update is by hand, in those steps. It is also
+  AMBER, since the migrations and `grants.sql` differ.
+- A full stop, as for any migration that drops a routine: 0074 drops
+  `gangs_ledger_contribute` and `gangs_vault_deposit`, 0075 drops
+  `economy_listing_purchase` (A migration that drops a routine, above). Every
+  instance and the worker stop first, the `backup` service stops before the window's
+  one `backup.sh` run, and nothing starts again until `migrate` has exited 0 with
+  `applying grants from <file>`.
+- Step 3's `migrate` prints `applied 9 pending migration(s)`, with `applying` lines
+  for exactly 0066, 0068, 0070, 0071, 0072, 0073, 0074, 0075 and 0076, in that
+  order, and not `nothing pending`. Any other line, or any other number, is a stop.
+  A fresh database applies 67. There is no 0067 and no 0069.
+- 0072 rebuilds `economy_ledger` (`ALGORITHM=COPY`) at about 17 microseconds a row.
+  Read `SELECT COUNT(*) FROM economy_ledger` in the step 2 window and expect that
+  many times 17 microseconds with the instance stopped. A ledger of 200,000 rows
+  took about 3.5 seconds on MySQL 8.4; it is not measured on the live MySQL.
+- `grants-revoke-check.sh` finds no REVOKE in this `grants.sql`, so it passes.
+  `migrate` applies the grants file after the migrations, which gives back the
+  `EXECUTE` grants 0074 and 0075 dropped.
+- Step 4 recreates `mysql`, `backup` and `instance`, because the compose now sets log
+  caps (instance 10 files of 50 MB, `mysql` 5 of 20 MB, `backup` 5 of 10 MB,
+  `migrate` 3 of 10 MB, the worker 5 of 10 MB), `BACKUP_RETENTION_DAYS` (7 unless
+  the secrets file sets it) and `restart: unless-stopped`. A recreated container's
+  `docker logs` go with it; the game's own log stays in `/data`. `mysql` stops by
+  SIGTERM and starts on the same volume: read its `ready for connections` line
+  before the instance starts.
+- From the new tag on, the instance stops only by `dcf stop -t 300 instance`. A
+  `stop` typed on its console exits 0, and `unless-stopped` starts the game again
+  at once. The live container runs `on-failure`, so step 2's stop of it is the same
+  command and works as written.
+- Once the instance is healthy, a client's server list still shows the name and the
+  player count. The instance starts with `--enable-query=0` and takes six
+  unfinished NetherNet negotiations per address (`README.md`), and the list is where
+  a regression in either shows first.
+
+The way back is "The way back" above, with these differences. The previous tag runs
+on the migrated schema and `grants.sql`, which the audits above list as not
+coupled, so the swap needs no restore. What the old build cannot do on it: cancel or
+expire an open buy order, which keeps its coins escrowed in the order row until a
+newer build runs again; enforce a mute or a ban; show a gang leave notice. A restore
+of step 2's set is only for damaged data, and only until the first player has
+joined. The old tree's `dcf up -d` starts the old compose, without the new log caps.
 
 ## Watching the host, `riftal-watch.sh`: not yet applied on the live host
 
