@@ -350,6 +350,7 @@ NAMED_PLACES = [
     ("points", "farm_rim"),
     *(("points", f"station_crafting_{n}") for n in (1, 2, 3)), *(("points", f"station_furnace_smithy_{n}") for n in range(1, 7)),
     ("points", "station_anvil_smithy"), *(("points", f"station_furnace_hall_{n}") for n in (1, 2, 3)),
+    ("points", "gate_hall_west"), ("points", "gate_hall_east"),
     *(("points", f"station_furnace_l12_{n}") for n in (1, 2)),
 ]
 ZONE_OF = {name: zone for _, name, zone in pit_index.PLACES}
@@ -361,7 +362,7 @@ def test_the_index_names_every_place_the_walkthrough_the_boards_and_the_forges_r
     assert pit_index.place_problems(index) == []
     for section, name in NAMED_PLACES:
         assert pit_index._extent(index, section, name) is not None, name
-    assert sorted(index["zones"]) == ["balcony_south_12", "deck_1", "gate_hall", "rim", "rim_south"]
+    assert sorted(index["zones"]) == ["balcony_south_12", "deck_1", "gate_arch_east", "gate_arch_west", "gate_hall", "rim", "rim_south"]
 
 
 RIM_RING = {"min": [-134, 227, -134], "max": [134, 231, 134], "r": [120, 134]}
@@ -386,7 +387,8 @@ def test_the_other_zones_are_what_they_were() -> None:
 def test_a_site_reaching_below_the_rim_floor_is_cut_to_it() -> None:
     routes = {"rim": {"walkway_r": [120, 134], "walkway_y": 161}, "terraces": [{"layer": 1, "wall_radius": 120, "surface_y": 141}, {"layer": 12, "wall_radius": 54, "surface_y": -13}]}
     sites = {"low": {"min": [1, 100, 2], "max": [3, 170, 4]}, "high": {"min": [5, 170, 6], "max": [7, 180, 8]}}
-    layout = {"transit": {"gate_hall": {"min": [0, 0, 0], "max": [1, 1, 1]}}, "rim_sites": sites}
+    box = {"min": [0, 0, 0], "max": [1, 1, 1]}
+    layout = {"transit": {"gate_hall": box, "gate_arch_west": box, "gate_arch_east": box}, "rim_sites": sites}
     assert pit_index.zones(routes, layout, (10, 66, 20))["rim"]["also"] == {
         "low": {"min": [11, 227, 22], "max": [13, 236, 24]},
         "high": {"min": [15, 227, 26], "max": [17, 246, 28]},
@@ -502,6 +504,8 @@ def test_a_missing_zone_is_named() -> None:
         ("board_rim_south", [0, 164, -127]),
         ("forge_rim_south", [60, 162, 127]),
         ("forge_rim_south", [12, 140, 127]),
+        ("gate_hall_west", [-18, 2, 60]),
+        ("gate_hall_east", [18, 20, 75]),
         ("sell_rim", [-4, 161, 100]),
         ("rankup_rim", [4, 161, 140]),
     ],

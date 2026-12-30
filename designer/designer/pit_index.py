@@ -82,6 +82,8 @@ PLACES = (
     *(("points", f"station_furnace_smithy_{n}", "rim") for n in range(1, 7)),
     ("points", "station_anvil_smithy", "rim"),
     *(("points", f"station_furnace_hall_{n}", "gate_hall") for n in (1, 2, 3)),
+    ("points", "gate_hall_west", "gate_arch_west"),
+    ("points", "gate_hall_east", "gate_arch_east"),
     *(("points", f"station_furnace_l12_{n}", "balcony_south_12") for n in (1, 2)),
     *(("landings", f"landing_1_{bearing}", "deck_1") for bearing in ("east", "north", "south", "west")),
     *(("racks", rack, "deck_1") for rack in RACKS),
@@ -493,12 +495,14 @@ def zones(routes: dict[str, Any], layout: dict[str, Any], origin: Vec) -> dict[s
     rim, deck = routes["rim"], routes["terraces"][0]
     reach, wall, ring = rim["walkway_r"][1], deck["wall_radius"], rim["walkway_r"]
     top, floor = rim["walkway_y"], deck["surface_y"]
-    hall = layout["transit"]["gate_hall"]
+    hall, arches = layout["transit"]["gate_hall"], layout["transit"]
     terrace = next(t for t in routes["terraces"] if t["layer"] == BALCONY_LAYER)
     low, high = _band("south", reach, (terrace["surface_y"], terrace["surface_y"] + 3))
     sites = {n: _box([b["min"][0], top, b["min"][2]], b["max"], origin) for n, b in layout["rim_sites"].items()}
     return {
         "gate_hall": _box(hall["min"], hall["max"], origin),
+        "gate_arch_west": _box(arches["gate_arch_west"]["min"], arches["gate_arch_west"]["max"], origin),
+        "gate_arch_east": _box(arches["gate_arch_east"]["min"], arches["gate_arch_east"]["max"], origin),
         "rim": {**_box([-reach, top, -reach], [reach, top + RIM_HEIGHT, reach], origin), "r": list(ring), "also": sites},
         "rim_south": {**_box([-HALF_BAND, top, 0], [HALF_BAND, top + RIM_HEIGHT, reach], origin), "r": list(ring)},
         "balcony_south_12": {**_box(low, high, origin), "r": [terrace["wall_radius"] - 7, terrace["wall_radius"]]},
