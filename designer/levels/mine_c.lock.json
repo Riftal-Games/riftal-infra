@@ -24,7 +24,7 @@
     "specs/mine_c_access_south.json": "6269a4a2131bb3170fff9310b07d74a757f60e00bf963568cad7cfb1c19ee726"
   },
   "seed": 23,
-  "size_bytes": 904832,
-  "toolkit_commit": "623b84cf007f3d767cc4234c0957af2dce8b7abd",
+  "size_bytes": 897417,
+  "toolkit_commit": "9790dd242d0397aa62e737b331f25347c7d59e27",
   "zone": "mine_c"
 }
