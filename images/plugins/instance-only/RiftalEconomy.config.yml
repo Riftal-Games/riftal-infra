@@ -55,6 +55,27 @@ sell-shop:
 
 auction-house:
   listing-tax-percent: 10
+  order-expiry-check-seconds: 60
+  collect-rows-per-tick: 256
+  sale-told-within-ticks: 100
+  sale-tellings-apart-ticks: 1200
+  sale-join-quiet-ticks: 800
+  order-lifetime-days: 7
+  largest-order-stacks: 36
+  orderable-items: ["minecraft:cobblestone", "minecraft:coal", "minecraft:raw_copper", "minecraft:raw_iron", "minecraft:raw_gold",
+    "minecraft:diamond", "minecraft:lapis_lazuli", "minecraft:oak_log", "minecraft:andesite", "minecraft:wheat", "minecraft:carrot",
+    "minecraft:potato", "minecraft:redstone", "minecraft:tuff", "minecraft:amethyst_block", "minecraft:calcite", "minecraft:smooth_basalt",
+    "minecraft:cobbled_deepslate", "minecraft:quartz", "minecraft:glowstone_dust", "minecraft:gilded_blackstone", "minecraft:emerald",
+    "minecraft:obsidian", "minecraft:blackstone",
+    "minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel", "minecraft:wooden_hoe", "minecraft:wooden_sword",
+    "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:stone_hoe", "minecraft:stone_sword",
+    "minecraft:iron_pickaxe", "minecraft:iron_axe", "minecraft:iron_shovel", "minecraft:iron_hoe", "minecraft:iron_sword",
+    "minecraft:golden_pickaxe", "minecraft:golden_axe", "minecraft:golden_shovel", "minecraft:golden_hoe", "minecraft:golden_sword",
+    "minecraft:diamond_pickaxe", "minecraft:diamond_axe", "minecraft:diamond_shovel", "minecraft:diamond_hoe", "minecraft:diamond_sword",
+    "minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots",
+    "minecraft:golden_helmet", "minecraft:golden_chestplate", "minecraft:golden_leggings", "minecraft:golden_boots",
+    "minecraft:diamond_helmet", "minecraft:diamond_chestplate", "minecraft:diamond_leggings", "minecraft:diamond_boots",
+    "riftal:rift_shard", "riftal:soul_vial_filled"]
 
 shop-chests:
   world: "plots"

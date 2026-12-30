@@ -19,6 +19,14 @@ The host runs only the tag of the latest release run cited here. A later launch
 candidate needs a new `level-venue` `release` run and a pull request that pins
 its tag and replaces every citation of that run.
 
+The next launch candidate is built on core `dcf02abd8e7e6f8a00badc436d4a1c07b9e1207b`
+(`images/core-image.sha`), so its tag begins `<date>-coredcf02ab-`, and its
+`release` run applies 67 migrations on a fresh database, the newest being 0076, where
+the run cited below applied 58 and ended at 0060. The citation, `instances/alpha/image`
+and the two compose files name the tag of a run that has been made, so they move with
+the pull request that records the new run. `ROLLOUT.md`, "The update that carries
+migrations 0066 to 0076", has the live host's steps.
+
 The release run is `level-venue` `release` run 49649246582, job 152917158340, on
 riftal-infra `e425234070b28c9899571e6ed8ea017a49864417`, on the runner
 `riftal-remote-riftal-infra-6`. It built

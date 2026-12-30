@@ -22,7 +22,7 @@ rank_floor: "C"
 rank_order: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]
 
 levels:
-  - {threshold: 0, member_cap: 4}
+  - {threshold: 0, member_cap: 5}
   - {threshold: 20000, member_cap: 6}
   - {threshold: 60000, member_cap: 8}
   - {threshold: 120000, member_cap: 10}
@@ -39,6 +39,16 @@ capture_round_seconds: 1
 capture_progress_lease_seconds: 15
 refusal_reuse_seconds: 3
 capture_alert_poll_seconds: 2
+
+gang_chat:
+  line: "[Gang] §7{name}:§f {message}"
+  max_characters: 100
+  line_ticks: 20
+  poll_ticks: 10
+  window_seconds: 5
+
+tag:
+  line: "§7{gang}"
 
 pit:
   world: "pit"

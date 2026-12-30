@@ -90,6 +90,51 @@ sell-shop:
 # number from 0 to 100.
 auction-house:
   listing-tax-percent: 10
+  # order-expiry-check-seconds: how often each instance returns the coins of
+  # buy orders past their lifetime, docs/specs/042-auction-house-buy-orders.md
+  # criterion 7, "Order expiry check". A whole number of seconds above 0.
+  order-expiry-check-seconds: 60
+  # collect-rows-per-tick: the most waiting listings one collection tries in
+  # a single server tick before going on in the next, so a bag too full for
+  # thousands of them never stalls a tick. A whole number above 0, tracked in
+  # docs/tuning-numbers.md.
+  collect-rows-per-tick: 256
+  # A seller hears of their listings sold (riftal-game#2343): each instance
+  # asks every sale-told-within-ticks ticks for its players' untold sales, one
+  # seller's tellings are at least sale-tellings-apart-ticks apart, and none
+  # comes in the sale-join-quiet-ticks after a join. Whole numbers of ticks,
+  # the first above 0, tracked in economy/docs/tuning-numbers.md.
+  sale-told-within-ticks: 100
+  sale-tellings-apart-ticks: 1200
+  sale-join-quiet-ticks: 800
+  # order-lifetime-days: how long a buy order holds its coins before the
+  # expiry check gives back what it still holds, spec 042 "Order lifetime".
+  # A whole number of days from 1 to 366, the most economy_order_place takes.
+  order-lifetime-days: 7
+  # largest-order-stacks: the most one buy order asks for, in stacks of its
+  # item, so an order for tools, which do not stack, is bounded too: 2304 of
+  # a 64-stack item, 36 of a tool. A whole number from 1 to 65535.
+  largest-order-stacks: 36
+  # orderable-items: the item types a buy order may name, as sell-shop.prices
+  # names them: every type the sell shop prices, the vanilla tools and armour
+  # a player crafts from what the mines drop, and the rare materials of
+  # docs/specs/035 that carry no serial. Enable refuses a type that is
+  # unknown, serialised, or whose fresh stack does not encode to the same
+  # bytes after a decode, and names it.
+  orderable-items: ["minecraft:cobblestone", "minecraft:coal", "minecraft:raw_copper", "minecraft:raw_iron", "minecraft:raw_gold",
+    "minecraft:diamond", "minecraft:lapis_lazuli", "minecraft:oak_log", "minecraft:andesite", "minecraft:wheat", "minecraft:carrot",
+    "minecraft:potato", "minecraft:redstone", "minecraft:tuff", "minecraft:amethyst_block", "minecraft:calcite", "minecraft:smooth_basalt",
+    "minecraft:cobbled_deepslate", "minecraft:quartz", "minecraft:glowstone_dust", "minecraft:gilded_blackstone", "minecraft:emerald",
+    "minecraft:obsidian", "minecraft:blackstone",
+    "minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel", "minecraft:wooden_hoe", "minecraft:wooden_sword",
+    "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:stone_hoe", "minecraft:stone_sword",
+    "minecraft:iron_pickaxe", "minecraft:iron_axe", "minecraft:iron_shovel", "minecraft:iron_hoe", "minecraft:iron_sword",
+    "minecraft:golden_pickaxe", "minecraft:golden_axe", "minecraft:golden_shovel", "minecraft:golden_hoe", "minecraft:golden_sword",
+    "minecraft:diamond_pickaxe", "minecraft:diamond_axe", "minecraft:diamond_shovel", "minecraft:diamond_hoe", "minecraft:diamond_sword",
+    "minecraft:iron_helmet", "minecraft:iron_chestplate", "minecraft:iron_leggings", "minecraft:iron_boots",
+    "minecraft:golden_helmet", "minecraft:golden_chestplate", "minecraft:golden_leggings", "minecraft:golden_boots",
+    "minecraft:diamond_helmet", "minecraft:diamond_chestplate", "minecraft:diamond_leggings", "minecraft:diamond_boots",
+    "riftal:rift_shard", "riftal:soul_vial_filled"]
 
 # world: the world folder whose chests can be shop chests,
 # docs/specs/017-plots-protection-chest-shops.md. RiftalPlots' plots world,

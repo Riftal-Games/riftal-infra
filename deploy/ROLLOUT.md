@@ -114,6 +114,8 @@ target's `schema_migrations` already lists the one that created the routine:
 | 0027 | `economy_listing_collect` | 0025 |
 | 0032 | `plots_claim` | 0031 |
 | 0046 | `gangs_vault_withdraw` | 0028 |
+| 0074 | `gangs_ledger_contribute`, `gangs_vault_deposit` | 0015, 0020 |
+| 0075 | `economy_listing_purchase` | 0026 |
 
 0023's `DROP PROCEDURE IF EXISTS gangs_contested_mine_sweep` needs none: no
 earlier migration creates that procedure.
@@ -307,8 +309,11 @@ Coupled: 0010, 0014, 0015, 0029, 0032 and 0035, each with its entry below.
 0030 is covered by 0029's entry. 0039 is not coupled on its own, but the
 `grants.sql` change of the same PR is: see PR #1888's entry below. A migration
 numbered above 0046 is unaudited until it is listed here, except 0058 to 0060
-below, and until then it is handled as An unaudited migration or `grants.sql`
-change, below, says.
+and 0066 to 0076 below, and until then it is handled as An unaudited migration
+or `grants.sql` change, below, says. There is no 0067 and no 0069 on `main`, and
+0061 to 0065 never reached it. A file numbered below the highest one a database
+has applied is refused by `run-migrations.sh`, so a later migration takes a
+number above 0076.
 
 Each check is the rule above: whether a build from before the migration's PR,
 running against the migrated schema, fails or writes rows the schema treats
@@ -319,7 +324,7 @@ only to explain what the entry's procedure prevents. `grants.sql` has its own
 audit, below.
 
 Not coupled describes the schema once the run has finished, not the run itself.
-0017, 0021, 0027 and 0046 each drop a routine, so a run that applies one to a
+0017, 0021, 0027, 0046, 0074 and 0075 each drop a routine, so a run that applies one to a
 database that already has the routine stops its callers first (A migration that
 drops a routine, above).
 
@@ -485,6 +490,40 @@ Not coupled:
     the plugin's own phar. No secret, mount, network, login or grant is added
     beyond 0060's.
 
+- 0066 to 0076, riftal-game `main` `5f29377a` (reading of the files, not a
+  run against a database; no rollback was rehearsed on them):
+  - 0066 (play records), 0068 (`gang_chat`), 0073 (`account_sanctions`) and
+    0075's table `listing_sale_notices` each create tables no older build
+    names. 0066's tables are written by the riots plugin only.
+  - 0070 adds `enchant_taught` and `gang_taught`, and 0076 adds `left_world`,
+    `left_layer` and `left_mine`, to `account_onboarding`, all `NOT NULL
+    DEFAULT 0` or nullable, so an older welcome build, whose `INSERT` and
+    `UPDATE` name their columns, writes rows the new columns fill with their
+    defaults. Instant adds.
+  - 0071 adds a nullable `plot_expansion_holds.amount_minor_units`. An older
+    plots build names its columns and leaves it NULL.
+  - 0072 creates `buy_orders` and four procedures, and rebuilds two tables.
+    `economy_ledger` takes a `MODIFY` of its `kind` enum, a new `order_id` and a
+    `CHECK`, which is `ALGORITHM=COPY`: writes to the ledger wait for the copy,
+    about 17 microseconds a row (riftal-game `CLAUDE.md`, "Migrations that copy
+    a table"), so it runs only in the full stop, timed from the ledger's row
+    count. Existing rows satisfy the `CHECK` since `order_id` is NULL.
+    `listings` gains `part` and its unique key becomes `(created_by_request_id,
+    part)`, an in-place rebuild. An older build's inserts name their columns,
+    leave `part` at 0, and still meet the duplicate-key error on a repeated
+    request id. What an older build cannot do is cancel or expire an open buy
+    order, so the coins escrowed in it stay in the order row until a newer build
+    runs again.
+  - 0074 creates `gang_leave_notices` and `gangs_member_remove`, and drops and
+    recreates `gangs_ledger_contribute` and `gangs_vault_deposit` with the
+    signatures of 0015 and 0020. They return `gang_gone` for an account not on
+    the roster. 0075 drops and recreates `economy_listing_purchase` with the
+    signature of 0026, and an older build calling it writes a sale notice row
+    that the newer one tells at the next login. Both drops follow A migration
+    that drops a routine, above: callers stopped, `grants.sql` applied after.
+  - Older builds do not enforce a mute or a ban, and never show a gang leave
+    notice. Neither fails; a rollback is a loss of those, not an error.
+
 ## An unaudited migration or `grants.sql` change
 
 A migration or a `grants.sql` change that the audit above or the `grants.sql`
@@ -514,8 +553,10 @@ Every version of `riftal-game/lib/resources/sql/grants.sql`, from PR #454
 REVOKE and PR #1888's REVOKEs, each with its entry below, and PR #1837's
 REVOKE on `gang_rank_cache` (`grants.sql:165` at `278bb74`), which ships in
 the same commit as 0035 and is covered by 0035's entry. A `grants.sql` change
-after `59ba01a` is unaudited until it is listed here, and until then it is
-handled as An unaudited migration or `grants.sql` change, above, says.
+after `59ba01a` is unaudited until it is listed here, except the nine changes
+of riftal-game PRs #2539, #2545, #2560, #2563, #2567, #2570, #2543, #2620 and
+#2636 below, and until then it is handled as An unaudited migration or
+`grants.sql` change, above, says.
 
 The audit covers plugin builds from riftal-game PR #454 (`cea814f`) onward,
 the first release with a `grants.sql`. A tag whose plugins were built from
@@ -543,6 +584,14 @@ Not coupled:
   build keeps every privilege it had. The full-posts change (riftal-game
   `a363ea0e`, PR #2418) adds four `EXECUTE` grants to the worker's role and has
   no REVOKE either (`grants.sql:279-282`).
+- The nine changes after `59ba01a` that ship with 0066 to 0076 (riftal-game PRs
+  #2539, #2545, #2560, #2563, #2567, #2570, #2543, #2620 and #2636, read at
+  `main` `5f29377a`) have no REVOKE. They add the grants on the new tables and
+  procedures and widen two existing GRANTs: `riftal_role_welcome`'s `UPDATE`
+  columns (`step, guide, food_taught` become the same three plus
+  `enchant_taught, gang_taught, left_world, left_layer, left_mine`) and the
+  plots role's `INSERT` columns (`amount_minor_units` is added). An older build
+  keeps every privilege it had.
 - PR #647 (`cfe968b`) revokes `riftal_role_accounts`, the `accounts` write
   role, from the five plugin roles (`grants.sql:38`). No plugin build writes
   `accounts` through one of them: no plugin's `src/` constructs
@@ -1415,6 +1464,128 @@ outcome on the action bar. A restore of the set from step 2 is only for damaged 
 and only until the first player has joined; after that it is Nasir's call (When a
 restore is a rollback).
 
+## The update that carries migrations 0066 to 0076
+
+The live host runs `2026-12-21-corecc65a7f-gamee299686-infraa536e76`, riftal-game
+`e299686c`, with migrations to 0060. The next tag is
+`<date>-coredcf02ab-game<7 of the built commit>-infra<7 of this repository's HEAD at the
+release run>`. Its infra part is the HEAD the release run checks out, so no commit
+can name the tag before the run has printed it.
+
+This is not the update "This update on the live host" describes. That section stays
+as the pattern for the steps it shares with this one. `riftal-deploy.sh` is installed
+on the live host, under its own state directory, and it brings the images and the tree:
+`riftal-deploy.sh fetch <tag> <release digest> <ops digest>` pulls both by digest from
+the registry, and the tree is the tag's `deploy/` and `instances/`. What differs:
+
+- `riftal-deploy.sh plan` classes it RED: the core image differs (`cc65a7f` to
+  `dcf02abd`), the pit's content differs, and `compose.yaml` differs beyond the tag.
+  `go` refuses a RED, so the update is by hand. It is also AMBER, since the
+  migrations and `grants.sql` differ. `go` and `back` both stay refused for this
+  release, which leaves the deployer unable to take a wrong turn; only its record of
+  the previous tag, `previous` in its state directory, is set by hand at the start
+  step so that `status` and the next `go` name the right tags.
+- Only the pit's content differs between the locks at `a536e76` and `main`: farm,
+  lumber, mine_a, mine_b, mine_c, plots and quarry hold the same `content_sha256`. The
+  instance serves `pit`, `lumber`, `quarry` and `plots`, and a host that already has
+  `worlds/pit` keeps it: the start only logs `LEVEL DIFFERS pit`. The pit takes the
+  new level by `LEVEL-REPLACE.md` (step 3 and 4 with `ZONE=pit`, as in "The pit
+  without the block letters"), in the same window, after the window's set and before
+  `migrate`. The rim road, tower parapet and stair post fixes and the gate hall
+  corridors are in it.
+  - What the swap loses: the whole `worlds/pit` folder. Every block changed since the
+    last seed is gone (the mines come back freshly built, and any rare ore seeded
+    and not yet mined goes with them; its `rare_seeds` rows stay `seeded` until the
+    mine's next reset expires them, and its daily caps count them), and so is
+    anything held by the level's containers and entities, and `level.dat`. That
+    includes whatever stands in the eleven shared station furnaces, which keep their
+    contents in the level and not in any owner's inventory; testers are told ahead to
+    empty them.
+  - What survives: `players/` (inventory and ender inventory), `plugin_data/`, and the
+    shared database (balances, stash, vault, ranks, custody records). A stash belongs
+    to the player. A cell furnace goes back to its owner's ender inventory when the
+    owner quits or at a clean stop, so none should stand in the level at the swap. An
+    owner entry outlives a stop that was not clean, and a return that waited. The
+    first command of `LEVEL-REPLACE.md` step 3 reads
+    `plugin_data/RiftalCells/furnace-owners.json` and refuses the swap on any entry or
+    on a file the plugin would not read; what to do then is written there. The `plots`, `lumber`
+    and `quarry` levels are not touched. A saved position may land inside the new
+    geometry, as in `LEVEL-REPLACE.md`.
+- A full stop, as for any migration that drops a routine: 0074 drops
+  `gangs_ledger_contribute` and `gangs_vault_deposit`, 0075 drops
+  `economy_listing_purchase` (A migration that drops a routine, above). Every
+  instance and the worker stop first, the `backup` service stops before the window's
+  one `backup.sh` run, and nothing starts again until `migrate` has exited 0 with
+  `applying grants from <file>`.
+- The order is the stop, the window's set (it holds the old pit, and is the restore),
+  the level swap and its check, with one repeat: when the furnace check sends the old
+  build up again, the instance is stopped cleanly after it and a new set is taken and
+  verified, and that set is the window's set from then on; the earlier one is void
+  (`LEVEL-REPLACE.md` step 3), `migrate`, the start, the worker. The swap comes
+  before `migrate` so that a failed swap touches no schema, and a failed `migrate`
+  leaves a level that renames back.
+- `migrate` prints `applied 9 pending migration(s)`, with `applying` lines
+  for exactly 0066, 0068, 0070, 0071, 0072, 0073, 0074, 0075 and 0076, in that
+  order, and not `nothing pending`. Any other line, or any other number, is a stop.
+  A fresh database applies 67. There is no 0067 and no 0069.
+- 0072 rebuilds `economy_ledger` (`ALGORITHM=COPY`) at about 17 microseconds a row.
+  Nobody may read the live ledger ahead of the window, so its size is not known: the
+  migrate step counts its rows once the game is stopped and prints the estimate
+  beside the time the run took. A ledger of 200,000 rows took about 3.5 seconds on
+  MySQL 8.4.
+- `grants-revoke-check.sh` finds no REVOKE in this `grants.sql`, so it passes.
+  `migrate` applies the grants file after the migrations, which gives back the
+  `EXECUTE` grants 0074 and 0075 dropped.
+- The new compose gives `mysql`, `backup` and `instance` log caps (instance 10 files
+  of 50 MB, `mysql` 5 of 20 MB, `backup` 5 of 10 MB, `migrate` 3 of 10 MB, the worker
+  5 of 10 MB), `BACKUP_RETENTION_DAYS` (7 unless the secrets file sets it) and
+  `restart: unless-stopped`, so the running containers differ from their new
+  definitions and Compose replaces each one it is asked to start. A recreated
+  container's `docker logs` go with it; the game's own log stays in `/data`.
+  - `mysql` is replaced once, on purpose, at the start of the migrate step, from the
+    new tree: `docker compose up -d --no-deps -t 120 mysql`, a 120 second stop grace
+    (its default is 10), a wait for `healthy`, and a read that its log caps are the
+    new ones. A bare `docker compose run migrate` would replace it too, through the
+    dependency and with the short grace, and under the step's own reads, so every
+    `migrate` call in this update is `run --rm -T --no-deps migrate`. The step fails on
+    any `NOT AS EXPECTED` line, a changed mysql container included.
+  - `backup` and `instance` are started afterwards with `up -d --no-deps`, `backup`
+    first, since `instance` only waits for `backup` to have started.
+  - Going back leaves `mysql` as it is: a second replacement from the old tree adds
+    nothing.
+- Every `plan` and `status` in this update is called from a release tree's own copy of
+  `riftal-deploy.sh` (`release-<tag>/deploy/riftal-deploy.sh`), never from the copy
+  installed in the host's `~/bin`. The copy at `a536e76` stops the game with a `stop` on
+  its console, which `unless-stopped` undoes at once. The `sha256` of the installed copy
+  is read beside the new tree's before the window. Any later `go` comes from its
+  release tree too, or the installed copy is replaced as a step of its own, under the
+  same yes as the update.
+- The instance is stopped as a container, `docker compose stop -t 300 instance`, which
+  works for the live container (`on-failure`) and for the new one (`unless-stopped`). A
+  `stop` typed on the new container's console exits 0, and `unless-stopped` starts the
+  game again at once.
+- Once the instance is healthy, a client's server list still shows the name and the
+  player count. The instance starts with `--enable-query=0` and takes six
+  unfinished NetherNet negotiations per address (`README.md`), and the list is where
+  a regression in either shows first.
+
+The way back is "The way back" above, with these differences. The previous tag runs
+on the migrated schema and `grants.sql`, which the audits above list as not
+coupled, so the swap needs no restore. What the old build cannot do on it: cancel or
+expire an open buy order, which keeps its coins escrowed in the order row until a
+newer build runs again; enforce a mute or a ban; show a gang leave notice. A restore
+of the window's set is only for damaged data, and only until the first player has
+joined. The old tree's `dcf up -d` starts the old compose, without the new log caps.
+
+The old build does not need the old pit back. Rolling an image tag back never rolls a
+level back (ADR 009 item 7), and what the new pit changes is geometry: walls and
+posts closed, free-passage boxes widened in the index the image carries. The old
+build then logs `LEVEL DIFFERS pit` and runs. The old pit is put back, by rename, only
+before the new tag has started (it loses nothing), or by Nasir's decision after the new
+tag has run, which loses what happened in the new pit (`LEVEL-REPLACE.md`, Rollback).
+`.replaced-pit-<stamp>` and the window's set, the newest one taken when a furnace
+check reopened the old build, stay out of retention until the swap is signed off.
+
 ## Watching the host, `riftal-watch.sh`: not yet applied on the live host
 
 `deploy/riftal-watch.sh` is one check, run every minute by a systemd user timer as the
@@ -1514,17 +1685,19 @@ next timer run posts its end. Read the log with `journalctl --user -u riftal-wat
 The self-test is `deploy/riftal-watch-selftest.sh`, run in CI with a fake docker, curl,
 df and clock. Nothing has run on the live host.
 
-## The host deployer, `riftal-deploy.sh`: not yet installed on the live host
+## The host deployer, `riftal-deploy.sh`
 
 `deploy/riftal-deploy.sh` runs the steps of "This update on the live host" as one
 script for the service user, each condition a person read for a refusal
 (riftal-infra#1826). The release run rehearses it on a throwaway production stack
 of the release's own images (`release-rehearsal.sh`, riftal-infra#1829): `status`,
 `plan`, `go`, `back`, and a `go` onto a new image that never turns healthy, which
-must come back by itself. It has never run on the live host. Until Nasir says yes
-it is installed nowhere, and the steps above stay the way to update. It needs the
-images loaded (`transfer-images.sh load`, or its own `fetch`) and the new tag's
-tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home).
+must come back by itself. It is installed on the live host, in the service user's
+`bin`, with its own state directory, and the updates of 2026-12-19 and 2026-12-20 ran
+through its `go`: the game stopped to healthy in 11 seconds. Run it with
+`RIFTAL_DEPLOY_STATE` set to that directory. The images come from the registry by its
+`fetch`, and the new tag's tree is extracted beside the running one (`--tree <dir>`,
+else `release-<tag>` in the service user's home).
 
 - `status`: running and previous tag, health, players on, last set.
 - `fetch <tag> <release digest> <ops digest>`: pulls both images from the private
@@ -1551,9 +1724,8 @@ tree extracted (`--tree <dir>`, else `release-<tag>` in the service user's home)
 
 The compose file of a release that moves the instance from `on-failure` to
 `unless-stopped` differs beyond the tag, so `plan` classes that release RED and
-`go` refuses it: the update is by hand, as in "This update on the live host". Install
-this script on the host before it, since the script of the old tree stops the game
-by its console, which the new policy restarts at once.
+`go` refuses it: the update is by hand, as in "This update on the live host", and its
+stop is `docker compose stop -t 300 instance`, which the new policy leaves stopped.
 
 Run it detached (`tmux`): a dropped ssh session between the stop and the start would
 leave the game down. Players on is the larger of the status answer and the log's joins

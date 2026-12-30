@@ -16,3 +16,6 @@ database:
   password: ""
   port: 3306
   worker-limit: 1
+sanctions:
+  poll-seconds: 5
+  repeat-seconds: 60

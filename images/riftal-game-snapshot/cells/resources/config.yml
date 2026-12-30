@@ -14,7 +14,7 @@ pit-world: "pit"
 pit-name: "pit"
 # The pit_index.json riftal-infra delivers into this data folder with the
 # position sets it names. Without it, or with a cell count that differs from
-# its counts.cells, the plugin stays disabled.
+# its counts.cells, the plugin refuses to enable and the server stops.
 pit-index: "pit_index.json"
 
 # A copy of ranks' rank-to-layer map under spec 026, which must equal it on
@@ -38,8 +38,8 @@ rank-layers:
 
 # docs/tuning-numbers.md's stash slots, cell door open time and cell
 # assignment wait. A cell chest's window shows 27 slots, so stash-slots is
-# at most that, and the plugin stays disabled while any account holds an item
-# in a slot at or above stash-slots. A door closes door-open-seconds after
+# at most that, and the server stops while any account holds an item in a
+# slot at or above stash-slots. A door closes door-open-seconds after
 # it was opened or last kept open, long enough for a new player who stepped
 # on the plate to find the way out (riftal-pm#7626).
 stash-slots: 27
@@ -48,6 +48,12 @@ assign-timeout-seconds: 15
 # How long after the join a player with no cell yet is told one is being
 # found. A cell comes well inside it, so only a slow database shows the line.
 finding-notice-seconds: 1.5
+# riftal-game#2617: a foot that crosses a cell's plate opens its door, even
+# between two door checks. A move of at most plate-step-blocks counts every
+# block on its line, which takes in a third of a second of sprinting that a
+# lagging client sends at once; on a longer move only where it ends counts,
+# so no line reaches a plate its player could not have walked onto.
+plate-step-blocks: 2
 
 # riftal-game#2471 spec 2: RiftalEffects' cell.label, "Your cell" over the
 # holder's door, sent to the holder alone. It stands label-out blocks out from

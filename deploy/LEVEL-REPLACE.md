@@ -166,6 +166,44 @@ The live folder's tree hash is recorded first, beside `STAMP`, because every rol
 compares against it: a booted level no longer matches its manifest (a boot rewrites
 `level.dat` and the LevelDB files, ADR 009). An empty `OLD_TREE`: do not swap.
 
+**First, for a level that holds cells (the pit): no furnace may stand in it.** A cell
+furnace is the owner's, and its contents go back to the owner's ender inventory when the
+owner quits or the instance stops cleanly (`FurnaceReturn`). The cells plugin keeps one
+owner entry per furnace in `plugin_data/RiftalCells/furnace-owners.json` and removes it
+only once that return is on disk. An entry therefore outlives a stop that was not clean,
+and one whose return waited because the owner's player file or held list could not take
+the items. The swap loses `worlds/pit` with every furnace in it, so it must not run while
+an entry stands. This reads the file with the instance stopped, as `FurnaceOwners::load`
+does: no file is no entry; a file that is not exactly what the plugin writes cannot be
+trusted and counts as an entry, since the plugin itself refuses to enable on one.
+
+```sh
+docker run --rm -m 256m --cpus 1 --network none -v "$VOL":/data:ro mysql:8 bash -c '
+  set -euo pipefail
+  f=/data/plugin_data/RiftalCells/furnace-owners.json
+  [ -e "$f" ] || { echo "furnace owners: no file, no entry"; exit 0; }
+  body="$(cat "$f")"
+  [ "$body" = "{\"entries\":[]}" ] && { echo "furnace owners: 0 entries"; exit 0; }
+  [[ "$body" == "{\"entries\":[{"*"}]}" ]] || { echo "furnace owners: the file is not what the cells plugin writes: do not swap"; exit 1; }
+  echo "furnace owners: accounts $(grep -o "\"account\":[0-9]*" <<<"$body" | cut -d: -f2 | sort -un | tr "\n" " ")- do not swap"
+  exit 1'
+```
+
+It passes only on exit 0 and a `furnace owners: ` line saying `no file, no entry` or
+`0 entries`. **On any other answer, do not swap, and nothing has been written.** The
+answer names the accounts (ids only) whose owners must join. An entry is cleared by its
+owner, not by a boot: the old build's boot returns nothing, because the return runs for
+an owner whose session is online (at login, at quit and at a clean stop). So start the
+old build again from its own tree (Rollback, "Before any instance started"), have each
+owner the answer names join once and be placed in their cell, then stop the instance
+cleanly (step 1), **take and verify a new set (step 2), which becomes the window's set,**
+and run this again. The set taken before the reopen is no longer a restore: its pit still
+holds the furnace contents that are now in the owners' ender inventories, so putting that
+level back would hand them out twice, and restoring the whole set would lose everything
+played since. It is void for this window, and every later step, the rollbacks included,
+means the new one. An owner who does not come is Nasir's call: leave the level
+unreplaced for this window, or accept that the swap loses that furnace's contents.
+
 ```sh
 export STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 export OLD_TREE="$(treehash)"
@@ -319,6 +357,11 @@ absent and `a leftover name exists` when `.rejected-` is present, exit 1, nothin
 
 **After an instance ran on the new level.** Choose with Nasir. First repeat step 1: a
 live server holds the folder open, and a later save writes into whatever is at that path.
+For a level that holds cells (the pit), run the furnace command of step 3 now, with the
+instance stopped, and do not put the old folder back while it names an account: a cell
+furnace placed on the new level, whose return waited, is renamed away with that folder and
+the old one has none at that cell, so its contents would be lost. The owner entry is
+cleared only by its owner being online, as in step 3.
 
 - *Level only.* Valid only if nothing in the database depends on the level, such as a
   mine reset that has written rows. With `.replaced-<zone>-<stamp>` still on the volume,

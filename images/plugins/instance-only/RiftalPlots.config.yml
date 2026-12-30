@@ -27,6 +27,8 @@ regrow-writes-per-tick: 64
 
 refusal-tip-seconds: 3
 
+direction-metres-step: 5
+
 database:
   host: "mysql"
   schema: "riftal_dev"
