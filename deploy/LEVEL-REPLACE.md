@@ -61,6 +61,10 @@ export VOL=riftal-world SETS=riftal-backups ZONE=<a zone with a lock in designer
 export SRC=riftal_smoke_level_$ZONE
 INSTANCE=<the instance container, from docker ps>
 BACKUP_SVC=<the backup container, or leave empty if none runs>
+# The furnace check and the rename-back run in the release's own backup image, which holds
+# bash and the tools they use and is pinned by its tag: riftal/backup:<the live tag> on
+# production, riftal-backup on the dev stack.
+BACKUP_IMG=<the release's backup image>
 treehash() { docker run --rm -m 1g --cpus 1 -v "$VOL":/data:ro -e ZONE mysql:8 bash -c 'cd "/data/worlds/$ZONE" && find . -type f -printf "%P\0" | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d" " -f1'; }
 ```
 
@@ -178,7 +182,7 @@ does: no file is no entry; a file that is not exactly what the plugin writes can
 trusted and counts as an entry, since the plugin itself refuses to enable on one.
 
 ```sh
-docker run --rm -m 256m --cpus 1 --network none -v "$VOL":/data:ro mysql:8 bash -c '
+docker run --rm -m 256m --cpus 1 --network none -v "$VOL":/data:ro "$BACKUP_IMG" bash -c '
   set -euo pipefail
   f=/data/plugin_data/RiftalCells/furnace-owners.json
   [ -e "$f" ] || { echo "furnace owners: no file, no entry"; exit 0; }
@@ -194,7 +198,8 @@ It passes only on exit 0 and a `furnace owners: ` line saying `no file, no entry
 answer names the accounts (ids only) whose owners must join. An entry is cleared by its
 owner, not by a boot: the old build's boot returns nothing, because the return runs for
 an owner whose session is online (at login, at quit and at a clean stop). So start the
-old build again from its own tree (Rollback, "Before any instance started"), have each
+old build again from its own tree with step 5, then step 6 (nothing was swapped, so
+there is nothing to rename back), have each
 owner the answer names join once and be placed in their cell, then stop the instance
 cleanly (step 1), **take and verify a new set (step 2), which becomes the window's set,**
 and run this again. The set taken before the reopen is no longer a restore: its pit still
@@ -240,7 +245,7 @@ new stamp, or step 5 then step 6.
 
 ```sh
 docker run --rm -m 1g --cpus 1 --user 1000:1000 -v "$VOL":/data -e ZONE -e STAMP \
-  mysql:8 bash -c 'set -euo pipefail; cd /data/worlds; mv ".replaced-$ZONE-$STAMP" "$ZONE"'
+  "$BACKUP_IMG" bash -c 'set -euo pipefail; cd /data/worlds; mv ".replaced-$ZONE-$STAMP" "$ZONE"'
 ```
 
 Check the restored folder against `OLD_TREE` as in Rollback; observed equal. Never start
@@ -342,7 +347,7 @@ instance; it is Nasir's.
 Rename back, which restores the exact bytes and loses nothing:
 
 ```sh
-docker run --rm -m 1g --cpus 1 --user 1000:1000 -v "$VOL":/data -e ZONE -e STAMP mysql:8 bash -c '
+docker run --rm -m 1g --cpus 1 --user 1000:1000 -v "$VOL":/data -e ZONE -e STAMP "$BACKUP_IMG" bash -c '
   set -euo pipefail
   cd /data/worlds
   [ -d ".replaced-$ZONE-$STAMP" ] || { echo "no old level to put back"; exit 1; }
