@@ -24,7 +24,7 @@
     "specs/lumber_access_south.json": "7d1307a9ef11cfd6b559a33fbce0e663ecbfb0a508afaf4c53dde176576a27c2"
   },
   "seed": 23,
-  "size_bytes": 487541,
-  "toolkit_commit": "a62c511cb87d57872fed325cedf53865321aa7da",
+  "size_bytes": 498727,
+  "toolkit_commit": "623b84cf007f3d767cc4234c0957af2dce8b7abd",
   "zone": "lumber"
 }

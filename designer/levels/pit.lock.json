@@ -109,7 +109,7 @@
   "generator": "void",
   "inputs": {
     "levels/pit.json": "81306c285cf96dc722bd241609bb5d001201070b5a7e8212ba965be074fdb58f",
-    "pit/pit.sha256": "d981397391879cb50a62ad4b8c0da35a13be56b9943c129e20c1cf11406a0fdb",
+    "pit/pit.sha256": "af6d49f8d9db891bd93475e81ae2b7546bb22804e27ea60e53fd6cb2045670c6",
     "sources/rift_prison/pins.json": "619c63d14ef14239abef15b330c7e3ae718ac936bd74ea455aa40378f8ad411c",
     "specs/pit_bedrock.json": "121d630ee1f2fe4e4eccaa97055a05577a316c86d81fead84a26bf571078f5e9",
     "specs/pit_clear.json": "2a18390914868207f9bd7a26be28b65b31e9364848e7017ac7840605f3f62acf",
@@ -158,7 +158,7 @@
     "specs/pit_ways_clear.json": "c2c554abb04129eb052767b4582c21cd531e4f1239639af263c149c4e9985300"
   },
   "seed": 0,
-  "size_bytes": 9051429,
+  "size_bytes": 10273292,
   "structure": {
     "cells": 4304,
     "cells_sha256": "615038ccf9e08d2702bd837607ced0fbc2c4b43d698bda6062d0cf355b1662b5",
@@ -181,6 +181,6 @@
       "minecraft:scaffolding": "minecraft:bamboo_planks"
     }
   },
-  "toolkit_commit": "a62c511cb87d57872fed325cedf53865321aa7da",
+  "toolkit_commit": "623b84cf007f3d767cc4234c0957af2dce8b7abd",
   "zone": "pit"
 }
