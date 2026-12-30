@@ -490,7 +490,7 @@ Not coupled:
     the plugin's own phar. No secret, mount, network, login or grant is added
     beyond 0060's.
 
-- 0066 to 0076, riftal-game `main` `2c9b78d8` (reading of the files, not a
+- 0066 to 0076, riftal-game `main` `5f29377a` (reading of the files, not a
   run against a database; no rollback was rehearsed on them):
   - 0066 (play records), 0068 (`gang_chat`), 0073 (`account_sanctions`) and
     0075's table `listing_sale_notices` each create tables no older build
@@ -586,7 +586,7 @@ Not coupled:
   no REVOKE either (`grants.sql:279-282`).
 - The nine changes after `59ba01a` that ship with 0066 to 0076 (riftal-game PRs
   #2539, #2545, #2560, #2563, #2567, #2570, #2543, #2620 and #2636, read at
-  `main` `2c9b78d8`) have no REVOKE. They add the grants on the new tables and
+  `main` `5f29377a`) have no REVOKE. They add the grants on the new tables and
   procedures and widen two existing GRANTs: `riftal_role_welcome`'s `UPDATE`
   columns (`step, guide, food_taught` become the same three plus
   `enchant_taught, gang_taught, left_world, left_layer, left_mine`) and the
@@ -1500,9 +1500,12 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
     anything held by the level's containers and entities, and `level.dat`.
   - What survives: `players/` (inventory and ender inventory), `plugin_data/`, and the
     shared database (balances, stash, vault, ranks, custody records). A stash belongs
-    to the player. A cell furnace goes back to its owner's ender inventory at a clean
-    stop, so none stands in the level at the swap; the step refuses unless
-    `plugin_data/RiftalCells/furnace-owners.json` holds no entry. The `plots`, `lumber`
+    to the player. A cell furnace goes back to its owner's ender inventory when the
+    owner quits or at a clean stop, so none should stand in the level at the swap. An
+    owner entry outlives a stop that was not clean, and a return that waited. The
+    first command of `LEVEL-REPLACE.md` step 3 reads
+    `plugin_data/RiftalCells/furnace-owners.json` and refuses the swap on any entry or
+    on a file the plugin would not read; what to do then is written there. The `plots`, `lumber`
     and `quarry` levels are not touched. A saved position may land inside the new
     geometry, as in `LEVEL-REPLACE.md`.
 - A full stop, as for any migration that drops a routine: 0074 drops

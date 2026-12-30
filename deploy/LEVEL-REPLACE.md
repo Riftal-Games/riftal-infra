@@ -166,6 +166,39 @@ The live folder's tree hash is recorded first, beside `STAMP`, because every rol
 compares against it: a booted level no longer matches its manifest (a boot rewrites
 `level.dat` and the LevelDB files, ADR 009). An empty `OLD_TREE`: do not swap.
 
+**First, for a level that holds cells (the pit): no furnace may stand in it.** A cell
+furnace is the owner's, and its contents go back to the owner's ender inventory when the
+owner quits or the instance stops cleanly (`FurnaceReturn`). The cells plugin keeps one
+owner entry per furnace in `plugin_data/RiftalCells/furnace-owners.json` and removes it
+only once that return is on disk. An entry therefore outlives a stop that was not clean,
+and one whose return waited because the owner's player file or held list could not take
+the items. The swap loses `worlds/pit` with every furnace in it, so it must not run while
+an entry stands. This reads the file with the instance stopped, as `FurnaceOwners::load`
+does: no file is no entry; a file that is not exactly what the plugin writes cannot be
+trusted and counts as an entry, since the plugin itself refuses to enable on one.
+
+```sh
+docker run --rm -m 256m --cpus 1 --network none -v "$VOL":/data:ro mysql:8 bash -c '
+  set -euo pipefail
+  f=/data/plugin_data/RiftalCells/furnace-owners.json
+  [ -e "$f" ] || { echo "furnace owners: no file, no entry"; exit 0; }
+  body="$(cat "$f")"
+  [ "$body" = "{\"entries\":[]}" ] && { echo "furnace owners: 0 entries"; exit 0; }
+  [[ "$body" == "{\"entries\":[{"*"}]}" ]] || { echo "furnace owners: the file is not what the cells plugin writes: do not swap"; exit 1; }
+  echo "furnace owners: $(grep -o "\"cell\":" <<<"$body" | wc -l) entries: do not swap"
+  exit 1'
+```
+
+It passes only on exit 0 and a `furnace owners: ` line saying `no file, no entry` or
+`0 entries`. **On any other answer, do not swap, and nothing has been written.** An
+entry is cleared by its owner, not by a boot: the old build's boot returns nothing,
+because the return runs for an owner whose session is online (at login, at quit and at
+a clean stop). So start the old build again from its own tree (Rollback, "Before any
+instance started"), have each owner the entry names join once and be placed in their
+cell, stop the instance cleanly (step 1), and run this again. An owner who does not
+come is Nasir's call: leave the level unreplaced for this window, or accept that the
+swap loses that furnace's contents.
+
 ```sh
 export STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 export OLD_TREE="$(treehash)"
