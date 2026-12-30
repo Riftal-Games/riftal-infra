@@ -3,8 +3,8 @@
   "lumber_exit_margin": 2,
   "transit": {
     "gate_hall": {"min": [-22, 1, 82], "max": [22, 14, 110]},
-    "gate_arch_west": {"min": [-20, 2, 78], "max": [-16, 6, 82]},
-    "gate_arch_east": {"min": [16, 2, 78], "max": [20, 6, 82]}
+    "gate_arch_west": {"min": [-20, 2, 74], "max": [-16, 6, 82]},
+    "gate_arch_east": {"min": [16, 2, 74], "max": [20, 6, 82]}
   },
   "gate": {
     "tunnel": {"min": [-7, 1, 110], "max": [7, 10, 150]},
@@ -56,6 +56,8 @@
     "station_furnace_hall_1": [20, 2, 94],
     "station_furnace_hall_2": [20, 2, 96],
     "station_furnace_hall_3": [20, 2, 97],
+    "gate_hall_west": [-18, 2, 75],
+    "gate_hall_east": [18, 2, 75],
     "station_furnace_l12_1": [-1, -78, 53],
     "station_furnace_l12_2": [1, -78, 53],
     "farm_rim": [0, 162, 135],

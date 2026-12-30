@@ -48,10 +48,11 @@ plant outside the rim zone, a plant or its farmland on a position of a layer min
 another crop, and `farms` that are not the three crops in that order. The shelf's gate is `points.farm_rim` (0 228 135),
 in `world_index.json` too.
 
-`points` names the places a board, a forge or a trail reads: `board_gate_hall`, `board_rim_south`, `forge_gate_hall`,
-`forge_rim_south`, `sell_rim`, `rankup_rim` and `farm_rim`. With `doorways.portal_lumber` and deck 1's four landings (`landing_1_east`,
+`points` names the places a board, a forge, a label or a trail reads: `board_gate_hall`, `board_rim_south`, `forge_gate_hall`,
+`forge_rim_south`, `sell_rim`, `rankup_rim`, `farm_rim`, and `gate_hall_west` and `gate_hall_east`, the cell in the middle of each
+corridor mouth (x -18 and 18, z 75) where a way from landing 8 turns into the gate hall. With `doorways.portal_lumber` and deck 1's four landings (`landing_1_east`,
 `_north`, `_south`, `_west`, under `bridges`) they are the `PLACES` of `designer/pit_index.py`, each tied to a zone in the
-index's `zones` (`gate_hall`, `rim`, `rim_south`, `deck_1`, `balcony_south_12`; `r` is the same inclusive pit radius). `check` fails a place
+index's `zones` (`gate_hall`, `gate_arch_west`, `gate_arch_east`, `rim`, `rim_south`, `deck_1`, `balcony_south_12`; `r` is the same inclusive pit radius). `check` fails a place
 the index lacks or puts outside its zone, and fails when the pit build, the structure and the level's own fill steps
 together, holds any `minecraft:nether_gold_ore` or `minecraft:deepslate_gold_ore`, the blocks spec 035 gives to minted
 ore. An index point is a position, not a block, except the `station_*` points below. `forge_gate_hall` is the anvil
@@ -63,7 +64,11 @@ protects by that prefix), `station_furnace_smithy_1` to `_6` (19 to 21 at 228 an
 (24 228 128), `station_furnace_hall_1` to `_3` (20 68 94, 96, 97) and `station_furnace_l12_1` and `_2` (-1 and 1, -12, 53).
 RiftalWelcome leads a player to the nearest `station_furnace*` point, so every furnace has one. `board_rim_south` is the middle
 of the board's wall, -12 231 130. The smithy points are tied to `rim`, since x 19 to 24 is past the `rim_south` box (x -16 to 16)
-but inside the ring; `balcony_south_12` is layer 12's south balcony. The pay desk, -18 to -5 at 228 128, is the region
+but inside the ring; `balcony_south_12` is layer 12's south balcony. `gate_hall_west` and `gate_hall_east` are tied to
+`gate_arch_west` and `gate_arch_east`, the corridors' boxes (z 74 to 82), since the hall's own box starts at z 82. Name readers:
+RiftalWelcome's labels and figures, routes and racks, RiftalRares and RiftalMines' doorways look a point up by name, and
+RiftalWelcome and RiftalMines also scan the list by the prefixes `station_furnace` and `station_crafting`, which neither name
+has, so no reader is moved by the two. Here, `pit_scan` walks to every point. The pay desk, -18 to -5 at 228 128, is the region
 `sell_rim_desk` in `world_index.json`, tagged `sell` and not `pay_window`, so a use anywhere along it sells at full price.
 
 The `rim` zone is the rim ring plus `also`, the boxes of the sites that stand beside it: `farm_gateway`, `farm_shelf` and
