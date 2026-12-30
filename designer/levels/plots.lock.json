@@ -23,7 +23,7 @@
     "specs/plots_gate.json": "5eb33d043080372efcff7755c44d73467d98c54d2c33e5bee3355ebbe47c0774"
   },
   "seed": 20260907,
-  "size_bytes": 15593857,
-  "toolkit_commit": "a62c511cb87d57872fed325cedf53865321aa7da",
+  "size_bytes": 16832028,
+  "toolkit_commit": "623b84cf007f3d767cc4234c0957af2dce8b7abd",
   "zone": "plots"
 }
