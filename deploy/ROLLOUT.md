@@ -1572,13 +1572,20 @@ the registry, and the tree is the tag's `deploy/` and `instances/`. What differs
   game again at once.
 - Measured on the live host, 2026-12-30, with nobody online: the game was unreachable
   for 82 seconds, from the window's stop mark (15:35:05Z) to the healthy new instance
-  (about 15:36:27Z). The steps' own times in that time, in seconds: the clean stop of
-  the instance 17 (it takes no set), the set and its check 2, the level swap 1, the
-  check that the swapped level hashes to its manifest 1, the nine migrations and the
-  grants 10, and the start up to healthy 6. They add to 37, and the other 45 seconds
-  are the pauses between one step ending and the next being started by hand. A `go`
-  has no such pauses. After healthy, and not downtime: the start step's own checks
-  took 16 more seconds, the feedback worker's start 5, and the closing checks 2.
+  (about 15:36:27Z). The steps' own times in that time, in seconds: the stop step 17
+  (worker and instance stopped in about 1, a 5 second wait, then the backup service's
+  10 second grace before it was killed; it takes no set), the set, one `backup.sh` run
+  and its read-back, 2, the furnace check and the level swap 1, the check that the new
+  pit hashes to its manifest, the image's label and the lock's content, with the old
+  level whole beside it, 1, the migrate step 10 (MySQL replaced from the new tree and
+  back to healthy, the reads before the migration, and the nine migrations with the
+  grants themselves 1), and the start of `backup` and the instance up to healthy 6.
+  They add to 37, and the other 45 or so seconds are the pauses between one step
+  ending and the next being started by hand; the outputs' times resolve to a second.
+  A `go` has no such pauses. After healthy, and not downtime: the start step's checks
+  took 16 more seconds (a 15 second wait, then the boot log, ports, allow-list and the
+  deployer's record), the feedback worker's start and its log read 5, and the closing
+  reads 2.
   - The `backup` container ended with exit code 137 at the stop, since `backup-loop.sh`
     does not act on SIGTERM within the 10 second grace. Its last run had ended, and the
     set taken afterwards verified whole.
