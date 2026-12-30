@@ -27,8 +27,8 @@
 # a quoted value, and refuses, writing nothing, a host or schema line that is
 # missing or repeated, a riftal_dev left over and a password other than "",
 # which fails a release build before any image. The phars given are stubs with a
-# real plugin.yml. A DesignBridge.phar or a RiftalDevBots.php added to the
-# allowlists, a phar under a release name that declares the name DesignBridge and
+# real plugin.yml. A DesignBridge.phar, a RiftalDevBots.php or a RiftalDevKit.php
+# added to the allowlists, a phar under a release name that declares the name DesignBridge and
 # a file that is no phar are each refused before a build. The plugin check of
 # riftal-deploy.sh reads the built image as clean, and names a DesignBridge.phar
 # in an image built on it.
@@ -71,7 +71,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=141
+EXPECTED_ASSERTIONS=142
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -408,6 +408,12 @@ sed -i 's/^SHIPPED_PLUGINS=(/&RiftalDevBots.php /' "$work/devscript/deploy/relea
 git_fixture -C "$work/devscript" add -A
 git_fixture -C "$work/devscript" commit -q -m devscript
 refuses_plugin "$work/devscript" "no dev plugin, and this one would hold RiftalDevBots.php" "a RiftalDevBots.php added to SHIPPED_PLUGINS"
+commit_checkout "$work/devkit"
+printf '<?php\n/**\n * @name RiftalDevKit\n */\n' > "$work/devkit/images/plugins/RiftalDevKit.php"
+sed -i 's/^SHIPPED_PLUGINS=(/&RiftalDevKit.php /' "$work/devkit/deploy/release-image.sh"
+git_fixture -C "$work/devkit" add -A
+git_fixture -C "$work/devkit" commit -q -m devkit
+refuses_plugin "$work/devkit" "no dev plugin, and this one would hold RiftalDevKit.php" "a RiftalDevKit.php added to SHIPPED_PLUGINS"
 cp "$work/designbridge/DesignBridge.phar" "$phars/RiftalLogo.phar"
 refuses_plugin "$infra" "RiftalLogo.phar, which declares the name DesignBridge" "a RiftalLogo.phar that declares the name DesignBridge"
 printf 'no phar\n' > "$phars/RiftalLogo.phar"
