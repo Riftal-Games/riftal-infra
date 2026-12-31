@@ -78,3 +78,7 @@ stairway-speed-seconds: 10
 # the half-second tick has moved in every stack the bag had room for. The
 # same delay as welcome's drops.offline_ticks. docs/tuning-numbers.md.
 held-notice-ticks: 40
+# Each walk into their own cell tells it again while a stack still waits, but
+# never twice within held-notice-repeat-seconds, so a player stepping in and
+# out of the doorway is not shown the line on every step (riftal-game#2650).
+held-notice-repeat-seconds: 60

@@ -49,3 +49,4 @@ label-lease-seconds: 15
 stairway-speed-level: 1
 stairway-speed-seconds: 10
 held-notice-ticks: 40
+held-notice-repeat-seconds: 60

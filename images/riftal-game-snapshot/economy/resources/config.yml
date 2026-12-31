@@ -19,6 +19,13 @@ database:
 # and drops it at quit. Seconds, above 0.
 hud-lease-seconds: 86400
 
+# auction-screen: true opens /ah as Riftal's own page (riftal-pm
+# docs/design/screens.md 2.2), false the chest window and its question, which is
+# the way back to them. The page is used only while packs are forced on join,
+# since a client without the items pack draws it as a plain list that buys at one
+# tap; otherwise /ah opens the chest window and one warning is logged at enable.
+auction-screen: true
+
 # The blocks round each sell-tagged location that sell on a use: across
 # blocks to each side on both floor axes, and from the marked block up blocks
 # over it (economy/docs/tuning-numbers.md). Whole numbers of blocks, 0 or more.
