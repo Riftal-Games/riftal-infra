@@ -1174,7 +1174,9 @@ committed pack with the next version and it rewrites the pack and its `.sha256`,
 the same bytes every time, and it needs only python3. The self-test runs it on a
 copy of the committed pack and refuses a pack that differs from the copy in any
 member, so a layout or a texture is never edited by hand. The client keeps a pack
-by uuid and version, so a changed pack always takes a new version.
+by uuid and version, so a changed pack always takes a new version. A pack
+built only to be looked at in a client takes a 9.x version, which no release
+will use, so a client that cached it never mistakes it for a release.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern

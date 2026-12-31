@@ -75,7 +75,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((38 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((40 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -407,6 +407,46 @@ case "$rebuilt" in
   *) fail "riftal_items_RP.mcpack differs from images/screens-pack/build.py: $rebuilt" ;;
 esac
 
+# The logo is Bone and Lantern over the picture's sky, so it reads only while the
+# shade over the picture keeps 3:1 against the brightest pixel behind the logo's
+# box, at every screen shape from 4:3 to 24:9. The logo's box is 40% of the width
+# wide and 10% of the width tall, 8% down; the picture is cropped to cover.
+# $1 pack. Prints ok, or the worst contrast found.
+logo_check() {
+"$py" -I - "$1" "$DIR/check-icons.py" <<'PY' 2>&1 || true
+import importlib.util, json, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+z = zipfile.ZipFile(sys.argv[1])
+width, height, rgba = ci.read_png(z.read("textures/ui/riftal_bg_pit.png"))
+alpha = next(c["shade"]["alpha"] for c in json.loads(z.read("ui/server_form.json"))["riftal_welcome"]["controls"] if "shade" in c)
+pit = (0x14, 0x12, 0x1A)
+
+def light(rgb):
+    lin = [c / 255 / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+foreground = min(light((0xE8, 0xE2, 0xD6)), light((0xFF, 0xC9, 0x3C)))
+worst = 99
+for shape in (4 / 3, 3 / 2, 16 / 10, 16 / 9, 2, 21 / 9, 24 / 9):
+    scale = max(shape / width, 1 / height)
+    left, top = (shape - width * scale) / 2, (1 - height * scale) / 2
+    xs = range(max(0, int((0.3 * shape - left) / scale)), min(width, int((0.7 * shape - left) / scale) + 1))
+    ys = range(max(0, int((0.08 - top) / scale)), min(height, int((0.08 + 0.1 * shape - top) / scale) + 1))
+    bright = max(light([(1 - alpha) * rgba[(y * width + x) * 4 + k] + alpha * pit[k] for k in range(3)]) for x in xs for y in ys)
+    worst = min(worst, (foreground + 0.05) / (bright + 0.05))
+print("ok worst contrast %.2f" % worst if worst >= 3 else "the logo has contrast %.2f over the picture, under 3" % worst)
+PY
+}
+
+logo="$(logo_check "$SRC/riftal_items_RP.mcpack")"
+case "$logo" in
+  "ok "*) pass "the logo of the welcome screen keeps 3:1 over the picture at every screen shape (${logo#ok })" ;;
+  *) fail "the welcome logo: $logo" ;;
+esac
+
 # The icon check of images/check-icons.py: no two item icons alike, none blank,
 # and every glyph inside rows 3-11 and columns 0-8 of its cell, with no
 # exemption for a pack that means to repeat an icon.
@@ -710,6 +750,8 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-open.mcpack",
 items = zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack")
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
         {"textures/ui/riftal_btn_dark.png": items.read("textures/ui/riftal_btn_gold.png")})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/dim-shade.mcpack",
+        {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.45', b'"alpha":0.1')})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-form.mcpack",
         {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.97', b'"alpha":0.5')})
 PY
@@ -762,6 +804,13 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
     *) fail "the ui check refused $what without saying '$want': $out" ;;
   esac
 done
+
+out="$(logo_check "$fix/dim-shade.mcpack")"
+case "$out" in
+  "ok "*) fail "the logo check passed a shade of 10%" ;;
+  *"under 3"*) pass "the logo check refuses a picture shade of 10%, saying '$out'" ;;
+  *) fail "the logo check refused a shade of 10% without saying 'under 3': $out" ;;
+esac
 
 for spec in "drift-art.mcpack|differs: textures/ui/riftal_btn_dark.png|a button plate swapped for another picture" \
             "drift-form.mcpack|differs: ui/server_form.json|a form layout edited by hand"; do

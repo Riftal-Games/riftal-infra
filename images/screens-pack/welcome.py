@@ -8,6 +8,8 @@ import kit
 NAME = "riftal_welcome"
 CLAIM = ("equals", "Riftal")
 GOLD_TEXT = "Show me the way"
+# Over the picture's sky the logo needs 3:1, which the self-test reads from the pixels.
+SHADE = 0.45
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -36,9 +38,11 @@ def controls(doc):
             {"picture_box": {"type": "panel", "clips_children": True, "layer": 1, "size": ["100%", "100%"], "controls": [
                 {"picture": {"type": "image", "texture": "textures/ui/riftal_bg_pit", "keep_ratio": True, "fill": True,
                              "layer": 1, "size": ["100%", "100%"], "anchor_from": "center", "anchor_to": "center"}}]}},
-            {"ramp": {"type": "image", "texture": "textures/ui/riftal_shade_up", "layer": 2, "keep_ratio": False,
+            {"shade": {"type": "image", "texture": "textures/ui/White", "layer": 2, "color": kit.PIT_RGB, "alpha": SHADE,
+                       "size": ["100%", "100%"], **kit.TOP}},
+            {"ramp": {"type": "image", "texture": "textures/ui/riftal_shade_up", "layer": 3, "keep_ratio": False,
                       "offset": [0, "30%"], "size": ["100%", "30%"], **kit.TOP}},
-            {"flat": {"type": "image", "texture": "textures/ui/White", "layer": 2, "color": kit.PIT_RGB, "alpha": 0.97,
+            {"flat": {"type": "image", "texture": "textures/ui/White", "layer": 3, "color": kit.PIT_RGB, "alpha": 0.97,
                       "offset": [0, "60%"], "size": ["100%", "40%"], **kit.TOP}},
             {"logo": {"type": "image", "texture": "textures/ui/riftal_logo", "layer": 4, "size": ["40%", "10%x"],
                       "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, "8%"]}},
