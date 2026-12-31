@@ -72,3 +72,9 @@ label-lease-seconds: 15
 # left behind by a stopped plugin runs out by itself.
 stairway-speed-level: 1
 stairway-speed-seconds: 10
+# RiftalEffects' cell.items_kept: held-notice-ticks after a joiner is placed
+# in their cell, once a join, they are told when a stack still waits in their
+# held list for a free slot in the bag. By then the drain at placement and on
+# the half-second tick has moved in every stack the bag had room for. The
+# same delay as welcome's drops.offline_ticks. docs/tuning-numbers.md.
+held-notice-ticks: 40
