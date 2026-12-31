@@ -4,8 +4,11 @@ screen adds its own module and, where it needs a new piece of art, one function
 here.
 """
 import json
+import os
 import struct
 import zlib
+
+import fields
 
 PIT = (0x14, 0x12, 0x1A, 255)
 SLATE_DARK = (0x2B, 0x2E, 0x36, 255)
@@ -30,6 +33,11 @@ TOP = {"anchor_from": "top_left", "anchor_to": "top_left"}
 TITLE = {"binding_name": "#title_text"}
 BUTTON_TEXT = {"binding_name": "#form_button_text", "binding_type": "collection", "binding_collection_name": FORM}
 BUTTON_DETAILS = {"binding_type": "collection_details", "binding_collection_name": FORM}
+
+BTN = "#form_button_text"
+LEAD = "\u00a7r"
+DRAWN = fields.mark("6")
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def chunk(kind, data):
@@ -254,6 +262,109 @@ def panel_parts(balance_line=True):
             {"back": image("textures/ui/riftal_badge", 1)},
             {"amount": line_of((4, 4, 64, 10), 1, WHITE, "center", 3)}]}})
     return parts + [{"close@server_form.riftal_close": {}}]
+
+
+def pre(n):
+    return "('%%.%ds' * %s)" % (n, BTN)
+
+
+def cut(span):
+    """The bytes of a field, from the whole button text: the text to its end less the text to its start."""
+    start, end = span
+    return pre(end) if start == 0 else "(%s - %s)" % (pre(end), pre(start))
+
+
+def lead(expr):
+    return "('%s' + %s)" % (LEAD, expr)
+
+
+def field(span, tag):
+    """A field with the filler and its letter or mark taken off, led by the invisible reset."""
+    return "((%s - '%s') - '%s')" % (lead(cut(span)), fields.FILLER, tag)
+
+
+def after_letter(span):
+    """A field with the filler and its first byte, the letter, taken off by position.
+
+    Subtracting the letter takes away every copy of it, so a value that holds the
+    letter itself, "3 levels" in the field `l`, would lose it. The text up to the
+    letter is taken out of the led text, so the reset stays in front of the value.
+    """
+    return "((%s - %s) - '%s')" % (lead(pre(span[1])), pre(span[0] + 1), fields.FILLER)
+
+
+def item_number(span, letter):
+    """The one field read as a number."""
+    return "(((%s - '%s') - '%s') * 1)" % (cut(span), fields.FILLER, letter)
+
+
+def flat_icon():
+    """Bindings of the button's own flat picture, shown while the item has no number."""
+    return [
+        {"binding_name": "#form_button_texture", "binding_name_override": "#texture",
+         "binding_type": "collection", "binding_collection_name": FORM},
+        {"binding_name": "#form_button_texture_file_system", "binding_name_override": "#texture_file_system",
+         "binding_type": "collection", "binding_collection_name": FORM},
+        BUTTON_TEXT,
+        view(both("(not (#texture = ''))", lacks(BTN, DRAWN))),
+    ]
+
+
+def drawn_icon(where, layer, aux):
+    """The client's own item drawing, fed the item number the expression reads from the button's text."""
+    return {"type": "custom", "renderer": "inventory_item_renderer", "layer": layer, **box(*where),
+            "bindings": [BUTTON_TEXT, view(has(BTN, DRAWN)), view(aux, "#item_id_aux")]}
+
+
+def caption(words, y, layer=5, wide=60):
+    return label(words, (8, y, wide, 10), layer, ASH)
+
+
+def value(y, expr, target, layer=5, color=WHITE, extra=None):
+    bindings = [BUTTON_TEXT, view(expr, target)] + ([view(extra)] if extra else [])
+    return label(target, (68, y, "100% - 76px", 10), layer, color, "right", bindings)
+
+
+def follows(name):
+    return {"binding_type": "view", "source_control_name": name, "source_property_name": "#toggle_state",
+            "target_property_name": "#visible"}
+
+
+def gold_button(doc, name, content, test):
+    button_item(doc, name, "riftal_btn_gold", content, test, focus_magnet_enabled=False, focus_wrap_enabled=False,
+                size=[100, 30])
+
+
+def gold_content(doc, name, kids):
+    doc[name] = {"type": "panel", "size": ["100%", "100%"], "controls": [
+        {"row": {"type": "stack_panel", "orientation": "horizontal", "layer": 4, "size": ["100%c", 10],
+                 "anchor_from": "center", "anchor_to": "center", "controls": kids}}]}
+
+
+def under_title(mark, controls):
+    return {"type": "panel", "layer": 5, "size": ["100%", "100%"], "bindings": [TITLE, view(has("#title_text", mark))],
+            "controls": controls}
+
+
+def details_backdrop():
+    """The details box's fill, picture, fade under the text and edge."""
+    return [
+        {"solid": image("textures/ui/White", 1, color=PIT_RGB)},
+        {"picture_box": {"type": "panel", "clips_children": True, "layer": 1, "size": ["100%", "100%"], "controls": [
+            {"picture": {"type": "image", "texture": "textures/ui/riftal_window", "keep_ratio": True, "fill": True,
+                         "layer": 1, "size": ["100%", "100%"], "anchor_from": "center", "anchor_to": "center"}}]}},
+        {"fade": image("textures/ui/riftal_window_fade", 2, keep_ratio=False)},
+        {"edge": image("textures/ui/riftal_edge", 3)},
+    ]
+
+
+def item_page_textures():
+    """The art every page with a list and a details box draws."""
+    art = button_textures()
+    art.update(panel_textures())
+    with open(os.path.join(HERE, "window.png"), "rb") as f:
+        art["textures/ui/riftal_window.png"] = f.read()
+    return art
 
 
 def title_tag(mark, text, width, icon_cell, also=()):
