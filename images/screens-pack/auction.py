@@ -8,20 +8,15 @@ number, so every cut is led by an invisible reset, the filler goes first and the
 letter or the mark last. Cells, boxes and their names are written out one by one,
 since the client does not fill in a variable inside a list or a control's name.
 """
-import os
-
 import fields
 import kit
 from kit import BONE_RGB, ASH, LANTERN, PIT_RGB, RED, SLATE_MID_RGB, WHITE, TOP
-from kit import both, box, glyph, has, image, label, lacks, line_of, strip, view
+from kit import both, box, caption, glyph, has, image, label, lacks, line_of, strip, value, view
 
 NAME = "riftal_auction"
 CLAIM = ("marked", ["2", "3"])
-HERE = os.path.dirname(os.path.abspath(__file__))
 
-BTN = "#form_button_text"
-FILL = fields.FILLER
-LEAD = "\u00a7r"
+BTN = kit.BTN
 M = fields.mark
 LISTING, ORDERS = M("2"), M("3")
 TILE, BAR, END, OWN, TAB, DRAWN, POOR, ON = (M(c) for c in "12345678")
@@ -41,57 +36,20 @@ NAV = (76, 32)
 
 
 def textures():
-    art = kit.button_textures()
-    art.update(kit.panel_textures())
-    with open(os.path.join(HERE, "window.png"), "rb") as f:
-        art["textures/ui/riftal_window.png"] = f.read()
-    return art
+    return kit.item_page_textures()
 
 
-def pre(n):
-    return "('%%.%ds' * %s)" % (n, BTN)
-
-
-def cut(name):
-    start, end = SPAN[name]
-    return pre(end) if start == 0 else "(%s - %s)" % (pre(end), pre(start))
-
-
-def lead(expr):
-    return "('%s' + %s)" % (LEAD, expr)
-
-
-def number(name, letter):
-    return "((%s - '%s') - '%s')" % (lead(cut(name)), FILL, letter)
-
-
-def text(name, mark):
-    return "((%s - '%s') - '%s')" % (lead(cut(name)), FILL, mark)
-
-
-TILE_PRICE, COUNT, PRICE, LEFT = number("t", "t"), number("c", "c"), number("p", "p"), number("l", "l")
-SELLER_TEXT, BOX_TEXT = text("seller", SELLER), text("box", BOXED)
-# The item number is the one field read as a number.
-AUX = "(((%s - '%s') - 'i') * 1)" % (cut("i"), FILL)
-REST = "(%s - %s)" % (BTN, pre(fields.HEADER_END))
+TILE_PRICE, COUNT, PRICE, LEFT = (kit.field(SPAN[n], n) for n in "tcpl")
+SELLER_TEXT, BOX_TEXT = kit.field(SPAN["seller"], SELLER), kit.field(SPAN["box"], BOXED)
+AUX = kit.item_number(SPAN["i"], "i")
+REST = "(%s - %s)" % (BTN, kit.pre(fields.HEADER_END))
 BTEXT = kit.BUTTON_TEXT
 DETAILS = kit.BUTTON_DETAILS
-
-
-ICON_BINDINGS = [
-    {"binding_name": "#form_button_texture", "binding_name_override": "#texture",
-     "binding_type": "collection", "binding_collection_name": kit.FORM},
-    {"binding_name": "#form_button_texture_file_system", "binding_name_override": "#texture_file_system",
-     "binding_type": "collection", "binding_collection_name": kit.FORM},
-    BTEXT,
-    view(both("(not (#texture = ''))", lacks(BTN, DRAWN))),
-]
+ICON_BINDINGS = kit.flat_icon()
 
 
 def drawn_icon(where, layer):
-    """The client's own item drawing, fed the item number from the button's text."""
-    return {"type": "custom", "renderer": "inventory_item_renderer", "layer": layer, **box(*where),
-            "bindings": [BTEXT, view(has(BTN, DRAWN)), view(AUX, "#item_id_aux")]}
+    return kit.drawn_icon(where, layer, AUX)
 
 
 def tile_controls(tooltip):
@@ -127,15 +85,6 @@ def price_row(y):
                 {"gap": {"type": "panel", "size": [2, 10]}},
                 {"price": {"type": "label", "text": "#p", "color": LANTERN, "size": ["default", 10],
                            "bindings": [BTEXT, view(PRICE, "#p")]}}]}
-
-
-def caption(words, y, layer=5, wide=60):
-    return label(words, (8, y, wide, 10), layer, ASH)
-
-
-def value(y, expr, target, layer=5, color=WHITE, extra=None):
-    bindings = [BTEXT, view(expr, target)] + ([view(extra)] if extra else [])
-    return label(target, (68, y, "100% - 76px", 10), layer, color, "right", bindings)
 
 
 def own_group(command):
@@ -191,51 +140,29 @@ def details_rows(order):
     return rows
 
 
-def under_title(mark, controls):
-    return {"type": "panel", "layer": 5, "size": ["100%", "100%"], "bindings": [kit.TITLE, view(has("#title_text", mark))],
-            "controls": controls}
-
-
 def details_body(doc):
-    doc["riftal_detail_body"] = {"type": "panel", "size": ["100%", "100%"], "controls": [
-        {"solid": image("textures/ui/White", 1, color=PIT_RGB)},
-        {"picture_box": {"type": "panel", "clips_children": True, "layer": 1, "size": ["100%", "100%"], "controls": [
-            {"picture": {"type": "image", "texture": "textures/ui/riftal_window", "keep_ratio": True, "fill": True,
-                         "layer": 1, "size": ["100%", "100%"], "anchor_from": "center", "anchor_to": "center"}}]}},
-        {"fade": image("textures/ui/riftal_window_fade", 2, keep_ratio=False)},
-        {"edge": image("textures/ui/riftal_edge", 3)},
+    doc["riftal_detail_body"] = {"type": "panel", "size": ["100%", "100%"], "controls": kit.details_backdrop() + [
         {"icon": {"type": "image", "layer": 5, **box("50% - 24px", 3, 48, 48), "bindings": ICON_BINDINGS}},
         {"drawn": drawn_icon(("50% - 24px", 3, 48, 48), 5)},
         {"text": {"type": "panel", "clips_children": True, "layer": 5, **box(8, 53, "100% - 16px", "100% - 138px"), "controls": [
             {"lines": {"type": "label", "text": "#r", "layer": 1, "color": WHITE, "size": ["100%", "default"], **TOP,
                        "bindings": [BTEXT, view(BOX_TEXT, "#r")]}}]}},
-        {"listing": under_title(LISTING, details_rows(False))},
-        {"orders": under_title(ORDERS, details_rows(True))},
+        {"listing": kit.under_title(LISTING, details_rows(False))},
+        {"orders": kit.under_title(ORDERS, details_rows(True))},
     ]}
 
 
-def gold_button(doc, name, content, test):
-    kit.button_item(doc, name, "riftal_btn_gold", content, test, focus_magnet_enabled=False, focus_wrap_enabled=False,
-                    size=[100, 30])
-
-
-def gold_content(doc, name, kids):
-    doc[name] = {"type": "panel", "size": ["100%", "100%"], "controls": [
-        {"row": {"type": "stack_panel", "orientation": "horizontal", "layer": 4, "size": ["100%c", 10],
-                 "anchor_from": "center", "anchor_to": "center", "controls": kids}}]}
-
-
 def buttons(doc):
-    gold_content(doc, "riftal_buy_content", [
+    kit.gold_content(doc, "riftal_buy_content", [
         {"word": {"type": "label", "text": "Buy for", "color": PIT_RGB, "size": ["default", 10]}},
         {"gap": {"type": "panel", "size": [4, 10]}},
         {"coin": glyph(COIN, 9)},
         {"gap2": {"type": "panel", "size": [2, 10]}},
         {"price": {"type": "label", "text": "#p", "color": PIT_RGB, "size": ["default", 10],
                    "bindings": [BTEXT, view(PRICE, "#p")]}}])
-    gold_button(doc, "riftal_buy_button", "riftal_buy_content", both(lacks(BTN, POOR), lacks(BTN, OWN)))
-    gold_content(doc, "riftal_sell_content", [{"word": {"type": "label", "text": "Sell yours", "color": PIT_RGB, "size": ["default", 10]}}])
-    gold_button(doc, "riftal_sell_button", "riftal_sell_content", lacks(BTN, OWN))
+    kit.gold_button(doc, "riftal_buy_button", "riftal_buy_content", both(lacks(BTN, POOR), lacks(BTN, OWN)))
+    kit.gold_content(doc, "riftal_sell_content", [{"word": {"type": "label", "text": "Sell yours", "color": PIT_RGB, "size": ["default", 10]}}])
+    kit.gold_button(doc, "riftal_sell_button", "riftal_sell_content", lacks(BTN, OWN))
     for name, mark, colour in (("bar", BAR, WHITE), ("end", END, WHITE)):
         doc["riftal_%s_content" % name] = {"type": "panel", "size": ["100%", "100%"], "controls": [{"text": {
             "type": "label", "text": "#t", "layer": 4, "color": colour, "text_alignment": "center", "size": ["100%", "default"],
@@ -276,11 +203,6 @@ def tiles(doc):
                          "controls": [{"body@server_form.riftal_detail_body": {"bindings": [BTEXT, view(has(BTN, TILE))]}}]}
 
 
-def follows(name):
-    return {"binding_type": "view", "source_control_name": name, "source_property_name": "#toggle_state",
-            "target_property_name": "#visible"}
-
-
 def list_and_boxes(doc):
     """Cells and boxes are literal, one per button index. A tile sits at its own index; the nav buttons follow
     the tiles, so one at index n goes in the row under the n tiles before it."""
@@ -290,7 +212,7 @@ def list_and_boxes(doc):
             "collection_index": i, "offset": [(i % COLS) * CELL[0], (i // COLS) * CELL[1]],
             "controls": [{"riftal_t%d@server_form.riftal_tap_tile" % i: {
                 "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]}})
-        boxes.append({"box%d@server_form.riftal_box" % i: {"collection_index": i, "bindings": [follows("riftal_t%d" % i)]}})
+        boxes.append({"box%d@server_form.riftal_box" % i: {"collection_index": i, "bindings": [kit.follows("riftal_t%d" % i)]}})
     foot = ROWS * CELL[1]
     for i in range(COLS * ROWS + 2):
         row = -(-i // COLS) * CELL[1]
