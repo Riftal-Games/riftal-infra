@@ -22,8 +22,6 @@ def textures():
 
 
 def controls(doc):
-    kit.button_base(doc, "riftal_btn_dark", "riftal_btn_dark")
-    kit.button_base(doc, "riftal_btn_gold", "riftal_btn_gold")
     kit.button_label(doc, "riftal_wel_gold_content", kit.PIT_RGB)
     kit.button_label(doc, "riftal_wel_dark_content", kit.WHITE)
     is_gold = "(#form_button_text = '%s')" % GOLD_TEXT

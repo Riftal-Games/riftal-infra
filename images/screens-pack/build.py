@@ -16,9 +16,9 @@ and the router, the guard around the client's list form and the pack self-test
 follow from that one entry. Pieces of art several screens share live in kit.py.
 
 The form's title picks the screen. ("equals", "Riftal") claims the title
-exactly; ("marked", mark) claims every title that holds the mark. Every other
-title reaches the client's own list form, which the router hides only for the
-titles a screen claims.
+exactly; ("marked", [codes]) claims every title that holds one of the title marks
+of fields.py. Every other title reaches the client's own list form, which the
+router hides only for the titles a screen claims.
 """
 import hashlib
 import json
@@ -30,26 +30,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
+import auction  # noqa: E402
+import fields  # noqa: E402
 import kit  # noqa: E402
 import welcome  # noqa: E402
 
-SCREENS = [welcome]
+SCREENS = [welcome, auction]
 
 KEPT_ART = {"textures/ui/riftal_logo.png"}
 
 
-def claims(test):
-    kind, text = test
-    if kind == "equals":
-        return "(#title_text = '%s')" % text
-    return "(not ((#title_text - '%s') = #title_text))" % text
-
-
 def leaves(test):
-    kind, text = test
+    kind, what = test
     if kind == "equals":
-        return "(not (#title_text = '%s'))" % text
-    return "((#title_text - '%s') = #title_text)" % text
+        return "(not (#title_text = '%s'))" % what
+    return "(%s = #title_text)" % kit.strip("#title_text", [fields.mark(code) for code in what])
+
+
+def claims(test):
+    kind, what = test
+    if kind == "equals":
+        return "(#title_text = '%s')" % what
+    return "(not %s)" % leaves(test)
 
 
 def form():
@@ -73,6 +75,8 @@ def form():
         "type": "panel", "size": ["100%", "100%"],
         "controls": [guarded] + [{"screen_%d@server_form.%s" % (i, s.NAME): {}} for i, s in enumerate(SCREENS)],
     }
+    kit.button_base(doc, "riftal_btn_dark", "riftal_btn_dark")
+    kit.button_base(doc, "riftal_btn_gold", "riftal_btn_gold")
     for screen in SCREENS:
         screen.controls(doc)
         doc[screen.NAME]["bindings"].append(kit.view(claims(screen.CLAIM)))

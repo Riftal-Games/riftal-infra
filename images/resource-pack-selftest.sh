@@ -64,10 +64,11 @@ ITEM_TEXTURES=(
 # file of 1.5.0 (deploy/README.md, "Resource packs") changes these lines: the
 # scoreboards.json line keeps scoreboard_sidebar_score only and the hud_screen.json
 # line goes.
+FIELDS_JSON="$DIR/screens-pack/fields.json"
 UI_OVERRIDES=(
   "ui/scoreboards.json scoreboard scoreboard_sidebar_score,scoreboard_sidebar"
   "ui/hud_screen.json hud boss_name_panel"
-  "ui/server_form.json server_form custom_input,main_screen_content,riftal_router,riftal_btn_dark,riftal_btn_gold,riftal_wel_gold_content,riftal_wel_dark_content,riftal_wel_gold_button,riftal_wel_dark_button,riftal_welcome"
+  "ui/server_form.json server_form custom_input,main_screen_content,riftal_*"
 )
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
@@ -75,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((40 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((52 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -155,7 +156,12 @@ for n in pngs:
         clouds: (256, 256),
         "textures/ui/riftal_bg_pit.png": (256, 144),
         "textures/ui/riftal_shade_up.png": (1, 32),
-    }.get(n, (12, 12) if n.startswith("textures/ui/riftal_btn_") else (16, 16))
+        "textures/ui/riftal_window_fade.png": (1, 32),
+        "textures/ui/riftal_window.png": (70, 94),
+        "textures/ui/riftal_frame.png": (24, 24),
+        "textures/ui/riftal_close.png": (20, 20),
+        "textures/ui/riftal_close_focus.png": (20, 20),
+    }.get(n, (12, 12) if n.startswith("textures/ui/riftal_") else (16, 16))
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
     elif struct.unpack(">II", head[16:24]) != want:
@@ -232,12 +238,14 @@ esac
 # every other title, and the tests it holds are exactly the screens' own.
 # $1 pack. Prints ok, or what is wrong.
 ui_check() {
-"$py" -I - "$1" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
+"$py" -I - "$1" "$FIELDS_JSON" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
+fields = json.load(open(sys.argv[2]))
+edges = {f[end] for f in fields["fields"] for end in ("start", "end")}
 names = set(z.namelist())
 bad = []
-want = {line.split()[0] for line in sys.argv[2:]}
+want = {line.split()[0] for line in sys.argv[3:]}
 held = {n for n in names if n.startswith("ui/")}
 if held != want:
     bad.append("ui/ holds %s, not %s" % (sorted(held), sorted(want)))
@@ -249,7 +257,7 @@ def find(node, key):
         return [hit for v in node for hit in find(v, key)]
     return []
 
-for line in sys.argv[2:]:
+for line in sys.argv[3:]:
     name, namespace, keys = line.split()
     if name not in names:
         bad.append(name + " is missing")
@@ -262,7 +270,9 @@ for line in sys.argv[2:]:
     if doc.get("namespace") != namespace:
         bad.append("%s namespace is %r, not %r" % (name, doc.get("namespace"), namespace))
     controls = {k.split("@")[0] for k in doc} - {"namespace"}
-    if controls != set(keys.split(",")):
+    named = {k for k in keys.split(",") if not k.endswith("*")}
+    prefixes = tuple(k[:-1] for k in keys.split(",") if k.endswith("*"))
+    if not named <= controls or not all(c in named or c.startswith(prefixes) for c in controls):
         bad.append("%s defines %s, not %s" % (name, sorted(controls), sorted(keys.split(","))))
     if name == "ui/scoreboards.json":
         if doc.get("scoreboard_sidebar_score") != {"visible": False}:
@@ -313,11 +323,11 @@ for line in sys.argv[2:]:
                     bad.append("%s has %d visibility tests, not 1" % (key, len(tests)))
                     continue
                 exact = re.fullmatch(r"\(#title_text = '([^']+)'\)", tests[0])
-                marked = re.fullmatch(r"\(not \(\(#title_text - '([^']+)'\) = #title_text\)\)", tests[0])
+                marked = re.fullmatch(r"\(not (\(+#title_text(?: - '[^']+'\))+ = #title_text\))\)", tests[0])
                 if exact:
                     claimed.append("(not (#title_text = '%s'))" % exact.group(1))
                 elif marked:
-                    claimed.append("((#title_text - '%s') = #title_text)" % marked.group(1))
+                    claimed.append(marked.group(1))
                 else:
                     bad.append("%s claims its title with a test of no known shape: %s" % (key, tests[0]))
         if sorted(guarded) != sorted(claimed):
@@ -348,6 +358,145 @@ for line in sys.argv[2:]:
                     unsafe(v)
 
         unsafe(doc)
+
+        # The client fills in no variable inside an array or a control's name,
+        # and it reads each field of a tile's text by a cut at a boundary that
+        # riftal-infra's fields.json and the sending side both name.
+        def variables(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if "$" in k and not k.startswith("$"):
+                        bad.append("the control name %s holds a variable" % k)
+                    variables(v)
+            elif isinstance(node, list):
+                for v in node:
+                    if isinstance(v, str) and "$" in v:
+                        bad.append("an array holds the variable %s" % v)
+                    variables(v)
+
+        variables(doc)
+        text = z.read(name).decode()
+        for cut in sorted({int(n) for n in re.findall(r"'%\.(\d+)s'", text)} - edges):
+            bad.append("a cut of %d bytes is not a field boundary of fields.json" % cut)
+        # The client skips, without a word, an entry of a controls list that is
+        # not an object holding exactly one named control, and a control it
+        # skips takes everything it holds along. A view binding that names a
+        # control (source_control_name) must find it among what its screen
+        # reaches through the entries the client keeps.
+        def entries(node, where):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "controls" and isinstance(v, list):
+                        for i, entry in enumerate(v):
+                            if not (isinstance(entry, dict) and len(entry) == 1 and isinstance(next(iter(entry.values())), dict)):
+                                bad.append("entry %d of %s/controls is not an object with exactly one named control" % (i, where))
+                    entries(v, where + "/" + k)
+            elif isinstance(node, list):
+                for v in node:
+                    entries(v, where)
+
+        entries(doc, "")
+
+        def reach(node, found, used, seen):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    base = k.split("@")[0]
+                    if k == "controls" and isinstance(v, list):
+                        for entry in v:
+                            if isinstance(entry, dict) and len(entry) == 1 and isinstance(next(iter(entry.values())), dict):
+                                reach(entry, found, used, seen)
+                        continue
+                    if isinstance(v, dict) and k not in ("bindings",):
+                        found.add(base)
+                    if "@server_form." in k:
+                        ref = k.split("@server_form.")[1]
+                        if ref in doc and ref not in seen:
+                            seen.add(ref)
+                            reach(doc[ref], found, used, seen)
+                    if isinstance(v, str):
+                        for ref in re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", v):
+                            if ref in doc and ref not in seen:
+                                seen.add(ref)
+                                reach(doc[ref], found, used, seen)
+                    if k == "source_control_name" and isinstance(v, str):
+                        used.add(v)
+                    reach(v, found, used, seen)
+            elif isinstance(node, list):
+                for v in node:
+                    reach(v, found, used, seen)
+
+        for control in doc["riftal_router"]["controls"]:
+            for key in (k for c in [control] for k in c if k.startswith("screen_")):
+                screen = key.split("@server_form.")[1]
+                found, used = set(), set()
+                reach(doc[screen], found, used, {screen})
+                for missing in sorted(used - found):
+                    bad.append("a view binding of %s names %s, which %s does not reach" % (screen, missing, screen))
+
+        # The client drops a literal that an expression joins to a field with +,
+        # so the only literal a + may hold is the invisible lead, which keeps a
+        # field that starts with a digit from being read as a number.
+        def joins(node):
+            if isinstance(node, dict):
+                expr = node.get("source_property_name")
+                if isinstance(expr, str):
+                    for pair in re.findall(r"'([^']*)' \+ |\+ '([^']*)'", expr):
+                        for literal in pair:
+                            if literal and literal != "\u00a7r":
+                                bad.append("an expression joins the literal '%s' to a field with +, which the client drops" % literal)
+                for v in node.values():
+                    joins(v)
+            elif isinstance(node, list):
+                for v in node:
+                    joins(v)
+
+        joins(doc)
+
+        # Every mark a title test removes is a title mark or a title flag of fields.json.
+        title_marks = set(fields["title_marks"]) | set(fields["title_flags"])
+
+        def titles(node):
+            if isinstance(node, dict):
+                expr = node.get("source_property_name")
+                if isinstance(expr, str) and "#title_text" in expr:
+                    for code in re.findall(r"- '\u00a7r\u00a7(.)\u00a7r'", expr):
+                        if code not in title_marks:
+                            bad.append("a title test uses the mark %s, which fields.json does not list as a title mark or flag" % code)
+                for v in node.values():
+                    titles(v)
+            elif isinstance(node, list):
+                for v in node:
+                    titles(v)
+
+        titles(doc)
+
+        order = fields["button_order"]
+        top = order["tiles_at_most"]
+        expect = {"cell": set(range(top)), "box": set(range(top)), "bar": set(range(top + 1)),
+                  "end": {order["see_more_only_after_tiles"], order["see_more_only_after_tiles"] + 1}}
+
+        def indexed(node, seen):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    m = re.fullmatch(r"(cell|box|bar|end)(\d+)@server_form\.[A-Za-z0-9_]+", k)
+                    if m and isinstance(v, dict):
+                        if v.get("collection_index") != int(m.group(2)):
+                            bad.append("%s sits at collection index %s" % (k, v.get("collection_index")))
+                        seen.setdefault(m.group(1), set()).add(int(m.group(2)))
+                    indexed(v, seen)
+            elif isinstance(node, list):
+                for v in node:
+                    indexed(v, seen)
+            return seen
+
+        if "riftal_auction" in doc:
+            seen = indexed(doc, {})
+            for kind, want_at in sorted(expect.items()):
+                if seen.get(kind, set()) != want_at:
+                    bad.append("the %s controls sit at indexes %s, not %s as button_order in fields.json says" % (kind, sorted(seen.get(kind, set())), sorted(want_at)))
+        defined = {k.split("@")[0] for k in doc}
+        for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
+            bad.append("server_form.%s is named but not defined" % ref)
     for ref in sorted(set(re.findall(r"textures/ui/riftal_[A-Za-z0-9_]+", z.read(name).decode()))):
         if ref + ".png" not in names:
             bad.append("%s names %s, which the pack lacks" % (name, ref))
@@ -405,6 +554,22 @@ rebuilt="$(rebuild_check "$SRC/riftal_items_RP.mcpack")"
 case "$rebuilt" in
   "ok "*) pass "riftal_items_RP.mcpack is what images/screens-pack/build.py makes at its own version (${rebuilt#ok })" ;;
   *) fail "riftal_items_RP.mcpack differs from images/screens-pack/build.py: $rebuilt" ;;
+esac
+
+# fields.json is what fields.py prints, so the sending side's tests and the pack
+# read one table. $1 the file. Prints ok, or what differs.
+fields_check() {
+  if diff <("$py" -I "$DIR/screens-pack/fields.py") "$1" >/dev/null; then
+    echo "ok $(wc -l <"$1" | tr -d ' ') lines"
+  else
+    echo "$(basename "$1") differs from what screens-pack/fields.py prints"
+  fi
+}
+
+out="$(fields_check "$FIELDS_JSON")"
+case "$out" in
+  "ok "*) pass "fields.json is what screens-pack/fields.py prints (${out#ok })" ;;
+  *) fail "$out" ;;
 esac
 
 # The logo is Bone and Lantern over the picture's sky, so it reads only while the
@@ -735,7 +900,10 @@ def with_guard(expr):
     doc = json.loads(json.dumps(form))
     panel = doc["riftal_router"]["controls"][0]["keep_0"]
     if expr is None:
-        panel["bindings"] = []
+        node = panel
+        while node is not None:
+            node["bindings"] = []
+            node = next((v for c in node["controls"] for k, v in c.items() if k.startswith("keep_")), None)
     else:
         panel["bindings"][1]["source_property_name"] = expr
     return json.dumps(doc).encode()
@@ -748,6 +916,37 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-open.mcpack",
         {"ui/server_form.json": with_guard(None)})
 
 items = zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack")
+raw = items.read("ui/server_form.json")
+
+
+def structural(name, edit):
+    doc = json.loads(raw)
+    edit(doc["riftal_auction"]["controls"])
+    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": json.dumps(doc).encode()})
+
+
+def unname(controls):
+    at = next(i for i, c in enumerate(controls) if "window" in c)
+    controls[at] = controls[at]["window"]
+
+
+def merge(controls):
+    controls[0].update(controls.pop(1))
+
+
+structural("ui-unnamed", unname)
+structural("ui-two", merge)
+for name, old, new in (
+        ("ui-cut", b"%.12s", b"%.13s"),
+        ("ui-name", b'"riftal_t0@server_form.riftal_tap_tile"', b'"riftal_t$i@server_form.riftal_tap_tile"'),
+        ("ui-array", b'"size":[246,32]', b'"size":["$w",32]'),
+        ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"'),
+        ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4'),
+        ("ui-source", b'"source_control_name":"riftal_t3"', b'"source_control_name":"riftal_t99"'),
+        ("ui-plus", b"('\\u00a7r' + ", b"('Take it back: ' + "),
+        ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a79\\u00a7r'")):
+    assert old in raw, old
+    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
         {"textures/ui/riftal_btn_dark.png": items.read("textures/ui/riftal_btn_gold.png")})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/dim-shade.mcpack",
@@ -795,7 +994,17 @@ fi
 
 for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a not around the list form test" \
             "ui-orphan.mcpack|Other|a layout that hides the list form for a title no screen claims" \
-            "ui-open.mcpack|guarded by []|a layout that never hides the list form under a screen"; do
+            "ui-open.mcpack|guarded by []|a layout that never hides the list form under a screen" \
+            "ui-cut.mcpack|a cut of 13 bytes is not a field boundary|a cut of a tile's text off every field boundary" \
+            "ui-name.mcpack|riftal_t\$i@server_form.riftal_tap_tile holds a variable|a variable in a control's name" \
+            "ui-array.mcpack|an array holds the variable \$w|a variable inside an array" \
+            "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks" \
+            "ui-unnamed.mcpack|is not an object with exactly one named control|a controls entry that is a bare control with no name" \
+            "ui-two.mcpack|is not an object with exactly one named control|a controls entry that holds two controls" \
+            "ui-flag.mcpack|a title test uses the mark 9, which fields.json does not list|a title test on a mark fields.json does not list" \
+            "ui-plus.mcpack|an expression joins the literal 'Take it back: ' to a field with +|a literal joined to a field with +" \
+            "ui-source.mcpack|names riftal_t99, which riftal_auction does not reach|a binding that names a control the screen lacks" \
+            "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"
   case "$out" in
@@ -804,6 +1013,15 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
     *) fail "the ui check refused $what without saying '$want': $out" ;;
   esac
 done
+
+mkdir -p "$work/fields"
+sed 's/"end": 250/"end": 251/' "$FIELDS_JSON" >"$work/fields/fields.json"
+out="$(fields_check "$work/fields/fields.json")"
+case "$out" in
+  "ok "*) fail "the fields check passed a table that differs from fields.py" ;;
+  *"differs from what screens-pack/fields.py prints"*) pass "the fields check refuses a table that differs from fields.py, saying 'differs from what screens-pack/fields.py prints'" ;;
+  *) fail "the fields check refused a drifted table without saying why: $out" ;;
+esac
 
 out="$(logo_check "$fix/dim-shade.mcpack")"
 case "$out" in
