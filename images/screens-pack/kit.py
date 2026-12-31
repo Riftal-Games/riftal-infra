@@ -95,7 +95,9 @@ def panel_textures():
         for i in range(7):
             rows[6 + i][6 + i] = rows[6 + i][12 - i] = BONE
         art["textures/ui/%s.png" % name] = png(20, 20, rows)
-    stops = [(0, 0.1), (0.5, 0.1), (0.8, 0.6), (1, 0.9)]
+    # Light behind the item picture, then a short step to half Pit under the name
+    # so Ash text keeps 4.5:1 over the picture's lightest pixels.
+    stops = [(0, 0.1), (0.23, 0.1), (0.285, 0.55), (0.6, 0.55), (0.85, 0.88), (1, 0.92)]
     strip = []
     for i in range(32):
         at = i / 31

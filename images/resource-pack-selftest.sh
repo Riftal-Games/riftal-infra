@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((52 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((54 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -606,6 +606,60 @@ print("ok worst contrast %.2f" % worst if worst >= 3 else "the logo has contrast
 PY
 }
 
+# The details box of the auction page draws its text over a picture of the pit,
+# darkened by the fade texture stretched over the box's height (188 at the full
+# 422 x 224 page, 164 at the shortest the page is built for). The text keeps 4.5:1
+# against the lightest 5% of the pixels behind its row. Rows are the five lines of
+# the box's text from y 53, the captions, the red amount missing and the note.
+# $1 pack. Prints ok, or the worst row.
+window_check() {
+"$py" -I - "$1" "$DIR/check-icons.py" <<'PY' 2>&1 || true
+import importlib.util, sys, zipfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+z = zipfile.ZipFile(sys.argv[1])
+pw, ph, pic = ci.read_png(z.read("textures/ui/riftal_window.png"))
+fw, fh, fade = ci.read_png(z.read("textures/ui/riftal_window_fade.png"))
+pit = (0x14, 0x12, 0x1A)
+
+def light(rgb):
+    lin = [c / 255 / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+ash, white, red = (0xAA,) * 3, (255, 255, 255), (255, 85, 85)
+worst = (99, "")
+for height in (188, 164):
+    def alpha(y):
+        v = min(max((y + 0.5) / height * fh - 0.5, 0), fh - 1)
+        lo, f = int(v), v - int(v)
+        return (fade[lo * 4 + 3] * (1 - f) + fade[min(lo + 1, fh - 1) * 4 + 3] * f) / 255
+
+    rows = [("line %d" % k, 8, 53 + 10 * (k - 1), 132, white if k == 1 else ash) for k in range(1, 6)]
+    rows += [("seller caption", 8, height - 82, 44, ash), ("price caption", 8, height - 71, 68, ash),
+             ("have caption", 8, height - 60, 68, ash), ("left caption", 8, height - 47, 68, ash),
+             ("note", 8, height - 34, 80, ash), ("missing", 40, height - 24, 100, red)]
+    for name, x0, y0, x1, color in rows:
+        lums = []
+        for y in range(y0, y0 + 10):
+            a = alpha(y)
+            for x in range(x0, x1):
+                at = (min(ph - 1, y * ph // height) * pw + min(pw - 1, x * pw // 140)) * 4
+                lums.append(light([(1 - a) * pic[at + k] + a * pit[k] for k in range(3)]))
+        lums.sort()
+        contrast = (light(color) + 0.05) / (lums[-max(1, len(lums) // 20)] + 0.05)
+        worst = min(worst, (contrast, "%s at a box %d high" % (name, height)))
+print("ok worst contrast %.2f" % worst[0] if worst[0] >= 4.5 else "the details text has contrast %.2f over the picture, under 4.5: %s" % worst)
+PY
+}
+
+window="$(window_check "$SRC/riftal_items_RP.mcpack")"
+case "$window" in
+  "ok "*) pass "the details text of the auction page keeps 4.5:1 over the picture at every row and box height (${window#ok })" ;;
+  *) fail "the auction page details text: $window" ;;
+esac
+
 logo="$(logo_check "$SRC/riftal_items_RP.mcpack")"
 case "$logo" in
   "ok "*) pass "the logo of the welcome screen keeps 3:1 over the picture at every screen shape (${logo#ok })" ;;
@@ -951,6 +1005,8 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
         {"textures/ui/riftal_btn_dark.png": items.read("textures/ui/riftal_btn_gold.png")})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/dim-shade.mcpack",
         {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.45', b'"alpha":0.1')})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/dim-fade.mcpack",
+        {"textures/ui/riftal_window_fade.png": ci.write_png(1, 32, bytes([0x14, 0x12, 0x1A, 26]) * 32)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-form.mcpack",
         {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.97', b'"alpha":0.5')})
 PY
@@ -1021,6 +1077,13 @@ case "$out" in
   "ok "*) fail "the fields check passed a table that differs from fields.py" ;;
   *"differs from what screens-pack/fields.py prints"*) pass "the fields check refuses a table that differs from fields.py, saying 'differs from what screens-pack/fields.py prints'" ;;
   *) fail "the fields check refused a drifted table without saying why: $out" ;;
+esac
+
+out="$(window_check "$fix/dim-fade.mcpack")"
+case "$out" in
+  "ok "*) fail "the window check passed a fade of 10% all the way down" ;;
+  *"under 4.5"*) pass "the window check refuses a fade of 10% all the way down, saying '${out%%:*}'" ;;
+  *) fail "the window check refused a fade of 10% without saying 'under 4.5': $out" ;;
 esac
 
 out="$(logo_check "$fix/dim-shade.mcpack")"
