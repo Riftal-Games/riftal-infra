@@ -12,9 +12,18 @@ SLATE_DARK = (0x2B, 0x2E, 0x36, 255)
 SLATE_MID = (0x4A, 0x4F, 0x5A, 255)
 LANTERN_SHADE = (0xC9, 0x8A, 0x1B, 255)
 BONE = (0xE8, 0xE2, 0xD6, 255)
+ALARM = (0xE0, 0x45, 0x3A, 255)
+ALARM_DARK = (0x8E, 0x1F, 0x1C, 255)
+CLEAR = (0, 0, 0, 0)
 
 PIT_RGB = [0.078, 0.071, 0.102]
 WHITE = [1, 1, 1]
+BONE_RGB = [0.91, 0.89, 0.84]
+ASH = [0.667, 0.667, 0.667]
+LANTERN = [1.0, 0.788, 0.235]
+RED = [1.0, 0.333, 0.333]
+SLATE_MID_RGB = [0.29, 0.31, 0.353]
+GLYPH_PAGE = "font/glyph_E3"
 
 FORM = "form_buttons"
 TOP = {"anchor_from": "top_left", "anchor_to": "top_left"}
@@ -72,6 +81,30 @@ def button_textures():
     return art
 
 
+def panel_textures():
+    """The frame, tag, balance plate, focus line, tab in use, close cross and the fade under a details box."""
+    art = {}
+    art.update(nine_slice("riftal_frame", (PIT, SLATE_DARK, SLATE_DARK, SLATE_MID), CLEAR, 8, 24))
+    art.update(nine_slice("riftal_tag", (PIT, SLATE_MID), SLATE_DARK))
+    art.update(nine_slice("riftal_badge", (SLATE_MID,), PIT))
+    art.update(nine_slice("riftal_edge", (SLATE_MID,), CLEAR))
+    art.update(nine_slice("riftal_tab_on", (SLATE_MID,), SLATE_MID))
+    art.update(nine_slice("riftal_tab_on_focus", (BONE, BONE), SLATE_MID))
+    for name, line, fill in (("riftal_close", SLATE_MID, SLATE_DARK), ("riftal_close_focus", ALARM, ALARM_DARK)):
+        rows = rings(20, (line,), fill)
+        for i in range(7):
+            rows[6 + i][6 + i] = rows[6 + i][12 - i] = BONE
+        art["textures/ui/%s.png" % name] = png(20, 20, rows)
+    stops = [(0, 0.1), (0.5, 0.1), (0.8, 0.6), (1, 0.9)]
+    strip = []
+    for i in range(32):
+        at = i / 31
+        (x0, y0), (x1, y1) = next(pair for pair in zip(stops, stops[1:]) if at <= pair[1][0])
+        strip.append([PIT[:3] + (round(255 * (y0 + (y1 - y0) * (at - x0) / (x1 - x0))),)])
+    art["textures/ui/riftal_window_fade.png"] = png(1, 32, strip)
+    return art
+
+
 def fade_up(name, strength):
     """A 1 x 32 strip of Pit, clear at the top and `strength` opaque at the foot."""
     rows = [[PIT[:3] + (round(255 * strength * i / 31),)] for i in range(32)]
@@ -124,3 +157,112 @@ def button_row(box_offset, box_size, item):
             "collection_name": FORM,
             "bindings": [{"binding_name": "#form_button_contents", "binding_name_override": "#collection_length"}],
             "offset": box_offset, "size": box_size, **TOP}
+
+
+def has(var, mark):
+    return "(not ((%s - '%s') = %s))" % (var, mark, var)
+
+
+def lacks(var, mark):
+    return "((%s - '%s') = %s)" % (var, mark, var)
+
+
+def both(a, b):
+    return "(%s and %s)" % (a, b)
+
+
+def strip(var, marks):
+    for mark in marks:
+        var = "(%s - '%s')" % (var, mark)
+    return var
+
+
+def box(x, y, w, h, **more):
+    return {"offset": [x, y], "size": [w, h], **TOP, **more}
+
+
+def image(texture, layer, where=None, **more):
+    return {"type": "image", "texture": texture, "layer": layer, **(box(*where) if where else {"size": ["100%", "100%"]}), **more}
+
+
+def label(text, where, layer, color=WHITE, align="left", bindings=None, **more):
+    d = {"type": "label", "text": text, "layer": layer, "color": color, "text_alignment": align, **box(*where)}
+    if bindings:
+        d["bindings"] = bindings
+    return {**d, **more}
+
+
+def glyph(cell, size, **more):
+    """A 9 x 9 icon of the glyph page, drawn at `size`."""
+    col, row = cell
+    return {"type": "image", "texture": GLYPH_PAGE, "uv": [col * 16, row * 16 + 3], "uv_size": [9, 9], "size": [size, size], **more}
+
+
+def line_of(where, line, color, align, layer, wide=False, bindings=None):
+    """One line of a longer text in a box one line tall; the rest is clipped.
+
+    A wide inner label is 250 wide with its right edge on the box's, so the line
+    before it does not wrap and a right aligned line lands on the edge.
+    """
+    inner = {"type": "label", "text": "#form_text", "layer": 1, "color": color, "text_alignment": align,
+             "size": [250, "default"] if wide else ["100%", "default"],
+             "offset": ["100% - 250px" if wide else 0, -(line - 1) * 10], **TOP}
+    if bindings:
+        inner["bindings"] = bindings
+    return {"type": "panel", "clips_children": True, "layer": layer, **box(*where), "controls": [{"line": inner}]}
+
+
+def scroller(where, content, layer=4):
+    return {"type": "panel", "layer": layer, **box(*where), "controls": [{"scroll@common.scrolling_panel": {
+        "$show_background": False,
+        "$allow_scrolling_even_when_content_fits": False,
+        "$scrolling_content": content,
+        "$scrolling_pane_size": ["100% - 4px", "100%"],
+        "$scrolling_pane_offset": [0, 0],
+        "$scroll_size": [4, "100%"],
+        "$scroll_bar_left_padding_size": [0, 0],
+        "$scroll_bar_right_padding_size": [0, 0],
+        "size": ["100%", "100%"], **TOP}}]}
+
+
+def close_button(doc):
+    """The cross at the panel's top right; its target is 32 x 32 around the 20 x 20 art."""
+    def art(texture):
+        return image("textures/ui/" + texture, 1, (6, 6, 20, 20))
+    doc["riftal_close"] = {
+        "type": "button", "layer": 12, "size": [32, 32], "offset": ["100% - 38px", -13], **TOP,
+        "default_control": "default", "hover_control": "hover", "pressed_control": "pressed", "sound_name": "random.click",
+        "button_mappings": [
+            {"from_button_id": "button.menu_select", "to_button_id": "button.menu_exit", "mapping_type": "pressed"},
+            {"from_button_id": "button.menu_ok", "to_button_id": "button.menu_exit", "mapping_type": "focused"},
+        ],
+        "controls": [{"default": art("riftal_close")}, {"hover": art("riftal_close_focus")},
+                     {"pressed": art("riftal_close_focus")}],
+    }
+
+
+def panel_parts(balance_line=True):
+    """The fill, the frame, the balance and the cross; a screen adds its own tag."""
+    parts = [
+        {"solid": image("textures/ui/White", 1, color=PIT_RGB)},
+        {"frame": image("textures/ui/riftal_frame", 3)},
+    ]
+    if balance_line:
+        parts.append({"badge": {"type": "panel", "layer": 5, **box("100% - 112px", -6, 72, 18), "controls": [
+            {"back": image("textures/ui/riftal_badge", 1)},
+            {"amount": line_of((4, 4, 64, 10), 1, WHITE, "center", 3)}]}})
+    return parts + [{"close@server_form.riftal_close": {}}]
+
+
+def title_tag(mark, text, width, icon_cell):
+    """The title's tag, shown for its own title mark only; the text is the title less the mark."""
+    return {"tag_" + mark_name(mark): {"type": "panel", "layer": 5, "size": [width, 22], "offset": [12, -8], **TOP,
+            "bindings": [TITLE, view(has("#title_text", mark))], "controls": [
+                {"back": image("textures/ui/riftal_tag", 1)},
+                {"icon": glyph(icon_cell, 18, layer=4, offset=[5, 2], **TOP)},
+                {"text": label("#title_shown", (27, 7, width - 35, 10), 3, BONE_RGB,
+                               bindings=[TITLE, view(strip("#title_text", [mark]), "#title_shown")])}]}}
+
+
+def mark_name(mark):
+    return mark[3]

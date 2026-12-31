@@ -64,10 +64,11 @@ ITEM_TEXTURES=(
 # file of 1.5.0 (deploy/README.md, "Resource packs") changes these lines: the
 # scoreboards.json line keeps scoreboard_sidebar_score only and the hud_screen.json
 # line goes.
+FIELDS_JSON="$DIR/screens-pack/fields.json"
 UI_OVERRIDES=(
   "ui/scoreboards.json scoreboard scoreboard_sidebar_score,scoreboard_sidebar"
   "ui/hud_screen.json hud boss_name_panel"
-  "ui/server_form.json server_form custom_input,main_screen_content,riftal_router,riftal_btn_dark,riftal_btn_gold,riftal_wel_gold_content,riftal_wel_dark_content,riftal_wel_gold_button,riftal_wel_dark_button,riftal_welcome"
+  "ui/server_form.json server_form custom_input,main_screen_content,riftal_*"
 )
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
@@ -75,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((40 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((46 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -155,7 +156,12 @@ for n in pngs:
         clouds: (256, 256),
         "textures/ui/riftal_bg_pit.png": (256, 144),
         "textures/ui/riftal_shade_up.png": (1, 32),
-    }.get(n, (12, 12) if n.startswith("textures/ui/riftal_btn_") else (16, 16))
+        "textures/ui/riftal_window_fade.png": (1, 32),
+        "textures/ui/riftal_window.png": (70, 94),
+        "textures/ui/riftal_frame.png": (24, 24),
+        "textures/ui/riftal_close.png": (20, 20),
+        "textures/ui/riftal_close_focus.png": (20, 20),
+    }.get(n, (12, 12) if n.startswith("textures/ui/riftal_") else (16, 16))
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
     elif struct.unpack(">II", head[16:24]) != want:
@@ -232,12 +238,14 @@ esac
 # every other title, and the tests it holds are exactly the screens' own.
 # $1 pack. Prints ok, or what is wrong.
 ui_check() {
-"$py" -I - "$1" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
+"$py" -I - "$1" "$FIELDS_JSON" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
+fields = json.load(open(sys.argv[2]))
+edges = {f[end] for f in fields["fields"] for end in ("start", "end")}
 names = set(z.namelist())
 bad = []
-want = {line.split()[0] for line in sys.argv[2:]}
+want = {line.split()[0] for line in sys.argv[3:]}
 held = {n for n in names if n.startswith("ui/")}
 if held != want:
     bad.append("ui/ holds %s, not %s" % (sorted(held), sorted(want)))
@@ -249,7 +257,7 @@ def find(node, key):
         return [hit for v in node for hit in find(v, key)]
     return []
 
-for line in sys.argv[2:]:
+for line in sys.argv[3:]:
     name, namespace, keys = line.split()
     if name not in names:
         bad.append(name + " is missing")
@@ -262,7 +270,9 @@ for line in sys.argv[2:]:
     if doc.get("namespace") != namespace:
         bad.append("%s namespace is %r, not %r" % (name, doc.get("namespace"), namespace))
     controls = {k.split("@")[0] for k in doc} - {"namespace"}
-    if controls != set(keys.split(",")):
+    named = {k for k in keys.split(",") if not k.endswith("*")}
+    prefixes = tuple(k[:-1] for k in keys.split(",") if k.endswith("*"))
+    if not named <= controls or not all(c in named or c.startswith(prefixes) for c in controls):
         bad.append("%s defines %s, not %s" % (name, sorted(controls), sorted(keys.split(","))))
     if name == "ui/scoreboards.json":
         if doc.get("scoreboard_sidebar_score") != {"visible": False}:
@@ -313,11 +323,11 @@ for line in sys.argv[2:]:
                     bad.append("%s has %d visibility tests, not 1" % (key, len(tests)))
                     continue
                 exact = re.fullmatch(r"\(#title_text = '([^']+)'\)", tests[0])
-                marked = re.fullmatch(r"\(not \(\(#title_text - '([^']+)'\) = #title_text\)\)", tests[0])
+                marked = re.fullmatch(r"\(not (\(+#title_text(?: - '[^']+'\))+ = #title_text\))\)", tests[0])
                 if exact:
                     claimed.append("(not (#title_text = '%s'))" % exact.group(1))
                 elif marked:
-                    claimed.append("((#title_text - '%s') = #title_text)" % marked.group(1))
+                    claimed.append(marked.group(1))
                 else:
                     bad.append("%s claims its title with a test of no known shape: %s" % (key, tests[0]))
         if sorted(guarded) != sorted(claimed):
@@ -348,6 +358,29 @@ for line in sys.argv[2:]:
                     unsafe(v)
 
         unsafe(doc)
+
+        # The client fills in no variable inside an array or a control's name,
+        # and it reads each field of a tile's text by a cut at a boundary that
+        # riftal-infra's fields.json and the sending side both name.
+        def variables(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if "$" in k and not k.startswith("$"):
+                        bad.append("the control name %s holds a variable" % k)
+                    variables(v)
+            elif isinstance(node, list):
+                for v in node:
+                    if isinstance(v, str) and "$" in v:
+                        bad.append("an array holds the variable %s" % v)
+                    variables(v)
+
+        variables(doc)
+        text = z.read(name).decode()
+        for cut in sorted({int(n) for n in re.findall(r"'%\.(\d+)s'", text)} - edges):
+            bad.append("a cut of %d bytes is not a field boundary of fields.json" % cut)
+        defined = {k.split("@")[0] for k in doc}
+        for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
+            bad.append("server_form.%s is named but not defined" % ref)
     for ref in sorted(set(re.findall(r"textures/ui/riftal_[A-Za-z0-9_]+", z.read(name).decode()))):
         if ref + ".png" not in names:
             bad.append("%s names %s, which the pack lacks" % (name, ref))
@@ -405,6 +438,22 @@ rebuilt="$(rebuild_check "$SRC/riftal_items_RP.mcpack")"
 case "$rebuilt" in
   "ok "*) pass "riftal_items_RP.mcpack is what images/screens-pack/build.py makes at its own version (${rebuilt#ok })" ;;
   *) fail "riftal_items_RP.mcpack differs from images/screens-pack/build.py: $rebuilt" ;;
+esac
+
+# fields.json is what fields.py prints, so the sending side's tests and the pack
+# read one table. $1 the file. Prints ok, or what differs.
+fields_check() {
+  if diff <("$py" -I "$DIR/screens-pack/fields.py") "$1" >/dev/null; then
+    echo "ok $(wc -l <"$1" | tr -d ' ') lines"
+  else
+    echo "$(basename "$1") differs from what screens-pack/fields.py prints"
+  fi
+}
+
+out="$(fields_check "$FIELDS_JSON")"
+case "$out" in
+  "ok "*) pass "fields.json is what screens-pack/fields.py prints (${out#ok })" ;;
+  *) fail "$out" ;;
 esac
 
 # The logo is Bone and Lantern over the picture's sky, so it reads only while the
@@ -735,7 +784,10 @@ def with_guard(expr):
     doc = json.loads(json.dumps(form))
     panel = doc["riftal_router"]["controls"][0]["keep_0"]
     if expr is None:
-        panel["bindings"] = []
+        node = panel
+        while node is not None:
+            node["bindings"] = []
+            node = next((v for c in node["controls"] for k, v in c.items() if k.startswith("keep_")), None)
     else:
         panel["bindings"][1]["source_property_name"] = expr
     return json.dumps(doc).encode()
@@ -748,6 +800,14 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-open.mcpack",
         {"ui/server_form.json": with_guard(None)})
 
 items = zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack")
+raw = items.read("ui/server_form.json")
+for name, old, new in (
+        ("ui-cut", b"%.12s", b"%.13s"),
+        ("ui-name", b'"riftal_t0@server_form.riftal_tap_tile"', b'"riftal_t$i@server_form.riftal_tap_tile"'),
+        ("ui-array", b'"size":[246,32]', b'"size":["$w",32]'),
+        ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"')):
+    assert old in raw, old
+    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
         {"textures/ui/riftal_btn_dark.png": items.read("textures/ui/riftal_btn_gold.png")})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/dim-shade.mcpack",
@@ -795,7 +855,11 @@ fi
 
 for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a not around the list form test" \
             "ui-orphan.mcpack|Other|a layout that hides the list form for a title no screen claims" \
-            "ui-open.mcpack|guarded by []|a layout that never hides the list form under a screen"; do
+            "ui-open.mcpack|guarded by []|a layout that never hides the list form under a screen" \
+            "ui-cut.mcpack|a cut of 13 bytes is not a field boundary|a cut of a tile's text off every field boundary" \
+            "ui-name.mcpack|riftal_t\$i@server_form.riftal_tap_tile holds a variable|a variable in a control's name" \
+            "ui-array.mcpack|an array holds the variable \$w|a variable inside an array" \
+            "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"
   case "$out" in
@@ -804,6 +868,15 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
     *) fail "the ui check refused $what without saying '$want': $out" ;;
   esac
 done
+
+mkdir -p "$work/fields"
+sed 's/"end": 250/"end": 251/' "$FIELDS_JSON" >"$work/fields/fields.json"
+out="$(fields_check "$work/fields/fields.json")"
+case "$out" in
+  "ok "*) fail "the fields check passed a table that differs from fields.py" ;;
+  *"differs from what screens-pack/fields.py prints"*) pass "the fields check refuses a table that differs from fields.py, saying 'differs from what screens-pack/fields.py prints'" ;;
+  *) fail "the fields check refused a drifted table without saying why: $out" ;;
+esac
 
 out="$(logo_check "$fix/dim-shade.mcpack")"
 case "$out" in

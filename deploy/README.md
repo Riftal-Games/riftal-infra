@@ -1177,6 +1177,17 @@ member, so a layout or a texture is never edited by hand. The client keeps a pac
 by uuid and version, so a changed pack always takes a new version. A pack
 built only to be looked at in a client takes a 9.x version, which no release
 will use, so a client that cached it never mistakes it for a release.
+A form whose title starts with the invisible mark `§r§2§r` is the auction house
+page (listings), and one that starts with `§r§3§r` is the buy orders page; both
+are drawn by `images/screens-pack/auction.py` in one layout, with the captions
+that differ chosen by the title (`docs/design/screens.md` in riftal-pm, 2.2). Every
+fact a tile or the details box shows is cut out of the button's text by the
+widths in `images/screens-pack/fields.py`, which prints `fields.json`: the sending
+side's tests read that file, and the self-test refuses one that differs from what
+`fields.py` prints, a cut of a tile's text off a field boundary, a variable inside
+an array or a control's name (the client fills in none) and a reference to a
+control the layout lacks. The page is 422 x 224 at most, with 25 tiles a page and
+one literal cell, details box and navigation button for each index.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
