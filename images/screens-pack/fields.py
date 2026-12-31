@@ -24,7 +24,19 @@ HEADER = [
     {"name": "box", "mark": "0", "bytes": 169},
 ]
 
-TITLE_MARKS = {"2": "Auction house", "3": "Players want"}
+TITLE_MARKS = {"2": "Auction house", "3": "Auction house"}
+
+# The buttons of a form come in this order and the layout reads each button at
+# its place in it: at most `tiles_at_most` tiles, then go back when there is a
+# page before, then see more (only after a full page of tiles), then the tabs.
+PAGE = 25
+TABS = 3
+BUTTON_ORDER = {
+    "order": ["tiles", "go_back", "see_more", "tabs"],
+    "tiles_at_most": PAGE,
+    "see_more_only_after_tiles": PAGE,
+    "tabs": TABS,
+}
 BUTTON_MARKS = {
     "1": "a tile",
     "2": "go back",
@@ -79,6 +91,7 @@ def table():
         "header_bytes": HEADER_END,
         "fields": fields,
         "title_marks": {m: {"title": t, "tag_width": tag_width(m)} for m, t in TITLE_MARKS.items()},
+        "button_order": BUTTON_ORDER,
         "button_marks": BUTTON_MARKS,
         "body_lines": BODY_LINES,
     }

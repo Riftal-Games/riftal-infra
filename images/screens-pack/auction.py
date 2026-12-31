@@ -28,7 +28,8 @@ TILE, BAR, END, OWN, TAB, DRAWN, POOR, ON = (M(c) for c in "12345678")
 SELLER, BOXED = M("9"), M("0")
 
 CELL = (49, 58)
-COLS, ROWS = 5, 5
+COLS = 5
+ROWS = fields.PAGE // COLS
 SPAN = fields.offsets()
 PANEL_MAX = [422, 224]
 COIN, PURSE = (0, 0), (6, 0)

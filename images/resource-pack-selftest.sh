@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((46 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((47 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -378,6 +378,30 @@ for line in sys.argv[3:]:
         text = z.read(name).decode()
         for cut in sorted({int(n) for n in re.findall(r"'%\.(\d+)s'", text)} - edges):
             bad.append("a cut of %d bytes is not a field boundary of fields.json" % cut)
+        order = fields["button_order"]
+        top = order["tiles_at_most"]
+        expect = {"cell": set(range(top)), "box": set(range(top)), "bar": set(range(top + 1)),
+                  "end": {order["see_more_only_after_tiles"], order["see_more_only_after_tiles"] + 1}}
+
+        def indexed(node, seen):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    m = re.fullmatch(r"(cell|box|bar|end)(\d+)@server_form\.[A-Za-z0-9_]+", k)
+                    if m and isinstance(v, dict):
+                        if v.get("collection_index") != int(m.group(2)):
+                            bad.append("%s sits at collection index %s" % (k, v.get("collection_index")))
+                        seen.setdefault(m.group(1), set()).add(int(m.group(2)))
+                    indexed(v, seen)
+            elif isinstance(node, list):
+                for v in node:
+                    indexed(v, seen)
+            return seen
+
+        if "riftal_auction" in doc:
+            seen = indexed(doc, {})
+            for kind, want_at in sorted(expect.items()):
+                if seen.get(kind, set()) != want_at:
+                    bad.append("the %s controls sit at indexes %s, not %s as button_order in fields.json says" % (kind, sorted(seen.get(kind, set())), sorted(want_at)))
         defined = {k.split("@")[0] for k in doc}
         for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
             bad.append("server_form.%s is named but not defined" % ref)
@@ -805,7 +829,8 @@ for name, old, new in (
         ("ui-cut", b"%.12s", b"%.13s"),
         ("ui-name", b'"riftal_t0@server_form.riftal_tap_tile"', b'"riftal_t$i@server_form.riftal_tap_tile"'),
         ("ui-array", b'"size":[246,32]', b'"size":["$w",32]'),
-        ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"')):
+        ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"'),
+        ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4')):
     assert old in raw, old
     variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
@@ -859,7 +884,8 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-cut.mcpack|a cut of 13 bytes is not a field boundary|a cut of a tile's text off every field boundary" \
             "ui-name.mcpack|riftal_t\$i@server_form.riftal_tap_tile holds a variable|a variable in a control's name" \
             "ui-array.mcpack|an array holds the variable \$w|a variable inside an array" \
-            "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks"; do
+            "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks" \
+            "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"
   case "$out" in

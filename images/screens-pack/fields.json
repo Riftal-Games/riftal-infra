@@ -59,9 +59,20 @@
       "tag_width": 112
     },
     "3": {
-      "title": "Players want",
-      "tag_width": 107
+      "title": "Auction house",
+      "tag_width": 112
     }
+  },
+  "button_order": {
+    "order": [
+      "tiles",
+      "go_back",
+      "see_more",
+      "tabs"
+    ],
+    "tiles_at_most": 25,
+    "see_more_only_after_tiles": 25,
+    "tabs": 3
   },
   "button_marks": {
     "1": "a tile",

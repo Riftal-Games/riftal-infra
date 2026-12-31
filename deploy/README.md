@@ -1186,8 +1186,13 @@ widths in `images/screens-pack/fields.py`, which prints `fields.json`: the sendi
 side's tests read that file, and the self-test refuses one that differs from what
 `fields.py` prints, a cut of a tile's text off a field boundary, a variable inside
 an array or a control's name (the client fills in none) and a reference to a
-control the layout lacks. The page is 422 x 224 at most, with 25 tiles a page and
-one literal cell, details box and navigation button for each index.
+control the layout lacks. The page is 422 x 224 at most, with 25 tiles a page.
+The buttons of a form come in one order, which `fields.json` prints as
+`button_order`: at most 25 tiles, then Go back when there is a page before, then
+See more only after a full page of 25, then the three tabs. The client fills in
+no variable in a control's name, so the layout holds one literal cell, details
+box and navigation button for each index that order allows, and the self-test
+refuses a layout whose indexes differ from it.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
