@@ -34,6 +34,8 @@ SPAN = fields.offsets()
 PANEL_MAX = [422, 224]
 COIN, PURSE = (0, 0), (6, 0)
 HINT = "Pick an item to see what it does and buy it."
+HINT_ORDERS = "Pick an item to see who wants it and sell yours."
+TILE_W = 46
 NAV = (76, 32)
 
 
@@ -73,10 +75,6 @@ AUX = "(((%s - '%s') - 'i') * 1)" % (cut("i"), FILL)
 REST = "(%s - %s)" % (BTN, pre(fields.HEADER_END))
 BTEXT = kit.BUTTON_TEXT
 DETAILS = kit.BUTTON_DETAILS
-
-
-def own_note(command):
-    return "(('%sTake it back: /ah %s ') + %s)" % (LEAD, command, LEFT)
 
 
 ICON_BINDINGS = [
@@ -139,9 +137,20 @@ def value(y, expr, target, layer=5, color=WHITE, extra=None):
     return label(target, (68, y, "100% - 76px", 10), layer, color, "right", bindings)
 
 
-def own_label(command):
-    return {"type": "label", "text": "#own", "layer": 5, "color": ASH, **box(8, "100% - 34px", "100% - 16px", 30),
-            "bindings": [BTEXT, view(has(BTN, OWN)), view(own_note(command), "#own")]}
+def own_group(command):
+    """Where the gold button would be: the words in Ash, then the command in white and the number.
+
+    The client drops a literal joined to a field with +, so each piece is its own control.
+    """
+    return {"type": "panel", "layer": 5, **box(8, "100% - 34px", "100% - 16px", 30),
+            "bindings": [BTEXT, view(has(BTN, OWN))], "controls": [
+                {"words": label("Take it back:", (0, 0, "100%", 10), 5, ASH)},
+                {"row": {"type": "stack_panel", "orientation": "horizontal", "layer": 5, "size": ["100%c", 10], **TOP,
+                         "offset": [0, 12], "controls": [
+                             {"command": {"type": "label", "text": command, "color": WHITE, "size": ["default", 10]}},
+                             {"gap": {"type": "panel", "size": [4, 10]}},
+                             {"number": {"type": "label", "text": "#l", "color": WHITE, "size": ["default", 10],
+                                         "bindings": [BTEXT, view(LEFT, "#l")]}}]}}]}
 
 
 def details_rows(order):
@@ -159,7 +168,7 @@ def details_rows(order):
     if order:
         rows += [{"have": value(y["have"], COUNT, "#n")},
                  {"sell@server_form.riftal_sell_button": {**box(8, "100% - 34px", "100% - 16px", 30), "layer": 5}},
-                 {"own": own_label("cancelorder")}]
+                 {"own": own_group("/ah cancelorder")}]
         return rows
     plain = both(lacks(BTN, POOR), lacks(BTN, OWN))
     rows += [
@@ -176,7 +185,7 @@ def details_rows(order):
                              {"gap": {"type": "panel", "size": [4, 10]}},
                              {"amount": {"type": "label", "text": "#l", "color": RED, "size": ["default", 10],
                                          "bindings": [BTEXT, view(LEFT, "#l")]}}]}},
-        {"own": own_label("cancel")},
+        {"own": own_group("/ah cancel")},
     ]
     return rows
 
@@ -288,7 +297,7 @@ def list_and_boxes(doc):
             nav.append({"bar%d@server_form.riftal_bar_button" % i: {"collection_index": i, "offset": [0, row]}})
         if i >= COLS * ROWS:
             nav.append({"end%d@server_form.riftal_end_button" % i: {
-                "collection_index": i, "offset": [COLS * CELL[0] - NAV[0], foot]}})
+                "collection_index": i, "offset": [(COLS - 1) * CELL[0] + TILE_W - NAV[0], foot]}})
     width, height = COLS * CELL[0], foot + NAV[1]
     doc["riftal_auction_list"] = {"type": "panel", "size": [width, height], **TOP, "controls": [
         {"cells": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": cells}},
@@ -316,7 +325,10 @@ def controls(doc):
             {"window": kit.scroller((12, 54, "100% - 170px", "100% - 66px"), "server_form.riftal_auction_list")},
             {"sentence": line_of((16, 128, "100% - 178px", 10), 3, ASH, "center", 5)},
             {"empty_edge": image("textures/ui/riftal_edge", 2, ("100% - 152px", 24, 140, "100% - 36px"))},
-            {"empty": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center", size=[124, "default"])},
+            {"empty_listing": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
+                                    [kit.TITLE, view(has("#title_text", LISTING))], size=[124, "default"])},
+            {"empty_orders": label(HINT_ORDERS, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
+                                   [kit.TITLE, view(has("#title_text", ORDERS))], size=[124, "default"])},
             {"details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
                          **box("100% - 152px", 24, 140, "100% - 36px"), "controls": boxes}},
         ]}
