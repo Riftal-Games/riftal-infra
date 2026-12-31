@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Rebuilds the form screens inside riftal_items_RP.mcpack.
 
-Usage: build.py <pack> <version>      for example: build.py riftal_items_RP.mcpack 1.7.0
+Usage: build.py <pack> <version> [--columns grid|<n>]
+       for example: build.py riftal_items_RP.mcpack 1.7.0
 
 Opens the pack, writes the art of every screen and ui/server_form.json, sets the
 header and module versions to <version>, writes the pack back with its members
@@ -19,6 +20,11 @@ The form's title picks the screen. ("equals", "Riftal") claims the title
 exactly; ("marked", [codes]) claims every title that holds one of the title marks
 of fields.py. Every other title reaches the client's own list form, which the
 router hides only for the titles a screen claims.
+
+--columns sets how the auction page lays out its tiles. "grid", the default and
+what the committed pack is built with, lets the client's grid take as many columns
+as the pane holds. A number is that many columns at every width, each cell and
+button at its own literal offset; the self-test's width check refuses such a pack.
 """
 import hashlib
 import json
@@ -84,7 +90,8 @@ def form():
     return (json.dumps(doc, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
 
 
-def build(pack, version):
+def build(pack, version, columns="grid"):
+    auction.COLUMNS = columns
     with zipfile.ZipFile(pack) as z:
         files = {i.filename: z.read(i.filename) for i in z.infolist() if not i.is_dir()}
     art = {}
@@ -110,11 +117,12 @@ def build(pack, version):
 
 
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) not in (3, 5) or (len(argv) == 5 and argv[3] != "--columns"):
         sys.stderr.write(__doc__)
         return 2
     pack = argv[1]
-    build(pack, [int(part) for part in argv[2].split(".")])
+    columns = "grid" if len(argv) == 3 or argv[4] == "grid" else int(argv[4])
+    build(pack, [int(part) for part in argv[2].split(".")], columns)
     with open(pack, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
     with open(pack + ".sha256", "w") as f:

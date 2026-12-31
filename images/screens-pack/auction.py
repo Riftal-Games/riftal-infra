@@ -24,8 +24,11 @@ SELLER, BOXED = M("9"), M("0")
 EMPTY = M(next(iter(fields.TITLE_FLAGS)))
 
 CELL = (49, 58)
-COLS = 5
-ROWS = fields.PAGE // COLS
+# "grid": the tiles are a grid that takes as many columns as the pane holds. A number is
+# that many columns at any width, with every cell and button at its own literal offset.
+COLUMNS = "grid"
+FULL_COLS = 5
+FULL_PAGE = fields.PAGE // FULL_COLS * CELL[1]
 SPAN = fields.offsets()
 PANEL_MAX = [422, 224]
 COIN, PURSE = (0, 0), (6, 0)
@@ -206,25 +209,45 @@ def tiles(doc):
 def list_and_boxes(doc):
     """Cells and boxes are literal, one per button index. A tile sits at its own index; the nav buttons follow
     the tiles, so one at index n goes in the row under the n tiles before it."""
+    cols = COLUMNS if isinstance(COLUMNS, int) else FULL_COLS
     cells, boxes, nav = [], [], []
-    for i in range(COLS * ROWS):
-        cells.append({"cell%d@server_form.riftal_cell" % i: {
-            "collection_index": i, "offset": [(i % COLS) * CELL[0], (i // COLS) * CELL[1]],
-            "controls": [{"riftal_t%d@server_form.riftal_tap_tile" % i: {
-                "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]}})
+    for i in range(fields.PAGE):
+        cell = {"collection_index": i}
+        if isinstance(COLUMNS, int):
+            cell["offset"] = [(i % cols) * CELL[0], (i // cols) * CELL[1]]
+        cell["controls"] = [{"riftal_t%d@server_form.riftal_tap_tile" % i: {
+            "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]
+        if not isinstance(COLUMNS, int):
+            # A cell with no tile takes no place in the grid.
+            cell["bindings"] = [kit.BUTTON_TEXT, view(has(BTN, TILE))]
+        cells.append({"cell%d@server_form.riftal_cell" % i: cell})
         boxes.append({"box%d@server_form.riftal_box" % i: {"collection_index": i, "bindings": [kit.follows("riftal_t%d" % i)]}})
-    foot = ROWS * CELL[1]
-    for i in range(COLS * ROWS + 2):
-        row = -(-i // COLS) * CELL[1]
-        if i <= COLS * ROWS:
-            nav.append({"bar%d@server_form.riftal_bar_button" % i: {"collection_index": i, "offset": [0, row]}})
-        if i >= COLS * ROWS:
-            nav.append({"end%d@server_form.riftal_end_button" % i: {
-                "collection_index": i, "offset": [(COLS - 1) * CELL[0] + TILE_W - NAV[0], foot]}})
-    width, height = COLS * CELL[0], foot + NAV[1]
-    doc["riftal_auction_list"] = {"type": "panel", "size": [width, height], **TOP, "controls": [
-        {"cells": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": cells}},
-        {"nav": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": nav}}]}
+    for i in range(fields.PAGE + 2):
+        if isinstance(COLUMNS, int):
+            row = -(-i // cols) * CELL[1]
+            foot = -(-fields.PAGE // cols) * CELL[1]
+            bar, end = {"offset": [0, row]}, {"offset": [(cols - 1) * CELL[0] + TILE_W - NAV[0], foot]}
+        else:
+            # Each button is at most 76 wide, and narrower when the pane holds less than two of them.
+            fit = {"size": ["50% - 5px", NAV[1]], "max_size": list(NAV)}
+            bar = fit
+            end = {**fit, "anchor_from": "top_right", "anchor_to": "top_right", "offset": [-6, 0]}
+        if i <= fields.PAGE:
+            nav.append({"bar%d@server_form.riftal_bar_button" % i: {"collection_index": i, **bar}})
+        if i >= fields.PAGE:
+            nav.append({"end%d@server_form.riftal_end_button" % i: {"collection_index": i, **end}})
+    if isinstance(COLUMNS, int):
+        width, height = cols * CELL[0], -(-fields.PAGE // cols) * CELL[1] + NAV[1]
+        doc["riftal_auction_list"] = {"type": "panel", "size": [width, height], **TOP, "controls": [
+            {"cells": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": cells}},
+            {"nav": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": nav}}]}
+    else:
+        # The list is as tall as its rows and page buttons, and never shorter than a full page of five columns.
+        doc["riftal_auction_list"] = {
+            "type": "stack_panel", "orientation": "vertical", "collection_name": kit.FORM,
+            "size": ["100%", "100%c"], "min_size": [0, FULL_PAGE + NAV[1]], **TOP, "controls": [
+                {"tiles": {"type": "grid", "grid_rescaling_type": "horizontal", "size": ["100%", "default"], **TOP, "controls": cells}},
+                {"nav": {"type": "panel", "size": ["100%", NAV[1]], **TOP, "controls": nav}}]}
     return boxes
 
 

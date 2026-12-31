@@ -27,7 +27,8 @@ BTN, BTEXT, DETAILS = kit.BTN, kit.BUTTON_TEXT, kit.BUTTON_DETAILS
 
 SPAN = {**fields.offsets(), **fields.offsets(fields.RUNE_HEADER, fields.HEADER_END)}
 TABLET = (12, 0)
-ROW_SIZE = (244, 36)
+# A row is the list's pane less the 4 pixels that keep it off the scroll bar: 244 at the full panel.
+ROW_FIT = ["100% - 4px", 36]
 PITCH = 38
 PANEL_MAX = [422, 224]
 HINT = "Pick what to put it on."
@@ -47,21 +48,30 @@ def textures():
     return kit.item_page_textures()
 
 
+def line(where, layer, color, align, expr, target):
+    """One line of a row, clipped to its box: on a narrow row a long text is cut, never wrapped over the next line."""
+    return {"type": "panel", "clips_children": True, "layer": layer, **box(*where), "controls": [{"text": label(
+        target, (0, 0, "100%", 10), 1, color, align, [BTEXT, view(expr, target)])}]}
+
+
 def row_lines(small):
-    """A row, 244 x 36: the thing, its name, where it is and the rune it holds."""
+    """A row, the pane wide and 36 high: the thing, its name, where it is and the rune it holds.
+
+    The name ends 8 pixels short of the row's end and so does the rune held, right aligned.
+    """
     return [
         {"icon": {"type": "image", "layer": 3, **box(4, 2, 32, 32), "bindings": kit.flat_icon()}},
         {"drawn": kit.drawn_icon((4, 2, 32, 32), 3, THING)},
-        {"name": label("#nm", (44, 7, 192, 10), 4, WHITE, bindings=[BTEXT, view(THING_NAME, "#nm")])},
-        {"where": label("#wh", (44, 19, 96, 10), 4, small, bindings=[BTEXT, view(WHERE, "#wh")])},
-        {"has": label("#hs", (48, 19, 188, 10), 5, small, "right", [BTEXT, view(HAS, "#hs")])},
+        {"name": line((44, 7, "100% - 52px", 10), 4, WHITE, "left", THING_NAME, "#nm")},
+        {"where": {**line((44, 19, "100% - 52px", 10), 4, small, "left", WHERE, "#wh"), "max_size": [96, 10]}},
+        {"has": line((48, 19, "100% - 56px", 10), 5, small, "right", HAS, "#hs")},
     ]
 
 
 def row_state(doc, name, plate, small):
     doc[name] = {"type": "panel", "size": ["100%", "100%"], "controls": [
-        {"plate": image("textures/ui/" + plate, 1, (0, 0, *ROW_SIZE))},
-        {"content": {"type": "panel", "layer": 2, "size": list(ROW_SIZE), **TOP, "controls": row_lines(small)}}]}
+        {"plate": image("textures/ui/" + plate, 1, (0, 0, "100%", ROW_FIT[1]))},
+        {"content": {"type": "panel", "layer": 2, "size": ["100%", ROW_FIT[1]], **TOP, "controls": row_lines(small)}}]}
 
 
 def rows(doc):
@@ -77,11 +87,11 @@ def rows(doc):
         "$unchecked_hover_control": "server_form.riftal_rune_off_hover", "$checked_hover_control": "server_form.riftal_rune_on_hover",
         "$unchecked_locked_control": "server_form.riftal_rune_off", "$unchecked_locked_hover_control": "server_form.riftal_rune_off_hover",
         "$checked_locked_control": "server_form.riftal_rune_on", "$checked_locked_hover_control": "server_form.riftal_rune_on_hover",
-        "size": list(ROW_SIZE), **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
+        "size": ROW_FIT, **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
         "bindings": [DETAILS, BTEXT, view(has(BTN, ROW))]}
     # The first row stands 36 high and each later one 38, so n rows are 38n - 2 tall and five fill the list.
-    doc["riftal_rune_cell0"] = {"type": "panel", "size": list(ROW_SIZE), **TOP}
-    doc["riftal_rune_cell"] = {"type": "panel", "size": [ROW_SIZE[0], PITCH], **TOP}
+    doc["riftal_rune_cell0"] = {"type": "panel", "size": ["100%", ROW_FIT[1]], **TOP}
+    doc["riftal_rune_cell"] = {"type": "panel", "size": ["100%", PITCH], **TOP}
 
 
 def list_and_boxes(doc):
@@ -94,7 +104,7 @@ def list_and_boxes(doc):
         boxes.append({"rbox%d@server_form.riftal_rune_box" % i: {
             "collection_index": i, "bindings": [kit.follows("riftal_r%d" % i)]}})
     doc["riftal_rune_list"] = {"type": "stack_panel", "orientation": "vertical", "collection_name": kit.FORM,
-                               "size": [ROW_SIZE[0], "100%c"], **TOP, "controls": cells}
+                               "size": ["100%", "100%c"], **TOP, "controls": cells}
     return boxes
 
 
