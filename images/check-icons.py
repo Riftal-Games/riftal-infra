@@ -35,14 +35,13 @@ def png_size(data):
 
 
 def read_png(data):
-    """(width, height, RGBA bytes) of a non-interlaced png: 8-bit RGB or RGBA, or indexed at 1, 2, 4 or 8 bits."""
+    """(width, height, RGBA bytes) of an 8-bit, non-interlaced RGB, RGBA or indexed png."""
     width, height = png_size(data)
     depth, colour, _, _, interlace = struct.unpack(">BBBBB", data[24:29])
-    if colour not in (2, 3, 6) or interlace or depth != 8 and not (colour == 3 and depth in (1, 2, 4)):
-        raise ValueError("only 8-bit RGB or RGBA, or indexed, not interlaced, is read")
+    if depth != 8 or colour not in (2, 3, 6) or interlace:
+        raise ValueError("only 8-bit RGB, RGBA or indexed, not interlaced, is read")
     channels = {2: 3, 3: 1, 6: 4}[colour]
-    stride = (width * channels * depth + 7) // 8
-    step = max(1, channels * depth // 8)
+    stride = width * channels
     raw = zlib.decompress(b"".join(body for kind, body in _chunks(data) if kind == b"IDAT"))
     if len(raw) != height * (stride + 1):
         raise ValueError("the pixel data has the wrong length")
@@ -53,20 +52,20 @@ def read_png(data):
         if kind == 0:
             pass
         elif kind == 1:
-            for i in range(step, stride):
-                row[i] = (row[i] + row[i - step]) & 255
+            for i in range(channels, stride):
+                row[i] = (row[i] + row[i - channels]) & 255
         elif kind == 2:
             for i in range(stride):
                 row[i] = (row[i] + above[i]) & 255
         elif kind == 3:
             for i in range(stride):
-                left = row[i - step] if i >= step else 0
+                left = row[i - channels] if i >= channels else 0
                 row[i] = (row[i] + (left + above[i]) // 2) & 255
         elif kind == 4:
             for i in range(stride):
-                a = row[i - step] if i >= step else 0
+                a = row[i - channels] if i >= channels else 0
                 b = above[i]
-                c = above[i - step] if i >= step else 0
+                c = above[i - channels] if i >= channels else 0
                 p = a + b - c
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 nearest = a if pa <= pb and pa <= pc else b if pb <= pc else c
@@ -83,8 +82,7 @@ def read_png(data):
         palette = parts[b"PLTE"]
         alphas = parts.get(b"tRNS", b"")
         for row in rows:
-            indexes = row if depth == 8 else [(row[x * depth // 8] >> (8 - depth - x * depth % 8)) & ((1 << depth) - 1) for x in range(width)]
-            for index in indexes:
+            for index in row:
                 rgba += palette[index * 3:index * 3 + 3] + bytes([alphas[index] if index < len(alphas) else 255])
         return width, height, bytes(rgba)
     for row in rows:
