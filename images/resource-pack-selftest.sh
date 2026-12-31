@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((52 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((55 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -209,7 +209,7 @@ except ValueError as err:
     sys.exit("not an 8-bit RGBA png: %s" % err)
 if (width, height) != (256, 256):
     sys.exit("not 256x256")
-used = set(range(0xE300, 0xE30C)) | set(range(0xE320, 0xE328))
+used = set(range(0xE300, 0xE30D)) | set(range(0xE320, 0xE328))
 bad = []
 for cell in range(256):
     top, left = cell // 16 * 16, cell % 16 * 16
@@ -242,7 +242,10 @@ ui_check() {
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 fields = json.load(open(sys.argv[2]))
-edges = {f[end] for f in fields["fields"] for end in ("start", "end")}
+rows = fields["fields"] + fields["rune_fields"]
+edges = {f[end] for f in rows for end in ("start", "end")}
+# A field that can hold its own letter is cut after the letter, by position.
+edges |= {f["start"] + 1 for f in rows if f["name"] in fields["cut_after_letter"]}
 names = set(z.namelist())
 bad = []
 want = {line.split()[0] for line in sys.argv[3:]}
@@ -474,11 +477,12 @@ for line in sys.argv[3:]:
         top = order["tiles_at_most"]
         expect = {"cell": set(range(top)), "box": set(range(top)), "bar": set(range(top + 1)),
                   "end": {order["see_more_only_after_tiles"], order["see_more_only_after_tiles"] + 1}}
+        rune_rows = set(range(fields["rune_rows_at_most"]))
 
         def indexed(node, seen):
             if isinstance(node, dict):
                 for k, v in node.items():
-                    m = re.fullmatch(r"(cell|box|bar|end)(\d+)@server_form\.[A-Za-z0-9_]+", k)
+                    m = re.fullmatch(r"(cell|box|bar|end|row|rbox)(\d+)@server_form\.[A-Za-z0-9_]+", k)
                     if m and isinstance(v, dict):
                         if v.get("collection_index") != int(m.group(2)):
                             bad.append("%s sits at collection index %s" % (k, v.get("collection_index")))
@@ -489,11 +493,21 @@ for line in sys.argv[3:]:
                     indexed(v, seen)
             return seen
 
-        if "riftal_auction" in doc:
-            seen = indexed(doc, {})
-            for kind, want_at in sorted(expect.items()):
-                if seen.get(kind, set()) != want_at:
-                    bad.append("the %s controls sit at indexes %s, not %s as button_order in fields.json says" % (kind, sorted(seen.get(kind, set())), sorted(want_at)))
+        seen = indexed(doc, {})
+        for screen, want in (("riftal_auction", expect), ("riftal_runes", {"row": rune_rows, "rbox": rune_rows})):
+            if screen in doc:
+                for kind, want_at in sorted(want.items()):
+                    if seen.get(kind, set()) != want_at:
+                        bad.append("the %s controls sit at indexes %s, not %s as fields.json says" % (kind, sorted(seen.get(kind, set())), sorted(want_at)))
+        # A details box that follows a toggle the form does not send stays
+        # visible, so each box, row cell and row toggle shows only for the row mark.
+        if "riftal_runes" in doc:
+            row_guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
+            for what, node in (("a rune details box", doc["riftal_rune_box"]["controls"][0]["body@server_form.riftal_rune_body"]),
+                               ("a rune row toggle", doc["riftal_rune_pick@common.toggle"]),
+                               ("a rune row cell", doc["riftal_rune_list"]["controls"][0]["row0@server_form.riftal_rune_cell0"])):
+                if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
+                    bad.append("%s is not guarded by the row mark" % what)
         defined = {k.split("@")[0] for k in doc}
         for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
             bad.append("server_form.%s is named but not defined" % ref)
@@ -934,6 +948,9 @@ def merge(controls):
     controls[0].update(controls.pop(1))
 
 
+doc = json.loads(raw)
+doc["riftal_rune_box"]["controls"][0]["body@server_form.riftal_rune_body"]["bindings"] = []
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-rune-guard.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
 structural("ui-unnamed", unname)
 structural("ui-two", merge)
 for name, old, new in (
@@ -943,6 +960,8 @@ for name, old, new in (
         ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"'),
         ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4'),
         ("ui-source", b'"source_control_name":"riftal_t3"', b'"source_control_name":"riftal_t99"'),
+        ("ui-rune-cut", b"%.390s", b"%.391s"),
+        ("ui-rune-index", b'"row3@server_form.riftal_rune_cell":{"collection_index":3', b'"row3@server_form.riftal_rune_cell":{"collection_index":4'),
         ("ui-plus", b"('\\u00a7r' + ", b"('Take it back: ' + "),
         ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a79\\u00a7r'")):
     assert old in raw, old
@@ -1002,6 +1021,9 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-unnamed.mcpack|is not an object with exactly one named control|a controls entry that is a bare control with no name" \
             "ui-two.mcpack|is not an object with exactly one named control|a controls entry that holds two controls" \
             "ui-flag.mcpack|a title test uses the mark 9, which fields.json does not list|a title test on a mark fields.json does not list" \
+            "ui-rune-cut.mcpack|a cut of 391 bytes is not a field boundary|a cut of a rune row's text off every field boundary" \
+            "ui-rune-index.mcpack|row3@server_form.riftal_rune_cell sits at collection index 4|a rune row whose index disagrees with its name" \
+            "ui-rune-guard.mcpack|a rune details box is not guarded by the row mark|a details box that no row mark guards" \
             "ui-plus.mcpack|an expression joins the literal 'Take it back: ' to a field with +|a literal joined to a field with +" \
             "ui-source.mcpack|names riftal_t99, which riftal_auction does not reach|a binding that names a control the screen lacks" \
             "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do

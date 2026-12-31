@@ -239,7 +239,7 @@ def controls(doc):
         "type": "panel", "size": ["100% - 8px", "100% - 24px"], "max_size": PANEL_MAX,
         "anchor_from": "center", "anchor_to": "center", "offset": [0, 4], "bindings": [kit.TITLE],
         "controls": kit.panel_parts() + [
-            kit.title_tag(M(code), title, fields.tag_width(code), PURSE, (EMPTY,)) for code, title in fields.TITLE_MARKS.items()
+            kit.title_tag(M(code), fields.TITLE_MARKS[code], fields.tag_width(code), PURSE, (EMPTY,)) for code in CLAIM[1]
         ] + [
             {"tabs": {"type": "stack_panel", "orientation": "horizontal", "layer": 7, **box(10, 20, 246, 32),
                       "factory": {"name": "buttons", "control_ids": {"button": "server_form.riftal_tab"}},

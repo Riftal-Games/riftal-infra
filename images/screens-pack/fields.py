@@ -24,7 +24,16 @@ HEADER = [
     {"name": "box", "mark": "0", "bytes": 169},
 ]
 
-TITLE_MARKS = {"2": "Auction house", "3": "Auction house"}
+# A rune row's text is the tile's header and four fields more; the button marks
+# of a row follow the last of them, and no text follows the marks.
+RUNE_HEADER = [
+    {"name": "n", "letter": "n", "bytes": 12},
+    {"name": "where", "mark": "9", "bytes": 24},
+    {"name": "has", "mark": "9", "bytes": 40},
+    {"name": "why", "mark": "9", "bytes": 64},
+]
+
+TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes"}
 
 # The buttons of a form come in this order and the layout reads each button at
 # its place in it: at most `tiles_at_most` tiles, then go back when there is a
@@ -40,16 +49,25 @@ BUTTON_ORDER = {
 # A flag mark follows the layout's own title mark when it is sent.
 TITLE_FLAGS = {"6": "the list has no tile; body line 3 is sent too"}
 BUTTON_MARKS = {
-    "1": "a tile",
+    "1": "a tile or a rune row",
     "2": "go back",
     "3": "see more",
     "4": "your own listing or order",
     "5": "a tab",
     "6": "the item number is present",
-    "7": "not enough coins",
+    "7": "not enough coins or levels",
     "8": "the tab in use",
+    "a": "runes only: the button says Upgrade rune",
+    "b": "runes only: the button says Refill rune",
+    "c": "runes only: the thing cannot take the rune, and the reason is in why",
 }
 BODY_LINES = {"1": "the coin and the balance", "2": "the balance alone", "3": "the sentence for an empty list"}
+RUNE_BODY_LINES = {"1": "the level count in words, not drawn", "2": "the number for You have", "3": "the first sentence of an empty list",
+                   "4": "the second sentence of an empty list"}
+RUNE_ROWS = 25
+# Fields whose value the pack cuts by position, skipping the letter, because the
+# value can hold the letter itself ("3 levels" in l); a subtraction would take that out too.
+AFTER_LETTER = ["l"]
 
 # The tag is the title's width in the client's font plus this much. The real
 # client drew "Auction house" with a 112 wide tag.
@@ -69,34 +87,40 @@ def tag_width(mark_code):
     return TAG_PAD + text_width(TITLE_MARKS[mark_code])
 
 
-def offsets():
-    """Each header field as (start, end) in bytes."""
-    out, at = {}, 0
-    for field in HEADER:
+def offsets(header=HEADER, at=0):
+    """Each field as (start, end) in bytes."""
+    out = {}
+    for field in header:
         out[field["name"]] = (at, at + field["bytes"])
         at += field["bytes"]
     return out
 
 
 HEADER_END = sum(f["bytes"] for f in HEADER)
+RUNE_END = HEADER_END + sum(f["bytes"] for f in RUNE_HEADER)
+
+
+def spanned(header, at):
+    spans = offsets(header, at)
+    return [{**field, "start": spans[field["name"]][0], "end": spans[field["name"]][1]} for field in header]
 
 
 def table():
-    spans = offsets()
-    fields = []
-    for field in HEADER:
-        start, end = spans[field["name"]]
-        fields.append({**field, "start": start, "end": end})
     return {
         "filler": FILLER,
         "mark_bytes": len(mark("0").encode()),
         "header_bytes": HEADER_END,
-        "fields": fields,
+        "fields": spanned(HEADER, 0),
+        "rune_header_bytes": RUNE_END,
+        "rune_fields": spanned(RUNE_HEADER, HEADER_END),
+        "rune_rows_at_most": RUNE_ROWS,
+        "cut_after_letter": AFTER_LETTER,
         "title_marks": {m: {"title": t, "tag_width": tag_width(m)} for m, t in TITLE_MARKS.items()},
         "title_flags": TITLE_FLAGS,
         "button_order": BUTTON_ORDER,
         "button_marks": BUTTON_MARKS,
         "body_lines": BODY_LINES,
+        "rune_body_lines": RUNE_BODY_LINES,
     }
 
 

@@ -33,9 +33,10 @@ sys.dont_write_bytecode = True
 import auction  # noqa: E402
 import fields  # noqa: E402
 import kit  # noqa: E402
+import runes  # noqa: E402
 import welcome  # noqa: E402
 
-SCREENS = [welcome, auction]
+SCREENS = [welcome, auction, runes]
 
 KEPT_ART = {"textures/ui/riftal_logo.png"}
 

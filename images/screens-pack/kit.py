@@ -287,9 +287,10 @@ def after_letter(span):
     """A field with the filler and its first byte, the letter, taken off by position.
 
     Subtracting the letter takes away every copy of it, so a value that holds the
-    letter itself, "3 levels" in the field `l`, would lose it.
+    letter itself, "3 levels" in the field `l`, would lose it. The text up to the
+    letter is taken out of the led text, so the reset stays in front of the value.
     """
-    return "(%s - '%s')" % (lead(cut((span[0] + 1, span[1]))), fields.FILLER)
+    return "((%s - %s) - '%s')" % (lead(pre(span[1])), pre(span[0] + 1), fields.FILLER)
 
 
 def item_number(span, letter):

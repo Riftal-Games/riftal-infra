@@ -53,6 +53,41 @@
       "end": 250
     }
   ],
+  "rune_header_bytes": 390,
+  "rune_fields": [
+    {
+      "name": "n",
+      "letter": "n",
+      "bytes": 12,
+      "start": 250,
+      "end": 262
+    },
+    {
+      "name": "where",
+      "mark": "9",
+      "bytes": 24,
+      "start": 262,
+      "end": 286
+    },
+    {
+      "name": "has",
+      "mark": "9",
+      "bytes": 40,
+      "start": 286,
+      "end": 326
+    },
+    {
+      "name": "why",
+      "mark": "9",
+      "bytes": 64,
+      "start": 326,
+      "end": 390
+    }
+  ],
+  "rune_rows_at_most": 25,
+  "cut_after_letter": [
+    "l"
+  ],
   "title_marks": {
     "2": {
       "title": "Auction house",
@@ -61,6 +96,10 @@
     "3": {
       "title": "Auction house",
       "tag_width": 112
+    },
+    "4": {
+      "title": "Runes",
+      "tag_width": 72
     }
   },
   "title_flags": {
@@ -78,18 +117,27 @@
     "tabs": 3
   },
   "button_marks": {
-    "1": "a tile",
+    "1": "a tile or a rune row",
     "2": "go back",
     "3": "see more",
     "4": "your own listing or order",
     "5": "a tab",
     "6": "the item number is present",
-    "7": "not enough coins",
-    "8": "the tab in use"
+    "7": "not enough coins or levels",
+    "8": "the tab in use",
+    "a": "runes only: the button says Upgrade rune",
+    "b": "runes only: the button says Refill rune",
+    "c": "runes only: the thing cannot take the rune, and the reason is in why"
   },
   "body_lines": {
     "1": "the coin and the balance",
     "2": "the balance alone",
     "3": "the sentence for an empty list"
+  },
+  "rune_body_lines": {
+    "1": "the level count in words, not drawn",
+    "2": "the number for You have",
+    "3": "the first sentence of an empty list",
+    "4": "the second sentence of an empty list"
   }
 }

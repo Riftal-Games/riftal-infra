@@ -1123,9 +1123,9 @@ The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo cube,
 and `riftal_items_RP.mcpack` holds the 19 item icons the server registers (spec 036, pictured in
 `docs/glyphs/items_contact.png`), the textures of the two ore blocks it
 retextures (spec 035), the icon glyphs the server's text uses
-(`font/glyph_E3.png`, U+E300 to E30B and E320 to E327, each inside rows 3 to 11
+(`font/glyph_E3.png`, U+E300 to E30C and E320 to E327, each inside rows 3 to 11
 and columns 0 to 8 of its cell, pictured with their code points in
-`docs/glyphs/glyph_E3_contact.png`), the sidebar override `ui/scoreboards.json`
+`docs/glyphs/glyph_E3_contact.png`, which stops at U+E30B), the sidebar override `ui/scoreboards.json`
 (a Pit panel, the logo slot, one rule line, the score column hidden) and the
 boss-bar override `ui/hud_screen.json` (a plate behind the goal line) and `ui/server_form.json`,
 which raises the client's text box in a form from 100 to 9,000 characters, under the
@@ -1196,6 +1196,19 @@ See more only after a full page of 25, then the three tabs. The client fills in
 no variable in a control's name, so the layout holds one literal cell, details
 box and navigation button for each index that order allows, and the self-test
 refuses a layout whose indexes differ from it.
+
+A form whose title starts with `§r§4§r` is the runes page
+(`images/screens-pack/runes.py`, `docs/design/screens.md` 2.3): rows on the
+left, the rune with its cost and one gold button on the right. A row's text is
+the tile's header and four fields more, `rune_fields` in `fields.json`, with the
+button marks starting at byte 390. A box under the rows' boxes reads the first
+button, so the rune, its cost and what you have show while nothing is chosen. The
+list's rows stand in a stack that skips a row the form does not send, so the
+list is as tall as its rows. The value of `l` can hold its own letter ("3 levels"),
+so the pack cuts it by position, `cut_after_letter` in `fields.json`; a
+subtraction would take the letters out of "levels". The self-test also refuses
+a rune row, cell or details box that is not guarded by the row mark. U+E30C is
+the runes tablet in the glyph page.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
