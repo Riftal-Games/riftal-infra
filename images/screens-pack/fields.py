@@ -37,6 +37,8 @@ BUTTON_ORDER = {
     "see_more_only_after_tiles": PAGE,
     "tabs": TABS,
 }
+# A flag mark follows the layout's own title mark when it is sent.
+TITLE_FLAGS = {"6": "the list has no tile; body line 3 is sent too"}
 BUTTON_MARKS = {
     "1": "a tile",
     "2": "go back",
@@ -91,6 +93,7 @@ def table():
         "header_bytes": HEADER_END,
         "fields": fields,
         "title_marks": {m: {"title": t, "tag_width": tag_width(m)} for m, t in TITLE_MARKS.items()},
+        "title_flags": TITLE_FLAGS,
         "button_order": BUTTON_ORDER,
         "button_marks": BUTTON_MARKS,
         "body_lines": BODY_LINES,

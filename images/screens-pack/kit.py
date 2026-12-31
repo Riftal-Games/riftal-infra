@@ -254,14 +254,14 @@ def panel_parts(balance_line=True):
     return parts + [{"close@server_form.riftal_close": {}}]
 
 
-def title_tag(mark, text, width, icon_cell):
+def title_tag(mark, text, width, icon_cell, also=()):
     """The title's tag, shown for its own title mark only; the text is the title less the mark."""
     return {"tag_" + mark_name(mark): {"type": "panel", "layer": 5, "size": [width, 22], "offset": [12, -8], **TOP,
             "bindings": [TITLE, view(has("#title_text", mark))], "controls": [
                 {"back": image("textures/ui/riftal_tag", 1)},
                 {"icon": glyph(icon_cell, 18, layer=4, offset=[5, 2], **TOP)},
                 {"text": label("#title_shown", (27, 7, width - 35, 10), 3, BONE_RGB,
-                               bindings=[TITLE, view(strip("#title_text", [mark]), "#title_shown")])}]}}
+                               bindings=[TITLE, view(strip("#title_text", [mark, *also]), "#title_shown")])}]}}
 
 
 def mark_name(mark):

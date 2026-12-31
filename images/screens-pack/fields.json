@@ -63,6 +63,9 @@
       "tag_width": 112
     }
   },
+  "title_flags": {
+    "6": "the list has no tile; body line 3 is sent too"
+  },
   "button_order": {
     "order": [
       "tiles",

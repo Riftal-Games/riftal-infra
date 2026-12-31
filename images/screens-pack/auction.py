@@ -26,6 +26,7 @@ M = fields.mark
 LISTING, ORDERS = M("2"), M("3")
 TILE, BAR, END, OWN, TAB, DRAWN, POOR, ON = (M(c) for c in "12345678")
 SELLER, BOXED = M("9"), M("0")
+EMPTY = M(next(iter(fields.TITLE_FLAGS)))
 
 CELL = (49, 58)
 COLS = 5
@@ -316,19 +317,20 @@ def controls(doc):
         "type": "panel", "size": ["100% - 8px", "100% - 24px"], "max_size": PANEL_MAX,
         "anchor_from": "center", "anchor_to": "center", "offset": [0, 4], "bindings": [kit.TITLE],
         "controls": kit.panel_parts() + [
-            kit.title_tag(M(code), title, fields.tag_width(code), PURSE) for code, title in fields.TITLE_MARKS.items()
+            kit.title_tag(M(code), title, fields.tag_width(code), PURSE, (EMPTY,)) for code, title in fields.TITLE_MARKS.items()
         ] + [
             {"tabs": {"type": "stack_panel", "orientation": "horizontal", "layer": 7, **box(10, 20, 246, 32),
                       "factory": {"name": "buttons", "control_ids": {"button": "server_form.riftal_tab"}},
                       "collection_name": kit.FORM,
                       "bindings": [{"binding_name": "#form_button_contents", "binding_name_override": "#collection_length"}]}},
-            {"window": kit.scroller((12, 54, "100% - 170px", "100% - 66px"), "server_form.riftal_auction_list")},
+            {"window": {**kit.scroller((12, 54, "100% - 170px", "100% - 66px"), "server_form.riftal_auction_list"),
+                        "bindings": [kit.TITLE, view(lacks("#title_text", EMPTY))]}},
             {"sentence": line_of((16, 128, "100% - 178px", 10), 3, ASH, "center", 5)},
             {"empty_edge": image("textures/ui/riftal_edge", 2, ("100% - 152px", 24, 140, "100% - 36px"))},
             {"empty_listing": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
-                                    [kit.TITLE, view(has("#title_text", LISTING))], size=[124, "default"])},
+                                    [kit.TITLE, view(both(has("#title_text", LISTING), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"empty_orders": label(HINT_ORDERS, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
-                                   [kit.TITLE, view(has("#title_text", ORDERS))], size=[124, "default"])},
+                                   [kit.TITLE, view(both(has("#title_text", ORDERS), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
                          **box("100% - 152px", 24, 140, "100% - 36px"), "controls": boxes}},
         ]}

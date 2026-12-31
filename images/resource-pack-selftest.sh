@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((51 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((52 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -451,6 +451,24 @@ for line in sys.argv[3:]:
                     joins(v)
 
         joins(doc)
+
+        # Every mark a title test removes is a title mark or a title flag of fields.json.
+        title_marks = set(fields["title_marks"]) | set(fields["title_flags"])
+
+        def titles(node):
+            if isinstance(node, dict):
+                expr = node.get("source_property_name")
+                if isinstance(expr, str) and "#title_text" in expr:
+                    for code in re.findall(r"- '\u00a7r\u00a7(.)\u00a7r'", expr):
+                        if code not in title_marks:
+                            bad.append("a title test uses the mark %s, which fields.json does not list as a title mark or flag" % code)
+                for v in node.values():
+                    titles(v)
+            elif isinstance(node, list):
+                for v in node:
+                    titles(v)
+
+        titles(doc)
 
         order = fields["button_order"]
         top = order["tiles_at_most"]
@@ -925,7 +943,8 @@ for name, old, new in (
         ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"'),
         ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4'),
         ("ui-source", b'"source_control_name":"riftal_t3"', b'"source_control_name":"riftal_t99"'),
-        ("ui-plus", b"('\\u00a7r' + ", b"('Take it back: ' + ")):
+        ("ui-plus", b"('\\u00a7r' + ", b"('Take it back: ' + "),
+        ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a79\\u00a7r'")):
     assert old in raw, old
     variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
@@ -982,6 +1001,7 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks" \
             "ui-unnamed.mcpack|is not an object with exactly one named control|a controls entry that is a bare control with no name" \
             "ui-two.mcpack|is not an object with exactly one named control|a controls entry that holds two controls" \
+            "ui-flag.mcpack|a title test uses the mark 9, which fields.json does not list|a title test on a mark fields.json does not list" \
             "ui-plus.mcpack|an expression joins the literal 'Take it back: ' to a field with +|a literal joined to a field with +" \
             "ui-source.mcpack|names riftal_t99, which riftal_auction does not reach|a binding that names a control the screen lacks" \
             "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do

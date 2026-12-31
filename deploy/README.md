@@ -1186,7 +1186,10 @@ widths in `images/screens-pack/fields.py`, which prints `fields.json`: the sendi
 side's tests read that file, and the self-test refuses one that differs from what
 `fields.py` prints, a cut of a tile's text off a field boundary, a variable inside
 an array or a control's name (the client fills in none) and a reference to a
-control the layout lacks. The page is 422 x 224 at most, with 25 tiles a page.
+control the layout lacks. A title flag, mark `6` of `title_flags` in `fields.json`,
+follows the layout's own mark when the list has no tile: the layout then hides the
+list window with its scroll bar and the pick-an-item hint. The page is 422 x 224 at
+most, with 25 tiles a page.
 The buttons of a form come in one order, which `fields.json` prints as
 `button_order`: at most 25 tiles, then Go back when there is a page before, then
 See more only after a full page of 25, then the three tabs. The client fills in
