@@ -35,12 +35,12 @@ def png_size(data):
 
 
 def read_png(data):
-    """(width, height, RGBA bytes) of an 8-bit, non-interlaced RGB or RGBA png."""
+    """(width, height, RGBA bytes) of an 8-bit, non-interlaced RGB, RGBA or indexed png."""
     width, height = png_size(data)
     depth, colour, _, _, interlace = struct.unpack(">BBBBB", data[24:29])
-    if depth != 8 or colour not in (2, 6) or interlace:
-        raise ValueError("only 8-bit RGB or RGBA, not interlaced, is read")
-    channels = 4 if colour == 6 else 3
+    if depth != 8 or colour not in (2, 3, 6) or interlace:
+        raise ValueError("only 8-bit RGB, RGBA or indexed, not interlaced, is read")
+    channels = {2: 3, 3: 1, 6: 4}[colour]
     stride = width * channels
     raw = zlib.decompress(b"".join(body for kind, body in _chunks(data) if kind == b"IDAT"))
     if len(raw) != height * (stride + 1):
@@ -77,6 +77,14 @@ def read_png(data):
     if channels == 4:
         return width, height, b"".join(rows)
     rgba = bytearray()
+    if colour == 3:
+        parts = dict(_chunks(data))
+        palette = parts[b"PLTE"]
+        alphas = parts.get(b"tRNS", b"")
+        for row in rows:
+            for index in row:
+                rgba += palette[index * 3:index * 3 + 3] + bytes([alphas[index] if index < len(alphas) else 255])
+        return width, height, bytes(rgba)
     for row in rows:
         for x in range(width):
             rgba += row[x * 3:x * 3 + 3] + b"\xff"
