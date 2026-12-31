@@ -48,12 +48,6 @@ def textures():
     return kit.item_page_textures()
 
 
-def line(where, layer, color, align, expr, target):
-    """One line of a row, clipped to its box: on a narrow row a long text is cut, never wrapped over the next line."""
-    return {"type": "panel", "clips_children": True, "layer": layer, **box(*where), "controls": [{"text": label(
-        target, (0, 0, "100%", 10), 1, color, align, [BTEXT, view(expr, target)])}]}
-
-
 def row_lines(small):
     """A row, the pane wide and 36 high: the thing, its name, where it is and the rune it holds.
 
@@ -62,9 +56,9 @@ def row_lines(small):
     return [
         {"icon": {"type": "image", "layer": 3, **box(4, 2, 32, 32), "bindings": kit.flat_icon()}},
         {"drawn": kit.drawn_icon((4, 2, 32, 32), 3, THING)},
-        {"name": line((44, 7, "100% - 52px", 10), 4, WHITE, "left", THING_NAME, "#nm")},
-        {"where": {**line((44, 19, "100% - 52px", 10), 4, small, "left", WHERE, "#wh"), "max_size": [96, 10]}},
-        {"has": line((48, 19, "100% - 56px", 10), 5, small, "right", HAS, "#hs")},
+        {"name": label("#nm", (44, 7, "100% - 52px", 10), 4, WHITE, bindings=[BTEXT, view(THING_NAME, "#nm")])},
+        {"where": label("#wh", (44, 19, 96, 10), 4, small, bindings=[BTEXT, view(WHERE, "#wh")])},
+        {"has": label("#hs", (48, 19, "100% - 56px", 10), 5, small, "right", [BTEXT, view(HAS, "#hs")])},
     ]
 
 

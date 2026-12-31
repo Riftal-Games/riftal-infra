@@ -24,17 +24,19 @@ SELLER, BOXED = M("9"), M("0")
 EMPTY = M(next(iter(fields.TITLE_FLAGS)))
 
 CELL = (49, 58)
-# "grid": the tiles are a grid that takes as many columns as the pane holds. A number is
-# that many columns at any width, with every cell and button at its own literal offset.
-COLUMNS = "grid"
-FULL_COLS = 5
-FULL_PAGE = fields.PAGE // FULL_COLS * CELL[1]
+COLS = 5
+ROWS = fields.PAGE // COLS
 SPAN = fields.offsets()
 PANEL_MAX = [422, 224]
 COIN, PURSE = (0, 0), (6, 0)
 HINT = "Pick an item to see what it does and buy it."
 HINT_ORDERS = "Pick an item to see who wants it and sell yours."
 TILE_W = 46
+# A tile is its cell less the 2 pixel gap, and never wider than the 46 of the full panel.
+TILE_FIT = ["100% - 2px", 54]
+MIDDLE = {"anchor_from": "top_middle", "anchor_to": "top_middle"}
+# The list is five cells at most 49 wide: 245 at the full panel, the pane's width below that.
+LIST_MAX = COLS * CELL[0]
 NAV = (76, 32)
 
 
@@ -58,10 +60,10 @@ def drawn_icon(where, layer):
 def tile_controls(tooltip):
     """A tile, 46 x 54: the item, its count with a shadow, a coin and the price."""
     kids = [
-        {"icon": {"type": "image", "layer": 3, **box(7, 4, 32, 32), "bindings": ICON_BINDINGS}},
-        {"drawn": drawn_icon((7, 4, 32, 32), 3)},
-        {"count_shadow": label("#n", (2, 29, 40, 10), 4, PIT_RGB, "right", [BTEXT, view(COUNT, "#n")])},
-        {"count": label("#n", (1, 28, 40, 10), 5, WHITE, "right", [BTEXT, view(COUNT, "#n")])},
+        {"icon": {"type": "image", "layer": 3, **MIDDLE, "offset": [0, 4], "size": [32, 32], "bindings": ICON_BINDINGS}},
+        {"drawn": {**kit.drawn_icon((0, 4, 32, 32), 3, AUX), **MIDDLE, "offset": [0, 4]}},
+        {"count_shadow": label("#n", (2, 29, "100% - 6px", 10), 4, PIT_RGB, "right", [BTEXT, view(COUNT, "#n")])},
+        {"count": label("#n", (1, 28, "100% - 6px", 10), 5, WHITE, "right", [BTEXT, view(COUNT, "#n")])},
         {"price_row": {"type": "stack_panel", "orientation": "horizontal", "layer": 4, "size": ["100%c", 10],
                        "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, 42], "controls": [
                            {"coin": glyph(COIN, 9, offset=[0, 0])},
@@ -77,8 +79,8 @@ def tile_controls(tooltip):
 
 def tile_state(doc, name, plate, tooltip):
     doc[name] = {"type": "panel", "size": ["100%", "100%"], "controls": [
-        {"plate": image("textures/ui/" + plate, 1, (0, 0, 46, 54))},
-        {"content": {"type": "panel", "layer": 2, "size": [46, 54], **TOP, "controls": tile_controls(tooltip)}}]}
+        {"plate": {**image("textures/ui/" + plate, 1, (0, 0, *TILE_FIT)), "max_size": [TILE_W, 54]}},
+        {"content": {"type": "panel", "layer": 2, "size": TILE_FIT, "max_size": [TILE_W, 54], **TOP, "controls": tile_controls(tooltip)}}]}
 
 
 def price_row(y):
@@ -199,55 +201,41 @@ def tiles(doc):
         "$unchecked_hover_control": "server_form.riftal_tap_off_hover", "$checked_hover_control": "server_form.riftal_tap_on_hover",
         "$unchecked_locked_control": "server_form.riftal_tap_off", "$unchecked_locked_hover_control": "server_form.riftal_tap_off_hover",
         "$checked_locked_control": "server_form.riftal_tap_on", "$checked_locked_hover_control": "server_form.riftal_tap_on_hover",
-        "size": list(CELL), **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
+        "size": ["100%", CELL[1]], **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
         "bindings": [DETAILS, BTEXT, view(has(BTN, TILE))]}
-    doc["riftal_cell"] = {"type": "panel", "size": list(CELL), **TOP}
+    doc["riftal_cell"] = {"type": "panel", "size": ["%d%%" % (100 // COLS), CELL[1]], **TOP}
     doc["riftal_box"] = {"type": "panel", "size": ["100%", "100%"], "layer": 8,
                          "controls": [{"body@server_form.riftal_detail_body": {"bindings": [BTEXT, view(has(BTN, TILE))]}}]}
 
 
 def list_and_boxes(doc):
     """Cells and boxes are literal, one per button index. A tile sits at its own index; the nav buttons follow
-    the tiles, so one at index n goes in the row under the n tiles before it."""
-    cols = COLUMNS if isinstance(COLUMNS, int) else FULL_COLS
+    the tiles, so one at index n goes in the row under the n tiles before it.
+
+    A cell is a fifth of the list, so five columns fit any pane; the list stops growing at 245, where a cell is 49.
+    """
     cells, boxes, nav = [], [], []
-    for i in range(fields.PAGE):
-        cell = {"collection_index": i}
-        if isinstance(COLUMNS, int):
-            cell["offset"] = [(i % cols) * CELL[0], (i // cols) * CELL[1]]
-        cell["controls"] = [{"riftal_t%d@server_form.riftal_tap_tile" % i: {
-            "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]
-        if not isinstance(COLUMNS, int):
-            # A cell with no tile takes no place in the grid.
-            cell["bindings"] = [kit.BUTTON_TEXT, view(has(BTN, TILE))]
-        cells.append({"cell%d@server_form.riftal_cell" % i: cell})
+    for i in range(COLS * ROWS):
+        column = "%d%%" % (i % COLS * 100 // COLS) if i % COLS else 0
+        cells.append({"cell%d@server_form.riftal_cell" % i: {
+            "collection_index": i, "offset": [column, (i // COLS) * CELL[1]],
+            "controls": [{"riftal_t%d@server_form.riftal_tap_tile" % i: {
+                "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]}})
         boxes.append({"box%d@server_form.riftal_box" % i: {"collection_index": i, "bindings": [kit.follows("riftal_t%d" % i)]}})
-    for i in range(fields.PAGE + 2):
-        if isinstance(COLUMNS, int):
-            row = -(-i // cols) * CELL[1]
-            foot = -(-fields.PAGE // cols) * CELL[1]
-            bar, end = {"offset": [0, row]}, {"offset": [(cols - 1) * CELL[0] + TILE_W - NAV[0], foot]}
-        else:
-            # Each button is at most 76 wide, and narrower when the pane holds less than two of them.
-            fit = {"size": ["50% - 5px", NAV[1]], "max_size": list(NAV)}
-            bar = fit
-            end = {**fit, "anchor_from": "top_right", "anchor_to": "top_right", "offset": [-6, 0]}
-        if i <= fields.PAGE:
-            nav.append({"bar%d@server_form.riftal_bar_button" % i: {"collection_index": i, **bar}})
-        if i >= fields.PAGE:
-            nav.append({"end%d@server_form.riftal_end_button" % i: {"collection_index": i, **end}})
-    if isinstance(COLUMNS, int):
-        width, height = cols * CELL[0], -(-fields.PAGE // cols) * CELL[1] + NAV[1]
-        doc["riftal_auction_list"] = {"type": "panel", "size": [width, height], **TOP, "controls": [
-            {"cells": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": cells}},
-            {"nav": {"type": "collection_panel", "collection_name": kit.FORM, "size": [width, height], **TOP, "controls": nav}}]}
-    else:
-        # The list is as tall as its rows and page buttons, and never shorter than a full page of five columns.
-        doc["riftal_auction_list"] = {
-            "type": "stack_panel", "orientation": "vertical", "collection_name": kit.FORM,
-            "size": ["100%", "100%c"], "min_size": [0, FULL_PAGE + NAV[1]], **TOP, "controls": [
-                {"tiles": {"type": "grid", "grid_rescaling_type": "horizontal", "size": ["100%", "default"], **TOP, "controls": cells}},
-                {"nav": {"type": "panel", "size": ["100%", NAV[1]], **TOP, "controls": nav}}]}
+    foot = ROWS * CELL[1]
+    for i in range(COLS * ROWS + 2):
+        row = -(-i // COLS) * CELL[1]
+        if i <= COLS * ROWS:
+            nav.append({"bar%d@server_form.riftal_bar_button" % i: {"collection_index": i, "offset": [0, row]}})
+        if i >= COLS * ROWS:
+            nav.append({"end%d@server_form.riftal_end_button" % i: {
+                "collection_index": i, "anchor_from": "top_right", "anchor_to": "top_right",
+                "offset": [TILE_W - CELL[0], foot]}})
+    height = foot + NAV[1]
+    whole = {"size": ["100%", height], "max_size": [LIST_MAX, height], **TOP}
+    doc["riftal_auction_list"] = {"type": "panel", **whole, "controls": [
+        {"cells": {"type": "collection_panel", "collection_name": kit.FORM, **whole, "controls": cells}},
+        {"nav": {"type": "collection_panel", "collection_name": kit.FORM, **whole, "controls": nav}}]}
     return boxes
 
 

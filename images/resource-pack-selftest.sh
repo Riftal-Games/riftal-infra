@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((57 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((59 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -508,13 +508,54 @@ for line in sys.argv[3:]:
                                ("a rune row cell", doc["riftal_rune_list"]["controls"][0]["row0@server_form.riftal_rune_cell0"])):
                 if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
                     bad.append("%s is not guarded by the row mark" % what)
-        # The panel is the screen less 8 wide, at most 422, so a 320 wide screen gives
-        # 312 and a 394 wide one 386. Each size is resolved from the panel down to the
-        # list's pane, the tile grid and the rune rows, at the three widths.
-        def px(expr, whole):
+        # A grid with no template, and a size taken from the children on an axis where
+        # a child takes a percent of that same axis, each crash the client in a loop
+        # of sizing that never ends: it dies with signal 11 when any form opens.
+        by_name = {k.split("@")[0]: v for k, v in doc.items() if isinstance(v, dict)}
+
+        def base_of(key):
+            return by_name.get(key.split("@")[1].split(".")[-1]) if "@" in key else None
+
+        def size_on(key, node, axis):
+            if "size" in node:
+                return node["size"][axis]
+            base = base_of(key)
+            return size_on(next(k for k, v in doc.items() if v is base), base, axis) if base else None
+
+        def kids(key, node):
+            base = base_of(key)
+            return list(node.get("controls", [])) + (kids(next(k for k, v in doc.items() if v is base), base) if base else [])
+
+        def loops(key, node, where):
+            if not isinstance(node, dict):
+                return
+            if node.get("type") == "grid" and "grid_item_template" not in node:
+                bad.append("%s is a grid with no grid_item_template" % where)
+            for axis in (0, 1):
+                mine = size_on(key, node, axis)
+                if isinstance(mine, str) and (mine == "default" or mine.endswith("c")):
+                    for child in kids(key, node):
+                        if not isinstance(child, dict) or len(child) != 1:
+                            continue
+                        (ck, cv), = child.items()
+                        theirs = size_on(ck, cv, axis) if isinstance(cv, dict) else None
+                        if isinstance(theirs, str) and "%" in theirs and not theirs.endswith("c"):
+                            bad.append("%s is sized '%s' on axis %d and holds %s sized '%s' on it" % (where, mine, axis, ck.split("@")[0], theirs))
+            for child in node.get("controls", []):
+                if isinstance(child, dict) and len(child) == 1:
+                    (ck, cv), = child.items()
+                    loops(ck, cv, where + "/" + ck.split("@")[0])
+
+        for key, node in doc.items():
+            loops(key, node, key.split("@")[0])
+
+        # The client's GUI is never under 376 wide, so the panel, which is the screen
+        # less 8 wide and at most 422, is never under 368. Each size is resolved from the
+        # panel down to the list's pane, then to the auction cells and the rune rows.
+        def num(expr, whole):
             if isinstance(expr, (int, float)):
-                return expr
-            total, sign = 0, 1
+                return float(expr)
+            total, sign = 0.0, 1
             for term in re.findall(r"[+-]|[0-9.]+%|[0-9.]+", expr):
                 if term in "+-":
                     sign = 1 if term == "+" else -1
@@ -522,46 +563,56 @@ for line in sys.argv[3:]:
                     total += sign * (float(term[:-1]) * whole / 100 if term.endswith("%") else float(term))
             return total
 
+        def sized(node, whole):
+            wide = num(node["size"][0], whole)
+            return min(wide, num(node["max_size"][0], whole)) if "max_size" in node else wide
+
         def pane(panel, screen):
             window = next(c["window"] for c in doc[screen]["controls"] if "window" in c)
             scroll = window["controls"][0]["scroll@common.scrolling_panel"]
-            return px(scroll["$scrolling_pane_size"][0], px(window["size"][0], panel))
+            return num(scroll["$scrolling_pane_size"][0], num(window["size"][0], panel))
 
         def widths():
-            columns_at = {422: 5, 386: 4, 312: 2}
-            if "riftal_auction" in doc:
-                tiles = next((c["tiles"] for c in doc["riftal_auction_list"]["controls"] if "tiles" in c), None)
-                if tiles is None or tiles.get("type") != "grid" or tiles.get("grid_rescaling_type") != "horizontal" \
-                        or tiles.get("size", [None])[0] != "100%" or any("offset" in next(iter(c.values())) for c in tiles["controls"]):
-                    bad.append("the auction tiles are not a grid that rescales horizontally with cells that hold no offset")
-                else:
-                    cell = doc["riftal_cell"]["size"][0]
-                    nav = {k.split("@")[0][:3]: v for c in doc["riftal_auction_list"]["controls"] if "nav" in c for e in c["nav"]["controls"] for k, v in e.items()}
-                    for panel, want in sorted(columns_at.items()):
-                        width = pane(panel, "riftal_auction")
-                        got = int(width // cell)
-                        if got != want:
-                            bad.append("at a panel %d wide the tiles hold %d columns of %d in a pane %d wide, not %d" % (panel, got, cell, width, want))
-                        bar = min(px(nav["bar"]["size"][0], width), nav["bar"]["max_size"][0])
-                        end = min(px(nav["end"]["size"][0], width), nav["end"]["max_size"][0])
-                        if bar + end + 6 > width:
-                            bad.append("at a panel %d wide the page buttons, %d and %d wide, overlap in a pane %d wide" % (panel, bar, end, width))
-            if "riftal_runes" in doc:
-                lines = {k: v for c in doc["riftal_rune_off"]["controls"][1]["content"]["controls"] for k, v in c.items()}
-                for panel in sorted(columns_at):
-                    width = pane(panel, "riftal_runes")
-                    cell = px(doc["riftal_rune_cell"]["size"][0], px(doc["riftal_rune_list"]["size"][0], width))
-                    row = px(doc["riftal_rune_pick@common.toggle"]["size"][0], cell)
-                    if row != width - 4:
-                        bad.append("at a panel %d wide a runes row is %d wide, not its pane's %d less 4" % (panel, row, width))
+            for panel in (422, 386, 368):
+                if "riftal_auction" in doc:
+                    room = pane(panel, "riftal_auction")
+                    box = sized(doc["riftal_auction_list"], room)
+                    cell = num(doc["riftal_cell"]["size"][0], box)
+                    state = doc["riftal_tap_off"]["controls"]
+                    tile = sized(next(c["plate"] for c in state if "plate" in c), cell)
+                    if box > room or abs(cell * 5 - box) > 0.001:
+                        bad.append("at a panel %d wide the cells are %.1f wide in a list %.1f wide in a pane %.1f wide, not a fifth of it" % (panel, cell, box, room))
+                    cells = {}
+                    for entry in next(c for c in doc["riftal_auction_list"]["controls"] if "cells" in c)["cells"]["controls"]:
+                        (key, node), = entry.items()
+                        cells[int(re.match(r"cell(\d+)@", key).group(1))] = num(node["offset"][0], box)
+                    for k, at in sorted(cells.items()):
+                        if abs(at - (k % 5) * cell) > 0.001:
+                            bad.append("at a panel %d wide cell%d sits at %.1f, not column %d of cells %.1f wide" % (panel, k, at, k % 5, cell))
+                            break
+                    if tile < 36 or tile > 46:
+                        bad.append("at a panel %d wide a tile is %.1f wide, not between 36 and 46" % (panel, tile))
+                    ends = [v for entry in next(c for c in doc["riftal_auction_list"]["controls"] if "nav" in c)["nav"]["controls"] for k, v in entry.items() if k.startswith("end")]
+                    nav = doc["riftal_end_button@server_form.riftal_btn_dark"]["size"][0]
+                    if any(num(v["offset"][0], box) > 0 or 2 * nav > box for v in ends):
+                        bad.append("at a panel %d wide the page buttons of 2 x %d do not fit a list %.1f wide" % (panel, nav, box))
+                    if panel == 422 and (cell != 49 or tile != 46):
+                        bad.append("at a panel 422 wide a cell is %.1f and a tile %.1f wide, not 49 and 46" % (cell, tile))
+                if "riftal_runes" in doc:
+                    room = pane(panel, "riftal_runes")
+                    cell = num(doc["riftal_rune_cell"]["size"][0], sized(doc["riftal_rune_list"], room))
+                    row = num(doc["riftal_rune_pick@common.toggle"]["size"][0], cell)
+                    if row != room - 4:
+                        bad.append("at a panel %d wide a runes row is %d wide, not its pane's %d less 4" % (panel, row, room))
+                    lines = {k: v for c in doc["riftal_rune_off"]["controls"][1]["content"]["controls"] for k, v in c.items()}
                     for key in ("name", "has"):
-                        gap = row - px(lines[key]["offset"][0] + px(lines[key]["size"][0], row), row)
+                        gap = row - (lines[key]["offset"][0] + num(lines[key]["size"][0], row))
                         if gap != 8:
                             bad.append("at a panel %d wide the %s of a runes row ends %d from the row's end, not 8" % (panel, key, gap))
 
         try:
             widths()
-        except (StopIteration, KeyError, IndexError, TypeError, AttributeError):
+        except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
             bad.append("the widths of the auction tiles and rune rows cannot be read from the layout")
 
         defined = {k.split("@")[0] for k in doc}
@@ -1009,8 +1060,16 @@ doc["riftal_rune_box"]["controls"][0]["body@server_form.riftal_rune_body"]["bind
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-rune-guard.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
 
 doc = json.loads(raw)
-doc["riftal_auction_list"]["controls"][0]["tiles"]["type"] = "panel"
-variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-fixed-columns.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
+doc["riftal_cell"]["size"] = [49, 58]
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-fixed-cell.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
+
+doc = json.loads(raw)
+doc["riftal_auction_list"]["controls"][0]["cells"]["controls"].append({"tiles": {"type": "grid", "size": ["100%", "default"], "controls": []}})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-grid.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
+
+doc = json.loads(raw)
+doc["riftal_rune_off"]["controls"][1]["content"]["size"] = ["default", 36]
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-default.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
 
 doc = json.loads(raw)
 doc["riftal_rune_pick@common.toggle"]["size"] = [244, 36]
@@ -1088,8 +1147,10 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-rune-cut.mcpack|a cut of 391 bytes is not a field boundary|a cut of a rune row's text off every field boundary" \
             "ui-rune-index.mcpack|row3@server_form.riftal_rune_cell sits at collection index 4|a rune row whose index disagrees with its name" \
             "ui-rune-guard.mcpack|a rune details box is not guarded by the row mark|a details box that no row mark guards" \
-            "ui-fixed-columns.mcpack|the auction tiles are not a grid that rescales horizontally|an auction page whose tiles are not a rescaling grid" \
-            "ui-fixed-row.mcpack|at a panel 312 wide a runes row is 244 wide, not its pane's 138 less 4|a runes row that keeps its fixed width" \
+            "ui-fixed-cell.mcpack|at a panel 368 wide the cells are 49.0 wide in a list 194.0 wide in a pane 194.0 wide, not a fifth of it|an auction cell that keeps its fixed width" \
+            "ui-grid.mcpack|riftal_auction_list/cells/tiles is a grid with no grid_item_template|a grid with no grid_item_template" \
+            "ui-default.mcpack|riftal_rune_off/content is sized 'default' on axis 0 and holds name sized '100% - 52px' on it|a size taken from children that take a percent of it" \
+            "ui-fixed-row.mcpack|at a panel 368 wide a runes row is 244 wide, not its pane's 194 less 4|a runes row that keeps its fixed width" \
             "ui-plus.mcpack|an expression joins the literal 'Take it back: ' to a field with +|a literal joined to a field with +" \
             "ui-source.mcpack|names riftal_t99, which riftal_auction does not reach|a binding that names a control the screen lacks" \
             "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do
