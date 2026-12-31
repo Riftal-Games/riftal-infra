@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((47 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((50 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -378,6 +378,61 @@ for line in sys.argv[3:]:
         text = z.read(name).decode()
         for cut in sorted({int(n) for n in re.findall(r"'%\.(\d+)s'", text)} - edges):
             bad.append("a cut of %d bytes is not a field boundary of fields.json" % cut)
+        # The client skips, without a word, an entry of a controls list that is
+        # not an object holding exactly one named control, and a control it
+        # skips takes everything it holds along. A view binding that names a
+        # control (source_control_name) must find it among what its screen
+        # reaches through the entries the client keeps.
+        def entries(node, where):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "controls" and isinstance(v, list):
+                        for i, entry in enumerate(v):
+                            if not (isinstance(entry, dict) and len(entry) == 1 and isinstance(next(iter(entry.values())), dict)):
+                                bad.append("entry %d of %s/controls is not an object with exactly one named control" % (i, where))
+                    entries(v, where + "/" + k)
+            elif isinstance(node, list):
+                for v in node:
+                    entries(v, where)
+
+        entries(doc, "")
+
+        def reach(node, found, used, seen):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    base = k.split("@")[0]
+                    if k == "controls" and isinstance(v, list):
+                        for entry in v:
+                            if isinstance(entry, dict) and len(entry) == 1 and isinstance(next(iter(entry.values())), dict):
+                                reach(entry, found, used, seen)
+                        continue
+                    if isinstance(v, dict) and k not in ("bindings",):
+                        found.add(base)
+                    if "@server_form." in k:
+                        ref = k.split("@server_form.")[1]
+                        if ref in doc and ref not in seen:
+                            seen.add(ref)
+                            reach(doc[ref], found, used, seen)
+                    if isinstance(v, str):
+                        for ref in re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", v):
+                            if ref in doc and ref not in seen:
+                                seen.add(ref)
+                                reach(doc[ref], found, used, seen)
+                    if k == "source_control_name" and isinstance(v, str):
+                        used.add(v)
+                    reach(v, found, used, seen)
+            elif isinstance(node, list):
+                for v in node:
+                    reach(v, found, used, seen)
+
+        for control in doc["riftal_router"]["controls"]:
+            for key in (k for c in [control] for k in c if k.startswith("screen_")):
+                screen = key.split("@server_form.")[1]
+                found, used = set(), set()
+                reach(doc[screen], found, used, {screen})
+                for missing in sorted(used - found):
+                    bad.append("a view binding of %s names %s, which %s does not reach" % (screen, missing, screen))
+
         order = fields["button_order"]
         top = order["tiles_at_most"]
         expect = {"cell": set(range(top)), "box": set(range(top)), "bar": set(range(top + 1)),
@@ -825,12 +880,32 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-open.mcpack",
 
 items = zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack")
 raw = items.read("ui/server_form.json")
+
+
+def structural(name, edit):
+    doc = json.loads(raw)
+    edit(doc["riftal_auction"]["controls"])
+    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": json.dumps(doc).encode()})
+
+
+def unname(controls):
+    at = next(i for i, c in enumerate(controls) if "window" in c)
+    controls[at] = controls[at]["window"]
+
+
+def merge(controls):
+    controls[0].update(controls.pop(1))
+
+
+structural("ui-unnamed", unname)
+structural("ui-two", merge)
 for name, old, new in (
         ("ui-cut", b"%.12s", b"%.13s"),
         ("ui-name", b'"riftal_t0@server_form.riftal_tap_tile"', b'"riftal_t$i@server_form.riftal_tap_tile"'),
         ("ui-array", b'"size":[246,32]', b'"size":["$w",32]'),
         ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"'),
-        ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4')):
+        ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4'),
+        ("ui-source", b'"source_control_name":"riftal_t3"', b'"source_control_name":"riftal_t99"')):
     assert old in raw, old
     variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
@@ -885,6 +960,9 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-name.mcpack|riftal_t\$i@server_form.riftal_tap_tile holds a variable|a variable in a control's name" \
             "ui-array.mcpack|an array holds the variable \$w|a variable inside an array" \
             "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks" \
+            "ui-unnamed.mcpack|is not an object with exactly one named control|a controls entry that is a bare control with no name" \
+            "ui-two.mcpack|is not an object with exactly one named control|a controls entry that holds two controls" \
+            "ui-source.mcpack|names riftal_t99, which riftal_auction does not reach|a binding that names a control the screen lacks" \
             "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"

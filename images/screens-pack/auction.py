@@ -104,7 +104,7 @@ def tile_controls(tooltip):
         {"count": label("#n", (1, 28, 40, 10), 5, WHITE, "right", [BTEXT, view(COUNT, "#n")])},
         {"price_row": {"type": "stack_panel", "orientation": "horizontal", "layer": 4, "size": ["100%c", 10],
                        "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, 42], "controls": [
-                           {"coin": glyph(COIN, 9)},
+                           {"coin": glyph(COIN, 9, offset=[0, 0])},
                            {"gap": {"type": "panel", "size": [2, 10]}},
                            {"amount": {"type": "label", "text": "#p", "color": LANTERN, "size": ["default", 10],
                                        "bindings": [BTEXT, view(TILE_PRICE, "#p")]}}]}},
@@ -130,8 +130,8 @@ def price_row(y):
                            "bindings": [BTEXT, view(PRICE, "#p")]}}]}
 
 
-def caption(words, y, layer=5):
-    return label(words, (8, y, 60, 10), layer, ASH)
+def caption(words, y, layer=5, wide=60):
+    return label(words, (8, y, wide, 10), layer, ASH)
 
 
 def value(y, expr, target, layer=5, color=WHITE, extra=None):
@@ -149,7 +149,7 @@ def details_rows(order):
     y = {"seller": "100% - 82px", "price": "100% - 71px", "have": "100% - 60px", "rule": "100% - 49px",
          "left": "100% - 47px"}
     rows = [
-        {"seller_label": caption("Buyer" if order else "Seller", y["seller"])},
+        {"seller_label": caption("Buyer" if order else "Seller", y["seller"], wide=36)},
         {"seller": {**label("#sl", (46, y["seller"], "100% - 54px", 10), 5, WHITE, "right",
                             [BTEXT, view(SELLER_TEXT, "#sl")])}},
         {"price_label": caption("Price each" if order else "Price", y["price"])},
@@ -240,7 +240,8 @@ def buttons(doc):
             "max_size": ["100%", 20], "anchor_from": "center", "anchor_to": "center",
             "bindings": [BTEXT, view(strip(BTN, [TAB, ON]), "#t")]}}]}
         kit.button_item(doc, "riftal_tab_%s_button" % kind, base, "riftal_tab_%s_content" % kind, test, size=[82, 32],
-                        **{"$button_image_size": [78, plate]})
+                        # The open tab takes the starting focus, so two tabs never look chosen.
+                        **{"$button_image_size": [78, plate], **({"default_focus_precedence": 1} if kind == "on" else {})})
     doc["riftal_tab"] = {"type": "panel", "size": [82, 32], "bindings": [DETAILS, BTEXT, view(has(BTN, TAB))], "controls": [
         {"off@server_form.riftal_tab_off_button": {}}, {"on@server_form.riftal_tab_on_button": {}}]}
 
@@ -262,7 +263,7 @@ def tiles(doc):
         "bindings": [DETAILS, BTEXT, view(has(BTN, TILE))]}
     doc["riftal_cell"] = {"type": "panel", "size": list(CELL), **TOP}
     doc["riftal_box"] = {"type": "panel", "size": ["100%", "100%"], "layer": 8,
-                         "controls": [{"body@server_form.riftal_detail_body": {}}]}
+                         "controls": [{"body@server_form.riftal_detail_body": {"bindings": [BTEXT, view(has(BTN, TILE))]}}]}
 
 
 def follows(name):
@@ -312,7 +313,7 @@ def controls(doc):
                       "factory": {"name": "buttons", "control_ids": {"button": "server_form.riftal_tab"}},
                       "collection_name": kit.FORM,
                       "bindings": [{"binding_name": "#form_button_contents", "binding_name_override": "#collection_length"}]}},
-            kit.scroller((12, 54, "100% - 170px", "100% - 66px"), "server_form.riftal_auction_list"),
+            {"window": kit.scroller((12, 54, "100% - 170px", "100% - 66px"), "server_form.riftal_auction_list")},
             {"sentence": line_of((16, 128, "100% - 178px", 10), 3, ASH, "center", 5)},
             {"empty_edge": image("textures/ui/riftal_edge", 2, ("100% - 152px", 24, 140, "100% - 36px"))},
             {"empty": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center", size=[124, "default"])},
