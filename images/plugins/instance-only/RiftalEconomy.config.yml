@@ -18,6 +18,7 @@ database:
   worker-limit: 1
 
 hud-lease-seconds: 86400
+auction-screen: true
 
 sell-spot:
   across: 1
