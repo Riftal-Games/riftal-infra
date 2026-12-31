@@ -1154,23 +1154,27 @@ to another; there is no exemption for an icon meant to repeat. Generated packs
 in the self-test keep proving it can fail.
 
 **The form screens.** A form titled exactly `Riftal` is drawn by the pack as the
-welcome screen: a 288 x 200 panel with an iron frame, a stone wall, the logo, a
-picture of the pit, a plate holding the form's text, the form's two buttons side
-by side and a Bone close cross (`docs/design/screens.md` in riftal-pm, section
-2.1). Every other form keeps the client's own list form. `ui/server_form.json`
-sends the list form through `riftal_router`, which wraps it in one plain panel
-per claimed title, each with one simple test, and draws each screen under its own
-test. The client evaluated a `not` around an `or`, and around a nested `not`, as
-if the outer `not` were missing, which hid the list form for ordinary titles, so
+welcome screen: the whole screen, a picture of the pit shaded to Pit towards the
+foot, the logo, the form's text and its two buttons, with no frame, tag or cross
+(`docs/design/screens.md` in riftal-pm, section 2.1). The button whose text is
+exactly `Show me the way` is gold, the other dark. Every other form keeps the
+client's own list form. `ui/server_form.json` sends the list form through
+`riftal_router`, which wraps it in one plain panel per claimed title, each with
+one simple test, and draws each screen under its own test. The client evaluated a
+`not` around an `or`, and around a nested `not`, as if the outer `not` were
+missing, which hid the list form for ordinary titles, so
 `images/resource-pack-selftest.sh` refuses a `not` group that holds anything but
 one plain test. It also refuses a layout whose list form is hidden for a title no
 screen claims, or never hidden under a screen, and shows each refusal on a
 generated layout.
 The pack's screen textures, `ui/server_form.json` and the version are written by
-`images/screens-pack/build.py` from `images/screens-pack/pit.jpg`; run it on the
-committed pack with the next version and it rewrites the pack and its `.sha256`.
-The client keeps a pack by uuid and version, so a changed pack always takes a new
-version. The picture is at most 256 pixels wide and the icons are 16 or 32.
+`images/screens-pack/build.py`, one module per screen beside `kit.py`, the art
+they share; the welcome picture is `images/screens-pack/pit.png`. Run it on the
+committed pack with the next version and it rewrites the pack and its `.sha256`,
+the same bytes every time, and it needs only python3. The self-test runs it on a
+copy of the committed pack and refuses a pack that differs from the copy in any
+member, so a layout or a texture is never edited by hand. The client keeps a pack
+by uuid and version, so a changed pack always takes a new version.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern

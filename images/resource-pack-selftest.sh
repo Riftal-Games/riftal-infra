@@ -67,7 +67,7 @@ ITEM_TEXTURES=(
 UI_OVERRIDES=(
   "ui/scoreboards.json scoreboard scoreboard_sidebar_score,scoreboard_sidebar"
   "ui/hud_screen.json hud boss_name_panel"
-  "ui/server_form.json server_form custom_input,main_screen_content,riftal_router,riftal_button_base,riftal_label_plain,riftal_close,riftal_welcome_item,riftal_welcome_row,riftal_welcome"
+  "ui/server_form.json server_form custom_input,main_screen_content,riftal_router,riftal_btn_dark,riftal_btn_gold,riftal_wel_gold_content,riftal_wel_dark_content,riftal_wel_gold_button,riftal_wel_dark_button,riftal_welcome"
 )
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
@@ -75,7 +75,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((35 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((38 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -126,8 +126,8 @@ done
 # terrain atlas overrides the two carrier ores of spec 035 under their vanilla
 # keys, and every png under textures/ is 16x16, which is what the client's
 # atlases expect, except the sidebar logo, which is exactly 256x64, the cloud
-# map, which is exactly 256x256, and the form screens' frame, plate and picture,
-# which are drawn at the sizes their layout stretches them from.
+# map, which is exactly 256x256, and the form screens' art: the 256x144 picture,
+# the 1x32 shade and the 12x12 button plates, which their layout stretches.
 icons="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
 import json, struct, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
@@ -153,10 +153,9 @@ for n in pngs:
     want = {
         logo: (256, 64),
         clouds: (256, 256),
-        "textures/ui/riftal_frame.png": (24, 24),
-        "textures/ui/riftal_plate.png": (12, 12),
-        "textures/ui/riftal_bg_pit.png": (256, 71),
-    }.get(n, (16, 16))
+        "textures/ui/riftal_bg_pit.png": (256, 144),
+        "textures/ui/riftal_shade_up.png": (1, 32),
+    }.get(n, (12, 12) if n.startswith("textures/ui/riftal_btn_") else (16, 16))
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
     elif struct.unpack(">II", head[16:24]) != want:
@@ -165,7 +164,7 @@ print("; ".join(bad) if bad else "ok %d items, %d blocks, %d pngs" % (len(data),
 PY
 )"
 case "$icons" in
-  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 except the 256x64 logo, the 256x256 cloud map and the frame, plate and picture of the form screens (${icons#ok })" ;;
+  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 except the 256x64 logo, the 256x256 cloud map and the art of the form screens (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
 esac
 
@@ -349,11 +348,6 @@ for line in sys.argv[2:]:
                     unsafe(v)
 
         unsafe(doc)
-
-        # The close cross is Bone, which reads on the dark wall.
-        shown = doc["riftal_close"]["controls"][0]["default"]
-        if shown.get("color") != [0.91, 0.89, 0.84] or shown.get("texture") != "textures/ui/riftal_close":
-            bad.append("the close cross is not drawn in Bone")
     for ref in sorted(set(re.findall(r"textures/ui/riftal_[A-Za-z0-9_]+", z.read(name).decode()))):
         if ref + ".png" not in names:
             bad.append("%s names %s, which the pack lacks" % (name, ref))
@@ -365,6 +359,52 @@ ui="$(ui_check "$SRC/riftal_items_RP.mcpack")"
 case "$ui" in
   "ok "*) pass "the ui overrides of riftal_items_RP.mcpack are the listed files, hide the score column and resolve every riftal texture (${ui#ok })" ;;
   *) fail "riftal_items_RP.mcpack ui overrides: $ui" ;;
+esac
+
+# The form screens of the items pack are what images/screens-pack/build.py makes
+# from the pack's own version: it is run on a copy and every member is compared.
+# A png is compared by its header, palette and decoded pixels, since the bytes of
+# a deflate stream are the zlib's to choose.
+# $1 pack. Prints ok, or the first member that differs.
+rebuild_check() {
+  local copy="$work/rebuild.mcpack" version
+  cp "$1" "$copy"
+  version="$("$py" -I -c 'import json, sys, zipfile; print(".".join(str(n) for n in json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))["header"]["version"]))' "$copy")"
+  "$py" -I "$DIR/screens-pack/build.py" "$copy" "$version" >/dev/null
+  "$py" -I - "$1" "$copy" <<'PY' 2>&1 || true
+import struct, sys, zipfile, zlib
+have, made = (zipfile.ZipFile(p) for p in sys.argv[1:3])
+
+def png(data):
+    parts, at, pixels = [], 8, b""
+    while at < len(data):
+        size = struct.unpack(">I", data[at:at + 4])[0]
+        kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + size]
+        if kind == b"IDAT":
+            pixels += body
+        else:
+            parts.append((kind, body))
+        at += 12 + size
+    return parts, zlib.decompress(pixels)
+
+bad = []
+for name in sorted(set(have.namelist()) | set(made.namelist())):
+    if name not in have.namelist():
+        bad.append("missing: " + name)
+    elif name not in made.namelist():
+        bad.append("extra: " + name)
+    else:
+        a, b = have.read(name), made.read(name)
+        if (png(a) if name.endswith(".png") else a) != (png(b) if name.endswith(".png") else b):
+            bad.append("differs: " + name)
+print("; ".join(bad[:3]) if bad else "ok %d members" % len(have.namelist()))
+PY
+}
+
+rebuilt="$(rebuild_check "$SRC/riftal_items_RP.mcpack")"
+case "$rebuilt" in
+  "ok "*) pass "riftal_items_RP.mcpack is what images/screens-pack/build.py makes at its own version (${rebuilt#ok })" ;;
+  *) fail "riftal_items_RP.mcpack differs from images/screens-pack/build.py: $rebuilt" ;;
 esac
 
 # The icon check of images/check-icons.py: no two item icons alike, none blank,
@@ -666,6 +706,12 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-orphan.mcpack",
         {"ui/server_form.json": with_guard("(not (#title_text = 'Other'))")})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-open.mcpack",
         {"ui/server_form.json": with_guard(None)})
+
+items = zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack")
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
+        {"textures/ui/riftal_btn_dark.png": items.read("textures/ui/riftal_btn_gold.png")})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-form.mcpack",
+        {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.97', b'"alpha":0.5')})
 PY
 
 out="$(clouds_check "$fix/cloudy.mcpack")"
@@ -714,6 +760,17 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
     "ok "*) fail "the ui check passed $what" ;;
     *"$want"*) pass "the ui check refuses $what, saying '$want'" ;;
     *) fail "the ui check refused $what without saying '$want': $out" ;;
+  esac
+done
+
+for spec in "drift-art.mcpack|differs: textures/ui/riftal_btn_dark.png|a button plate swapped for another picture" \
+            "drift-form.mcpack|differs: ui/server_form.json|a form layout edited by hand"; do
+  IFS="|" read -r file want what <<<"$spec"
+  out="$(rebuild_check "$fix/$file")"
+  case "$out" in
+    "ok "*) fail "the rebuild check passed $what" ;;
+    "$want"*) pass "the rebuild check refuses $what, saying '$want'" ;;
+    *) fail "the rebuild check refused $what without saying '$want': $out" ;;
   esac
 done
 
