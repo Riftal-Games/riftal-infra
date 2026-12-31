@@ -1129,7 +1129,7 @@ and columns 0 to 8 of its cell, pictured with their code points in
 (a Pit panel, the logo slot, one rule line, the score column hidden) and the
 boss-bar override `ui/hud_screen.json` (a plate behind the goal line) and `ui/server_form.json`,
 which raises the client's text box in a form from 100 to 9,000 characters, under the
-server's 10,240 byte limit on a form answer. The image carries
+server's 10,240 byte limit on a form answer, and draws the form screens (below). The image carries
 all three, a `.sha256` for each and a `resource_packs.yml` with `force_resources: true`
 whose `resource_stack` names them, in `/opt/riftal/resource_packs`, read-only
 to `pocketmine`. Each boot runs `stage-resource-pack.sh`, which checks every
@@ -1152,6 +1152,25 @@ studio's `check-icons.cjs`. It refuses an item icon that is missing, blank, not
 16x16 or identical to another, and a glyph drawn outside its band or identical
 to another; there is no exemption for an icon meant to repeat. Generated packs
 in the self-test keep proving it can fail.
+
+**The form screens.** A form titled exactly `Riftal` is drawn by the pack as the
+welcome screen: a 288 x 200 panel with an iron frame, a stone wall, the logo, a
+picture of the pit, a plate holding the form's text, the form's two buttons side
+by side and a Bone close cross (`docs/design/screens.md` in riftal-pm, section
+2.1). Every other form keeps the client's own list form. `ui/server_form.json`
+sends the list form through `riftal_router`, which wraps it in one plain panel
+per claimed title, each with one simple test, and draws each screen under its own
+test. The client evaluated a `not` around an `or`, and around a nested `not`, as
+if the outer `not` were missing, which hid the list form for ordinary titles, so
+`images/resource-pack-selftest.sh` refuses a `not` group that holds anything but
+one plain test. It also refuses a layout whose list form is hidden for a title no
+screen claims, or never hidden under a screen, and shows each refusal on a
+generated layout.
+The pack's screen textures, `ui/server_form.json` and the version are written by
+`images/screens-pack/build.py` from `images/screens-pack/pit.jpg`; run it on the
+committed pack with the next version and it rewrites the pack and its `.sha256`.
+The client keeps a pack by uuid and version, so a changed pack always takes a new
+version. The picture is at most 256 pixels wide and the icons are 16 or 32.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern

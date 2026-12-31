@@ -8,8 +8,9 @@
 # and every item texture the server registers, no two the same, the logo at
 # 256x64, the cloud map at 256x256 with every pixel the client's clear-sky value,
 # the icon glyph page with every glyph inside its band, and the three UI overrides
-# (the sidebar, the boss-bar name plate and the form text box) with every
-# texture they name. No
+# (the sidebar, the boss-bar name plate, and the form text box with the form
+# screens) with every texture they name. The form screens hide the client's
+# list form for exactly the titles a screen claims. No
 # listed pack describes a block the server does not register. Generated packs
 # prove that the icon check, the version check, the cloud check, the block
 # check and the cube check can fail. The studio pack draws the pit's logo as
@@ -66,7 +67,7 @@ ITEM_TEXTURES=(
 UI_OVERRIDES=(
   "ui/scoreboards.json scoreboard scoreboard_sidebar_score,scoreboard_sidebar"
   "ui/hud_screen.json hud boss_name_panel"
-  "ui/server_form.json server_form custom_input"
+  "ui/server_form.json server_form custom_input,main_screen_content,riftal_router,riftal_button_base,riftal_label_plain,riftal_close,riftal_welcome_item,riftal_welcome_row,riftal_welcome"
 )
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
@@ -74,7 +75,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((32 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((35 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -124,8 +125,9 @@ done
 # Every atlas entry of the items pack names a texture the pack holds, the
 # terrain atlas overrides the two carrier ores of spec 035 under their vanilla
 # keys, and every png under textures/ is 16x16, which is what the client's
-# atlases expect, except the sidebar logo, which is exactly 256x64, and the cloud
-# map, which is exactly 256x256.
+# atlases expect, except the sidebar logo, which is exactly 256x64, the cloud
+# map, which is exactly 256x256, and the form screens' frame, plate and picture,
+# which are drawn at the sizes their layout stretches them from.
 icons="$("$py" -I - "$SRC/riftal_items_RP.mcpack" <<'PY' 2>&1 || true
 import json, struct, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
@@ -148,7 +150,13 @@ for required in (logo, clouds):
 pngs = sorted(n for n in names if n.startswith("textures/") and n.endswith(".png"))
 for n in pngs:
     head = z.read(n)[:24]
-    want = {logo: (256, 64), clouds: (256, 256)}.get(n, (16, 16))
+    want = {
+        logo: (256, 64),
+        clouds: (256, 256),
+        "textures/ui/riftal_frame.png": (24, 24),
+        "textures/ui/riftal_plate.png": (12, 12),
+        "textures/ui/riftal_bg_pit.png": (256, 71),
+    }.get(n, (16, 16))
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
     elif struct.unpack(">II", head[16:24]) != want:
@@ -157,7 +165,7 @@ print("; ".join(bad) if bad else "ok %d items, %d blocks, %d pngs" % (len(data),
 PY
 )"
 case "$icons" in
-  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 except the 256x64 logo and the 256x256 cloud map (${icons#ok })" ;;
+  "ok "*) pass "every item_texture.json entry of riftal_items_RP.mcpack has its file, both ores are overridden, every png is 16x16 except the 256x64 logo, the 256x256 cloud map and the frame, plate and picture of the form screens (${icons#ok })" ;;
   *) fail "riftal_items_RP.mcpack icons: $icons" ;;
 esac
 
@@ -219,8 +227,13 @@ esac
 # each valid JSON in the namespace it overrides, defining only the controls
 # listed. The sidebar still hides the score column, has no title strip behind a
 # logo that replaces the title and sizes its rule from its siblings, and every
-# riftal texture either file names is in the pack.
-ui="$("$py" -I - "$SRC/riftal_items_RP.mcpack" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
+# riftal texture either file names is in the pack. The form screens are claimed
+# by the title they draw for. The client's list form is wrapped in one plain
+# panel per claimed title, each with one simple test, so it stays visible for
+# every other title, and the tests it holds are exactly the screens' own.
+# $1 pack. Prints ok, or what is wrong.
+ui_check() {
+"$py" -I - "$1" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = set(z.namelist())
@@ -249,7 +262,7 @@ for line in sys.argv[2:]:
         continue
     if doc.get("namespace") != namespace:
         bad.append("%s namespace is %r, not %r" % (name, doc.get("namespace"), namespace))
-    controls = set(doc) - {"namespace"}
+    controls = {k.split("@")[0] for k in doc} - {"namespace"}
     if controls != set(keys.split(",")):
         bad.append("%s defines %s, not %s" % (name, sorted(controls), sorted(keys.split(","))))
     if name == "ui/scoreboards.json":
@@ -266,12 +279,89 @@ for line in sys.argv[2:]:
         # sender, so the box stops at 9000 characters.
         if doc.get("custom_input") != {"$max_text_edit_length": 9000}:
             bad.append("the form text box is not limited to exactly 9000 characters")
+        factory = doc["main_screen_content"]["controls"][0]["server_form_factory"]["control_ids"]
+        if factory != {"long_form": "@server_form.riftal_router", "custom_form": "@server_form.custom_form"}:
+            bad.append("the form factory does not route the list form through riftal_router alone")
+
+        def guards(node, key, seen):
+            if isinstance(node, dict):
+                mine = seen + [x["source_property_name"] for x in node.get("bindings", []) if isinstance(x, dict) and x.get("target_property_name") == "#visible"]
+                if key in node:
+                    return mine
+                for v in node.values():
+                    hit = guards(v, key, mine)
+                    if hit is not None:
+                        return hit
+            elif isinstance(node, list):
+                for v in node:
+                    hit = guards(v, key, seen)
+                    if hit is not None:
+                        return hit
+            return None
+
+        guarded = guards(doc["riftal_router"], "vanilla_form@server_form.long_form", [])
+        if guarded is None:
+            bad.append("riftal_router does not hold the client list form")
+            guarded = []
+        claimed = []
+        for control in doc["riftal_router"]["controls"]:
+            for key in control:
+                if not key.startswith("screen_"):
+                    continue
+                screen = doc[key.split("@server_form.")[1]]
+                tests = [x["source_property_name"] for x in screen.get("bindings", []) if x.get("target_property_name") == "#visible"]
+                if len(tests) != 1:
+                    bad.append("%s has %d visibility tests, not 1" % (key, len(tests)))
+                    continue
+                exact = re.fullmatch(r"\(#title_text = '([^']+)'\)", tests[0])
+                marked = re.fullmatch(r"\(not \(\(#title_text - '([^']+)'\) = #title_text\)\)", tests[0])
+                if exact:
+                    claimed.append("(not (#title_text = '%s'))" % exact.group(1))
+                elif marked:
+                    claimed.append("((#title_text - '%s') = #title_text)" % marked.group(1))
+                else:
+                    bad.append("%s claims its title with a test of no known shape: %s" % (key, tests[0]))
+        if sorted(guarded) != sorted(claimed):
+            bad.append("the list form is guarded by %s but the screens claim %s" % (sorted(guarded), sorted(claimed)))
+
+        # The client evaluated a not around an or, and around a nested not, as
+        # if the outer not were missing, which hid the list form for ordinary
+        # titles. A not group holds one plain test.
+        def unsafe(node):
+            if isinstance(node, dict):
+                if node.get("target_property_name") == "#visible":
+                    expr = node.get("source_property_name", "")
+                    at = expr.find("not (")
+                    while at >= 0:
+                        depth = 0
+                        for end in range(at + 4, len(expr)):
+                            depth += (expr[end] == "(") - (expr[end] == ")")
+                            if depth == 0:
+                                break
+                        group = expr[at + 5:end]
+                        if " or " in group or " and " in group or "not " in group:
+                            bad.append("a #visible test puts or, and or not inside a not group: " + expr)
+                        at = expr.find("not (", at + 5)
+                for v in node.values():
+                    unsafe(v)
+            elif isinstance(node, list):
+                for v in node:
+                    unsafe(v)
+
+        unsafe(doc)
+
+        # The close cross is Bone, which reads on the dark wall.
+        shown = doc["riftal_close"]["controls"][0]["default"]
+        if shown.get("color") != [0.91, 0.89, 0.84] or shown.get("texture") != "textures/ui/riftal_close":
+            bad.append("the close cross is not drawn in Bone")
     for ref in sorted(set(re.findall(r"textures/ui/riftal_[A-Za-z0-9_]+", z.read(name).decode()))):
         if ref + ".png" not in names:
             bad.append("%s names %s, which the pack lacks" % (name, ref))
 print("; ".join(bad) if bad else "ok %d override files" % len(want))
 PY
-)"
+}
+
+ui="$(ui_check "$SRC/riftal_items_RP.mcpack")"
 case "$ui" in
   "ok "*) pass "the ui overrides of riftal_items_RP.mcpack are the listed files, hide the score column and resolve every riftal texture (${ui#ok })" ;;
   *) fail "riftal_items_RP.mcpack ui overrides: $ui" ;;
@@ -520,13 +610,15 @@ case "$out" in
   *) fail "riftal_effects_RP.mcpack place icon: $out" ;;
 esac
 
-# Generated packs the checks above must refuse: a cloud map with one cloud
+# Generated packs the checks above must refuse: a form layout that hides the
+# list form with an or inside a not, one that hides it for a title no screen
+# claims and one that never hides it under a screen, a cloud map with one cloud
 # pixel in it, the clay kiln's blocks.json put back in the studio pack, and the
 # studio pack without the cube's render controller, the effects pack with a
 # sound no definition names, with a definition whose file is gone, and without
 # the place icon's texture.
 "$py" -I - "$SRC" "$DIR/check-icons.py" "$fix" <<'PY'
-import importlib.util, sys, zipfile
+import importlib.util, json, sys, zipfile
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
 ci = importlib.util.module_from_spec(spec)
@@ -556,6 +648,24 @@ variant("riftal_effects_RP.mcpack", sys.argv[3] + "/nosound.mcpack", {},
         drop=("sounds/riftal/pit/hum_top.ogg",))
 variant("riftal_effects_RP.mcpack", sys.argv[3] + "/noicon.mcpack", {},
         drop=("textures/particle/riftal/place_icon.png",))
+
+form = json.loads(zipfile.ZipFile(sys.argv[1] + "/riftal_items_RP.mcpack").read("ui/server_form.json"))
+
+def with_guard(expr):
+    doc = json.loads(json.dumps(form))
+    panel = doc["riftal_router"]["controls"][0]["keep_0"]
+    if expr is None:
+        panel["bindings"] = []
+    else:
+        panel["bindings"][1]["source_property_name"] = expr
+    return json.dumps(doc).encode()
+
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-or.mcpack",
+        {"ui/server_form.json": with_guard("(not ((#title_text = 'Riftal') or (#title_text = 'Other')))")})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-orphan.mcpack",
+        {"ui/server_form.json": with_guard("(not (#title_text = 'Other'))")})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-open.mcpack",
+        {"ui/server_form.json": with_guard(None)})
 PY
 
 out="$(clouds_check "$fix/cloudy.mcpack")"
@@ -594,6 +704,18 @@ if [ "$out" = "textures/particle/riftal/place_icon.png is missing" ]; then
 else
   fail "the icon check on a pack whose place icon texture is gone said: $out"
 fi
+
+for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a not around the list form test" \
+            "ui-orphan.mcpack|Other|a layout that hides the list form for a title no screen claims" \
+            "ui-open.mcpack|guarded by []|a layout that never hides the list form under a screen"; do
+  IFS="|" read -r file want what <<<"$spec"
+  out="$(ui_check "$fix/$file")"
+  case "$out" in
+    "ok "*) fail "the ui check passed $what" ;;
+    *"$want"*) pass "the ui check refuses $what, saying '$want'" ;;
+    *) fail "the ui check refused $what without saying '$want': $out" ;;
+  esac
+done
 
 # A pack whose contents changed needs a higher version than the one at the git
 # base: the merge base with origin/main, or the first parent when HEAD is on
