@@ -20,10 +20,12 @@ database:
 hud-lease-seconds: 86400
 
 # auction-screen: true opens /ah as Riftal's own page (riftal-pm
-# docs/design/screens.md 2.2), false the chest window and its question, which is
-# the way back to them. The page is used only while packs are forced on join,
-# since a client without the items pack draws it as a plain list that buys at one
-# tap; otherwise /ah opens the chest window and one warning is logged at enable.
+# docs/design/screens.md 2.2), and a buyer's use of a shop chest as its shop chest
+# page (2.4). false opens the chest window and its question, and a shop chest's
+# list of buttons and its question, which is the way back to them. The pages are
+# used only while packs are forced on join, since a client without the items pack
+# draws them as plain lists that buy at one tap; otherwise both open the old forms
+# and one warning is logged at enable.
 auction-screen: true
 
 # The blocks round each sell-tagged location that sell on a use: across
