@@ -21,6 +21,8 @@ A screen is a module beside this file with NAME (its control), CLAIM (the title
 test that claims it), textures() and controls(doc). Add the module to SCREENS
 and the router, the guard around the client's list form and the pack self-test
 follow from that one entry. Pieces of art several screens share live in kit.py.
+hand.py adds the stack in the viewer's hand to the auction screen once every screen is
+built, since it draws with the gang page's pieces and the auction page is built before them.
 
 The form's title picks the screen. ("equals", "Riftal") claims the title
 exactly; ("marked", [codes]) claims every title that holds one of the title marks
@@ -41,11 +43,14 @@ import auction  # noqa: E402
 import chatmenu  # noqa: E402
 import fields  # noqa: E402
 import gang  # noqa: E402
+import hand  # noqa: E402
 import kit  # noqa: E402
+import menu  # noqa: E402
+import price  # noqa: E402
 import runes  # noqa: E402
 import welcome  # noqa: E402
 
-SCREENS = [welcome, auction, runes, gang]
+SCREENS = [welcome, auction, runes, gang, price, menu]
 
 KEPT_ART = {"textures/ui/riftal_logo.png"}
 
@@ -90,6 +95,7 @@ def form():
     for screen in SCREENS:
         screen.controls(doc)
         doc[screen.NAME]["bindings"].append(kit.view(claims(screen.CLAIM)))
+    hand.attach(doc)
     return (json.dumps(doc, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
 
 

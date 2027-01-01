@@ -33,8 +33,8 @@ RUNE_HEADER = [
     {"name": "why", "mark": "9", "bytes": 64},
 ]
 
-TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest", "7": "Auction house",
-               "8": "Gang", "9": "Gangs"}
+TITLE_MARKS = {"1": "Prison Menu", "2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest", "7": "Auction house",
+               "8": "Gang", "9": "Gangs", "a": "Auction house", "b": "Auction house"}
 
 # A gang page row is one button whose text is these fields from byte 0, then the
 # button marks. Free text leads with the mark 9 (or 0 for the box text) and is cut
@@ -59,6 +59,8 @@ GANG_HEADER = [
 ]
 GANG_ROWS = 27
 GANG_TABS = ["Gang", "Members", "Vault"]
+# The price page (title mark a) is the gang page's rows under these tabs; its count pages (mark b) have none.
+PRICE_TABS = ["Lower", "Usual", "Higher"]
 
 # The buttons of a form come in this order and the layout reads each button at
 # its place in it: at most `tiles_at_most` tiles, then go back when there is a
@@ -74,20 +76,21 @@ BUTTON_ORDER = {
 # A flag mark follows the layout's own title mark when it is sent.
 TITLE_FLAGS = {"6": "the list has no tile; body line 3 is sent too"}
 BUTTON_MARKS = {
-    "1": "a tile or a rune row",
-    "2": "go back",
+    "1": "a tile or a rune row; on the Prison Menu (title mark 1) a row",
+    "2": "go back; on the price and count pages (title marks a and b) it is drawn dark in the details box's button place while no row is chosen",
     "3": "see more",
-    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack; on the gang page a gold button with its words in act",
+    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack; on the gang page a gold button with its words in act; on the Prison Menu the right-hand word is news and is drawn white",
     "5": "a tab",
     "6": "the item number is present",
     "7": "not enough coins or levels; on the gang page cap4 and val4 are drawn in red as the shortfall",
     "8": "the tab in use",
-    "a": "runes only: the button says Upgrade rune",
-    "b": "runes only: the button says Refill rune",
-    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page)",
-    "d": "gang page only: the button is dark with red words, its words in act",
-    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4",
+    "a": "runes: the button says Upgrade rune; on the Prison Menu the row's icon is the auction house's purse",
+    "b": "runes: the button says Refill rune; on the Prison Menu the row's icon is the gang's pennant",
+    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page); on the Prison Menu the row's icon is the plot",
+    "d": "gang page: the button is dark with red words, its words in act; on the Prison Menu the row's icon is the book of help",
+    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4; on the Prison Menu the row's icon is the settings sliders",
     "f": "My items only: a waiting stack, its foot says Waiting",
+    "g": "the auction's listings only: the stack in the viewer's hand, a gang row drawn in the box while no tile is chosen; its act is Sell this with mark 4, or a reason with mark c",
 }
 BODY_LINES = {"1": "the coin and the balance", "2": "the balance alone", "3": "the sentence for an empty list"}
 RUNE_BODY_LINES = {"1": "the level count in words, not drawn", "2": "the number for You have", "3": "the first sentence of an empty list",
@@ -149,6 +152,7 @@ def table():
         "gang_fields": spanned(GANG_HEADER, 0),
         "gang_rows_at_most": GANG_ROWS,
         "gang_tab_words": {word: text_width(word) for word in GANG_TABS},
+        "price_tab_words": {word: text_width(word) for word in PRICE_TABS},
         "cut_after_letter": AFTER_LETTER,
         "title_marks": {m: {"title": t, "tag_width": tag_width(m)} for m, t in TITLE_MARKS.items()},
         "title_flags": TITLE_FLAGS,

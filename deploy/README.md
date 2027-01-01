@@ -1304,6 +1304,49 @@ tab too narrow for one of them at a panel 368 wide. U+E313, a flag with a notche
 fly end on a pole, in Bone with a Pit outline, is pictured in `docs/glyphs/glyph_E313_contact.png` beside
 U+E302, U+E303 and U+E30C.
 
+A form whose title starts with `§r§a§r` is the price page and one that starts with
+`§r§b§r` the count page, both titled `Auction house` with the purse tag, 112 wide
+(`images/screens-pack/price.py`, `docs/design/tap.md` 4.1). They draw the gang page's rows,
+details box, sentence and hint, with the tabs Lower, Usual and Higher for `§r§a§r` and
+none for `§r§b§r`, and the flag `6` for an empty list. The list and the boxes have their own
+toggles, `riftal_pa<index>` and `riftal_pb<index>` in radio groups of their own, and tapping
+the chosen row again leaves none chosen. While no row is chosen the button carrying mark `2`,
+Go back, is drawn dark in the box's button place, under the boxes, which cover it and its
+hover when a row is chosen. A box is shown for a chosen row and for no other index: the
+node that follows the toggle holds the row guard in the same test.
+
+The auction's listings (`§r§2§r`) draw the stack in the viewer's hand from a button that
+carries mark `g` and is the form's last (`images/screens-pack/hand.py`). Its text is a gang
+row's: the box shows the small line "In your hand", the picture, the name and sentence, and a
+gold button for mark `4` or the reason for mark `c`. It is shown while no tile is chosen. With
+no such button the box says how to sell. No other title draws it. A chosen tile's box holds
+an input blocker under its body, shown for a tile only, so a tap in a state of the box that has
+no button of its own does not reach the hand's button beneath.
+
+`images/screens-pack/price-samples.json` holds the titles, bodies and button texts of these
+pages as riftal-game's lib writes them, printed by `price-samples.php` from a riftal-game
+checkout, and names the commit. The self-test draws each through the pack's own visibility
+tests and reads which screen claims each title and which controls show.
+
+A form whose title starts with `§r§1§r` is the Prison Menu (`images/screens-pack/menu.py`,
+`docs/design/screens.md` 2.6): the panel with a tag "Prison Menu", 103 wide, with the pit
+glyph U+E303, the cross, and no balance, body or details box. Each button is a row, 36 high
+and one every 38 from 24 down, 12 in from each side and as wide as the panel less 24: 398 at
+the full panel, 344 on the smallest window's. The stack takes the form's buttons in order, so a
+menu with one owner off closes up. A row is the gang row's text with only `name`, `small` and
+`right` filled, then mark `1`, one icon mark and mark `4` where the right-hand word is news and
+is drawn white instead of Ash. The icon, 18 x 18 at 9, 9, is found by its mark, never by the
+row's place: `a` the purse U+E306, `b` the pennant U+E313, `c` the plot U+E314, `d` the book
+U+E30D, `e` the sliders U+E30E. The name stands at 36, 7 in white, the small line at 36, 19 in
+Ash, and the right-hand word ends 8 before the row's end at y 19. A press anywhere on a row
+answers the form with that row's place. U+E314, U+E30D and U+E30E are the only new cells of the
+glyph page; no texture is new.
+
+`images/screens-pack/menu-samples.json` holds the title and rows as riftal-game's `MenuRow`
+writes them, printed by `menu-samples.php`. The self-test reads each row's icon, colour and
+words back out of them with `visible.py`, which evaluates the pack's own tests and cuts, and
+measures the longest words against a row of 344.
+
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
 `#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`
