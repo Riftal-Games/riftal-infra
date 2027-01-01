@@ -85,8 +85,63 @@ settings_check() {
 nethernet_check() {
   local bad=0
   yml_is "$1" advertise-addresses '["127.0.0.1"]' || bad=1
-  yml_is "$1" ice-udp-mux false || bad=1
-  yml_is "$1" port-range '[19140,19160]' || bad=1
+  yml_is "$1" ice-udp-mux true || bad=1
+  yml_is "$1" port-range '[19140,19140]' || bad=1
+  return "$bad"
+}
+
+# $1 the RakNet pong of the running server, as raknet-ping.php prints it. Core
+# renames its process once it is up, which overwrites the command line, so the
+# player limit the definition set is read where a client reads it. The limit is
+# counted from the end: the name field before it may carry escaped semicolons.
+pong_check() {
+  local max
+  max="$(awk -F';' 'NF >= 12 { print $(NF - 10) }' <<<"$1")"
+  if [ "$max" != 21 ]; then
+    printf '::error::the pong reads a player limit of "%s", not 21: %s\n' "$max" "$1"
+    return 1
+  fi
+}
+
+# $1 a boot log. The start command logs the archive prune interval it was given.
+prune_check() {
+  if ! grep -qF 'log archive: the newest 10 are kept, checked every 3600s' "$1"; then
+    printf '::error::the boot log does not show the archive checked every 3600s\n'
+    return 1
+  fi
+}
+
+# $1 a boot log. Core writes this line at debug level only.
+debug_check() {
+  if ! grep -qF '/DEBUG]: Server unique id: ' "$1"; then
+    printf '::error::the boot log holds no debug line, so --debug.level=2 did not reach core\n'
+    return 1
+  fi
+}
+
+# $1 the instance's UDP socket table. With mux on, the WebRTC media of every
+# NetherNet connection shares port 19140, and the socket exists only while a
+# connection is open, so an idle instance holds none. At most one on 19140,
+# nothing lost on it, and none on the rest of the published range.
+udp_check() {
+  local ports port n lost bad=0
+  ports="$(awk 'NR > 1 { split($2, a, ":"); print a[2] }' <<<"$1")"
+  n="$(grep -cx "$(printf '%04X' 19140)" <<<"$ports" || true)"
+  if [ "$n" -gt 1 ]; then
+    printf '::error::the instance holds %s UDP sockets on 19140, not one\n' "$n"
+    bad=1
+  fi
+  lost="$(awk -v want="$(printf '%04X' 19140)" 'NR > 1 { split($2, a, ":"); if (a[2] == want && $NF != 0) print $NF }' <<<"$1")"
+  if [ -n "$lost" ]; then
+    printf '::error::the UDP socket on 19140 counts lost datagrams: %s\n' "$lost"
+    bad=1
+  fi
+  for port in $(seq 19141 19160); do
+    if grep -qx "$(printf '%04X' "$port")" <<<"$ports"; then
+      printf '::error::the instance holds a UDP socket on %s, past the one mux port\n' "$port"
+      bad=1
+    fi
+  done
   return "$bad"
 }
 
@@ -143,7 +198,7 @@ rollback_outcome() {
 # $1 the instance container, $2 its boot log, $3 a scratch directory. Needs
 # check, die, section and env_of of alpha-selftest.sh, and DEVTOOLS_IMAGE.
 golive_reads() {
-  local instance="$1" log="$2" scratch="$3" yml token
+  local instance="$1" log="$2" scratch="$3" yml token pong udp
   local client="riftal_smoke_rehearse_${GITHUB_RUN_ID:-$$}_client"
 
   section "GO-LIVE step 2: the operator gate"
@@ -156,6 +211,21 @@ golive_reads() {
   check "criterion 2: xbox-auth is true and verify-xuid is at its default" settings_check "$(env_of "$instance")" "$yml"
   check "criterion 2: no dev bots option and no RIFTAL_DEV_ENV" instance_env_check "$(env_of "$instance")"
   check "step 7: the start command wrote the NetherNet settings, advertising 127.0.0.1" nethernet_check "$yml"
+  # The ping also needs the main thread's heartbeat, which the healthcheck
+  # waits for, so a server still starting is asked again.
+  pong=""
+  for _ in $(seq 1 10); do
+    pong="$(docker exec "$instance" php /opt/riftal/boot/raknet-ping.php 2>/dev/null)" && break
+    pong=""
+    sleep 3
+  done
+  [ -n "$pong" ] || die "the instance answered no RakNet pong"
+  sed 's/^/        /' <<<"$pong"
+  check "step 7: the pong reads the definition's player limit" pong_check "$pong"
+  check "step 7: core wrote a debug line on this boot, so --debug.level=2 reached it" debug_check "$log"
+  check "step 7: the start command was given the hourly archive prune" prune_check "$log"
+  udp="$(docker exec "$instance" cat /proc/net/udp)" || die "the UDP socket table cannot be read in the instance"
+  check "step 7: no UDP socket past 19140 in the published range, and none losing datagrams on it" udp_check "$udp"
 
   section "criterion 2: one offline-mode login"
   token="$(sed -n 's/.*Starting Minecraft: Bedrock Edition server version \([^ ]*\).*/\1/p' "$log" | tail -n 1 | tr -d '\r')"
