@@ -1123,7 +1123,7 @@ The studio makes the packs: `bbstudio_RP.mcpack` draws the pit's logo cube,
 and `riftal_items_RP.mcpack` holds the 19 item icons the server registers (spec 036, pictured in
 `docs/glyphs/items_contact.png`), the textures of the two ore blocks it
 retextures (spec 035), the icon glyphs the server's text uses
-(`font/glyph_E3.png`, U+E300 to E30C and E320 to E327, each inside rows 3 to 11
+(`font/glyph_E3.png`, U+E300 to E30C, E313 and E320 to E327, each inside rows 3 to 11
 and columns 0 to 8 of its cell, pictured with their code points in
 `docs/glyphs/glyph_E3_contact.png`, which stops at U+E30B), the sidebar override `ui/scoreboards.json`
 (a Pit panel, the logo slot, one rule line, the score column hidden) and the
@@ -1246,6 +1246,29 @@ window is. The strip ends 8 before the details box at every panel below the full
 one. A label is 6 narrower than its tab, so "Players want" breaks onto two lines
 where it would touch the plate. A server that sends two tabs gets the same strip
 as before at the full panel.
+
+A form whose title starts with `§r§8§r` is the gang page with three tabs, and one
+that starts with `§r§9§r` is the same page without tabs, for a client with no gang
+(`images/screens-pack/gang.py`, `docs/design/screens.md` 2.5). The titles are `Gang`
+and `Gangs`, with tags 66 and 72 wide and the pennant U+E313; the balance badge shows
+on both. The list is at 12, 54 under the tabs and 12, 24 without them, and the details
+box is at 270, 24, 140 x 188. A row is a button whose text is `gang_fields` of
+`fields.json` from byte 0, 447 bytes, then its marks: `1` a row, `6` an item (the
+picture at 46, 3 and the row's text from 44, else from 8), `4` a gold button or `d` a
+dark button with red words, `7` a shortfall or `c` a reason, never with a button. The
+words of the button, and the reason, are field `act`; a caption or a value leads with
+one letter and is cut after it by position, since its words may hold that letter. The
+rule and the line under it show only when `val4` is not empty, and not under `7` or
+`c`. Under `7`, `cap4` and `val4` are drawn in red where the button would be. Body
+line 3 is the sentence for an empty list, drawn only with title flag `6`, and line 4
+is the hint, drawn only without it; the other of the two is sent empty, and so is
+line 2. The list and the boxes stand once for each title mark, since a box finds its
+toggle by name: the toggles are `riftal_g<index>` and `riftal_gp<index>`. The tab
+strip is the auction page's and is drawn only for mark `8`; the three tab words are
+listed in `gang_tab_words` with their modelled widths, and the self-test refuses a
+tab too narrow for one of them at a panel 368 wide. U+E313, a pennant on a pole in
+Bone with a Pit outline, is pictured in `docs/glyphs/glyph_E313_contact.png` beside
+U+E302, U+E303 and U+E30C.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern

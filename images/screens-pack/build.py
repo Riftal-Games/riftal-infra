@@ -5,7 +5,7 @@ Usage: build.py <pack> <version>      for example: build.py riftal_items_RP.mcpa
 
 Opens the pack, writes the art of every screen and ui/server_form.json, sets the
 header and module versions to <version>, writes the pack back with its members
-in name order, the fixed timestamp 2026-01-01 05:30 and mode 0644, and rewrites
+in name order, deflated at level 9, the fixed timestamp 2026-01-01 05:30 and mode 0644, and rewrites
 <pack>.sha256. Every other member is kept byte for byte, and a ui texture named
 riftal_* that no screen draws is dropped, so running it again on its own output
 gives the same pack. Needs only python3.
@@ -32,11 +32,12 @@ sys.dont_write_bytecode = True
 
 import auction  # noqa: E402
 import fields  # noqa: E402
+import gang  # noqa: E402
 import kit  # noqa: E402
 import runes  # noqa: E402
 import welcome  # noqa: E402
 
-SCREENS = [welcome, auction, runes]
+SCREENS = [welcome, auction, runes, gang]
 
 KEPT_ART = {"textures/ui/riftal_logo.png"}
 
@@ -106,7 +107,7 @@ def build(pack, version):
             info.create_system = 3
             info.external_attr = 0o644 << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, files[name])
+            z.writestr(info, files[name], compresslevel=9)
 
 
 def main(argv):
