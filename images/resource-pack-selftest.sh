@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((72 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((82 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -197,7 +197,9 @@ esac
 # Glyph page E3 is a 16x16 grid of 16px cells, one per code point from U+E300.
 # The server's text uses the cells listed here, so each holds a multi-colour
 # icon of opaque pixels and every other cell stays clear.
-glyphs="$("$py" -I - "$SRC/riftal_items_RP.mcpack" "$DIR/check-icons.py" <<'PY' 2>&1 || true
+# $1 pack. Prints ok, or what is wrong.
+glyph_check() {
+"$py" -I - "$1" "$DIR/check-icons.py" <<'PY' 2>&1 || true
 import importlib.util, sys, zipfile
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("check_icons", sys.argv[2])
@@ -209,7 +211,7 @@ except ValueError as err:
     sys.exit("not an 8-bit RGBA png: %s" % err)
 if (width, height) != (256, 256):
     sys.exit("not 256x256")
-used = set(range(0xE300, 0xE30D)) | set(range(0xE320, 0xE328))
+used = set(range(0xE300, 0xE30D)) | {0xE313} | set(range(0xE320, 0xE328))
 bad = []
 for cell in range(256):
     top, left = cell // 16 * 16, cell % 16 * 16
@@ -222,7 +224,9 @@ for cell in range(256):
         bad.append("U+%X holds %d colours, not several opaque colours" % (point, len(drawn)))
 print("; ".join(bad) if bad else "ok %d icons" % len(used))
 PY
-)"
+}
+
+glyphs="$(glyph_check "$SRC/riftal_items_RP.mcpack")"
 case "$glyphs" in
   "ok "*) pass "font/glyph_E3.png of riftal_items_RP.mcpack holds its listed icons and nothing else (${glyphs#ok })" ;;
   *) fail "riftal_items_RP.mcpack glyphs: $glyphs" ;;
@@ -242,7 +246,7 @@ ui_check() {
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 fields = json.load(open(sys.argv[2]))
-rows = fields["fields"] + fields["rune_fields"]
+rows = fields["fields"] + fields["rune_fields"] + fields["gang_fields"]
 edges = {f[end] for f in rows for end in ("start", "end")}
 # A field that can hold its own letter is cut after the letter, by position.
 edges |= {f["start"] + 1 for f in rows if f["name"] in fields["cut_after_letter"]}
@@ -499,11 +503,12 @@ for line in sys.argv[3:]:
         expect = {"cell": set(range(top)), "box": set(range(top)), "bar": set(range(top + 1)),
                   "end": {order["see_more_only_after_tiles"], order["see_more_only_after_tiles"] + 1}}
         rune_rows = set(range(fields["rune_rows_at_most"]))
+        gang_rows = set(range(fields["gang_rows_at_most"]))
 
         def indexed(node, seen):
             if isinstance(node, dict):
                 for k, v in node.items():
-                    m = re.fullmatch(r"(cell|box|bar|end|row|rbox)(\d+)@server_form\.[A-Za-z0-9_]+", k)
+                    m = re.fullmatch(r"(cell|box|bar|end|row|rbox|grow|prow|gbox|pbox)(\d+)@server_form\.[A-Za-z0-9_]+", k)
                     if m and isinstance(v, dict):
                         if v.get("collection_index") != int(m.group(2)):
                             bad.append("%s sits at collection index %s" % (k, v.get("collection_index")))
@@ -515,7 +520,8 @@ for line in sys.argv[3:]:
             return seen
 
         seen = indexed(doc, {})
-        for screen, want in (("riftal_auction", expect), ("riftal_runes", {"row": rune_rows, "rbox": rune_rows})):
+        for screen, want in (("riftal_auction", expect), ("riftal_runes", {"row": rune_rows, "rbox": rune_rows}),
+                             ("riftal_gang", {kind: gang_rows for kind in ("grow", "prow", "gbox", "pbox")})):
             if screen in doc:
                 for kind, want_at in sorted(want.items()):
                     if seen.get(kind, set()) != want_at:
@@ -527,6 +533,15 @@ for line in sys.argv[3:]:
             for what, node in (("a rune details box", doc["riftal_rune_box"]["controls"][0]["body@server_form.riftal_rune_body"]),
                                ("a rune row toggle", doc["riftal_rune_pick@common.toggle"]),
                                ("a rune row cell", doc["riftal_rune_list"]["controls"][0]["row0@server_form.riftal_rune_cell0"])):
+                if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
+                    bad.append("%s is not guarded by the row mark" % what)
+        # The same holds for the gang page: a cell, a toggle and a box that no row mark guards would show for a tab.
+        if "riftal_gang" in doc:
+            row_guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
+            for what, node in (("a gang details box", doc["riftal_gang_box"]["controls"][0]["body@server_form.riftal_gang_body"]),
+                               ("a gang row toggle", doc["riftal_gang_pick@common.toggle"]),
+                               ("a gang row toggle without tabs", doc["riftal_gang_bare_pick@common.toggle"]),
+                               ("a gang row cell", doc["riftal_gang_cell"]), ("the first gang row cell", doc["riftal_gang_cell0"])):
                 if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
                     bad.append("%s is not guarded by the row mark" % what)
         # A grid with no template, and a size taken from the children on an axis where
@@ -588,8 +603,8 @@ for line in sys.argv[3:]:
             wide = num(node["size"][0], whole)
             return min(wide, num(node["max_size"][0], whole)) if "max_size" in node else wide
 
-        def pane(panel, screen):
-            window = next(c["window"] for c in doc[screen]["controls"] if "window" in c)
+        def pane(panel, screen, key="window"):
+            window = next(c[key] for c in doc[screen]["controls"] if key in c)
             scroll = window["controls"][0]["scroll@common.scrolling_panel"]
             return num(scroll["$scrolling_pane_size"][0], num(window["size"][0], panel))
 
@@ -631,10 +646,25 @@ for line in sys.argv[3:]:
                         if gap != 8:
                             bad.append("at a panel %d wide the %s of a runes row ends %d from the row's end, not 8" % (panel, key, gap))
 
+        def gang_widths():
+            for panel in (422, 386, 368):
+                for key, lst in (("window", "riftal_gang_list"), ("bare_window", "riftal_gang_bare_list")):
+                    room = pane(panel, "riftal_gang", key)
+                    cell = num(doc["riftal_gang_cell"]["size"][0], sized(doc[lst], room))
+                    for pick in ("riftal_gang_pick@common.toggle", "riftal_gang_bare_pick@common.toggle"):
+                        row = num(doc[pick]["size"][0], cell)
+                        if row != room - 4:
+                            bad.append("at a panel %d wide a gang row is %d wide, not its pane's %d less 4" % (panel, row, room))
+                lines = {k: v for c in doc["riftal_gang_lines_off"]["controls"] for k, v in c.items()}
+                gap = row - (lines["right"]["offset"][0] + num(lines["right"]["size"][0], row))
+                if gap != 8:
+                    bad.append("at a panel %d wide the right-hand word of a gang row ends %d from the row's end, not 8" % (panel, gap))
+
         try:
             widths()
+            gang_widths()
         except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
-            bad.append("the widths of the auction tiles and rune rows cannot be read from the layout")
+            bad.append("the widths of the auction tiles, rune rows and gang rows cannot be read from the layout")
 
         # The auction page and the shop chest page at the largest panel, 422 x 224, which is also a
         # 512 x 288 window: the list, the tabs and the details box (docs/design/screens.md 2.2 and 2.4),
@@ -655,10 +685,11 @@ for line in sys.argv[3:]:
                 got = placed(parts[key]) if key in parts else None
                 if got != expect_box:
                     bad.append("%s is at %s, not %s as docs/design/screens.md 2.2 and 2.4 say" % (words, got, expect_box))
-            tag_bottom = max(t["offset"][1] + t["size"][1] for s in ("riftal_auction", "riftal_runes") for k, t in parts_of(s).items() if k.startswith("tag_"))
+            screens = ("riftal_auction", "riftal_runes", "riftal_gang")
+            tag_bottom = max(t["offset"][1] + t["size"][1] for s in screens for k, t in parts_of(s).items() if k.startswith("tag_"))
             if tag_bottom > want["shop_window"][1][1]:
                 bad.append("the tag ends at %d, past the shop chest list's top at %d" % (tag_bottom, want["shop_window"][1][1]))
-            tags = {k[4:]: t for s in ("riftal_auction", "riftal_runes") for k, t in parts_of(s).items() if k.startswith("tag_")}
+            tags = {k[4:]: t for s in screens for k, t in parts_of(s).items() if k.startswith("tag_")}
             for mark, entry in sorted(fields["title_marks"].items()):
                 tag = tags.get(mark)
                 tested = " ".join(b.get("source_property_name", "") for b in (tag or {}).get("bindings", []))
@@ -698,6 +729,34 @@ for line in sys.argv[3:]:
                     bad.append("at a panel %d wide the shop chest list is %.1f wide in a pane %.1f wide" % (panel, wide, room))
         except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
             bad.append("the auction and shop chest pages cannot be read from the layout")
+
+        # The gang page at the largest panel: the list under its tabs or from the top, the tabs and the
+        # details box (docs/design/screens.md 2.5). Three tabs keep one line each at every panel width.
+        try:
+            gang = parts_of("riftal_gang")
+            for key, (words, expect_box) in {
+                    "window": ("the gang list under the tabs", (12, 54, 252, 158)), "tabs": ("the gang tabs", (10, 20, 246, 32)),
+                    "bare_window": ("the gang list without tabs", (12, 24, 252, 188)),
+                    "details": ("the gang details box", (270, 24, 140, 188)),
+                    "bare_details": ("the gang details box without tabs", (270, 24, 140, 188))}.items():
+                got = placed(gang[key]) if key in gang else None
+                if got != expect_box:
+                    bad.append("%s is at %s, not %s as docs/design/screens.md 2.5 says" % (words, got, expect_box))
+            for panel in (368, 386, 407, 422):
+                strip = sized(gang["tabs"], panel)
+                each = min(num(doc["riftal_tab"]["size"][0], strip), num(doc["riftal_tab"]["max_size"][0], strip))
+                label = num(doc["riftal_tab_off_content"]["controls"][0]["text"]["size"][0], each)
+                for word, wide in sorted(fields["gang_tab_words"].items()):
+                    if wide > label:
+                        bad.append("at a panel %d wide the gang tab word %s is %d wide in a label %.1f wide, so it would take two lines" % (panel, word, wide, label))
+            for label, lst, details, toggle in (("gang", "riftal_gang_list", "details", "riftal_g"),
+                                                ("gang without tabs", "riftal_gang_bare_list", "bare_details", "riftal_gp")):
+                toggles = [next(iter(c[next(iter(c))]["controls"][0])).split("@")[0] for c in doc[lst]["controls"]]
+                follows = [b["source_control_name"] for c in gang[details]["controls"] for e in c.values() for b in e["bindings"]]
+                if toggles != ["%s%d" % (toggle, i) for i in range(fields["gang_rows_at_most"])] or follows != toggles:
+                    bad.append("the %s list's toggles and the boxes that follow them do not pair up one to one as %s<index>" % (label, toggle))
+        except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
+            bad.append("the gang page cannot be read from the layout")
 
         defined = {k.split("@")[0] for k in doc}
         for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
@@ -1216,6 +1275,52 @@ def mine_rows_of_two(doc):
     group["bindings"][1]["source_property_name"] = "(not ((#title_text - '\u00a7r\u00a72\u00a7r') = #title_text))"
 
 
+def gang_control(doc, key):
+    return next(c[key] for c in doc["riftal_gang"]["controls"] if key in c)
+
+
+def gang_list_up(doc):
+    gang_control(doc, "window")["offset"] = [12, 24]
+
+
+def gang_untagged(doc):
+    doc["riftal_gang"]["controls"] = [c for c in doc["riftal_gang"]["controls"] if "tag_9" not in c]
+
+
+def gang_unguarded(doc):
+    doc["riftal_gang_cell"]["bindings"] = []
+
+
+def gang_fixed_row(doc):
+    doc["riftal_gang_pick@common.toggle"]["size"] = [244, 36]
+
+
+def gang_wide_right(doc):
+    next(c["right"] for c in doc["riftal_gang_lines_off"]["controls"] if "right" in c)["size"] = ["100% - 8px", 10]
+
+
+def gang_narrow_tab(doc):
+    doc["riftal_tab"]["size"] = ["20%", 32]
+
+
+def gang_crossed_box(doc):
+    box = gang_control(doc, "details")["controls"][5]["gbox5@server_form.riftal_gang_box"]
+    box["bindings"][0]["source_control_name"] = "riftal_g6"
+
+
+page_variant("ui-gang-up", gang_list_up)
+page_variant("ui-gang-untagged", gang_untagged)
+page_variant("ui-gang-unguarded", gang_unguarded)
+page_variant("ui-gang-fixed-row", gang_fixed_row)
+page_variant("ui-gang-wide-right", gang_wide_right)
+page_variant("ui-gang-narrow-tab", gang_narrow_tab)
+page_variant("ui-gang-crossed", gang_crossed_box)
+width, height, rgba = ci.read_png(items.read("font/glyph_E3.png"))
+bare = bytearray(rgba)
+for y in range(19 // 16 * 16, 19 // 16 * 16 + 16):
+    at = (y * 256 + 19 % 16 * 16) * 4
+    bare[at:at + 64] = bytes(64)
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/no-flag.mcpack", {"font/glyph_E3.png": ci.write_png(width, height, bytes(bare))})
 page_variant("ui-shop-mark", other_mark)
 page_variant("ui-shop-notag", drop_tag)
 page_variant("ui-shop-wide", widen_tag)
@@ -1242,8 +1347,10 @@ for name, old, new in (
         ("ui-rune-cut", b"%.390s", b"%.391s"),
         ("ui-rune-index", b'"row3@server_form.riftal_rune_cell":{"collection_index":3', b'"row3@server_form.riftal_rune_cell":{"collection_index":4'),
         ("ui-plus", b"('\\u00a7r' + ", b"('Take it back: ' + "),
-        ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a79\\u00a7r'"),
-        ("ui-button-mark", b"\\u00a7r\\u00a7e\\u00a7r", b"\\u00a7r\\u00a7z\\u00a7r")):
+        ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a7z\\u00a7r'"),
+        ("ui-button-mark", b"\\u00a7r\\u00a7e\\u00a7r", b"\\u00a7r\\u00a7z\\u00a7r"),
+        ("ui-gang-cut", b"%.447s", b"%.448s"),
+        ("ui-gang-index", b'"grow3@server_form.riftal_gang_cell":{"collection_index":3', b'"grow3@server_form.riftal_gang_cell":{"collection_index":4')):
     assert old in raw, old
     variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
@@ -1254,6 +1361,12 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-form.mcpack",
         {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.97', b'"alpha":0.5')})
 PY
 
+out="$(glyph_check "$fix/no-flag.mcpack")"
+case "$out" in
+  "ok "*) fail "the glyph check passed a pack without the flag of U+E313" ;;
+  *"U+E313 holds 0 colours"*) pass "the glyph check refuses a pack without the flag of U+E313, saying 'U+E313 holds 0 colours'" ;;
+  *) fail "the glyph check refused a pack without the flag without saying 'U+E313 holds 0 colours': $out" ;;
+esac
 out="$(clouds_check "$fix/cloudy.mcpack")"
 if [ "$out" = "1 pixels are not (255,255,255,1)" ]; then
   pass "the cloud check refuses a cloud map with one cloud pixel, saying '$out'"
@@ -1300,7 +1413,7 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-dangling.mcpack|server_form.riftal_end_contnet is named but not defined|a reference to a control the layout lacks" \
             "ui-unnamed.mcpack|is not an object with exactly one named control|a controls entry that is a bare control with no name" \
             "ui-two.mcpack|is not an object with exactly one named control|a controls entry that holds two controls" \
-            "ui-flag.mcpack|a title test uses the mark 9, which fields.json does not list|a title test on a mark fields.json does not list" \
+            "ui-flag.mcpack|a title test uses the mark z, which fields.json does not list|a title test on a mark fields.json does not list" \
             "ui-rune-cut.mcpack|a cut of 391 bytes is not a field boundary|a cut of a rune row's text off every field boundary" \
             "ui-rune-index.mcpack|row3@server_form.riftal_rune_cell sits at collection index 4|a rune row whose index disagrees with its name" \
             "ui-rune-guard.mcpack|a rune details box is not guarded by the row mark|a details box that no row mark guards" \
@@ -1323,7 +1436,16 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-shop-up.mcpack|the shop chest list is at (12.0, 54.0, 252.0, 188.0), not (12, 24, 252, 188)|a shop chest list that leaves the tabs' place empty" \
             "ui-auction-up.mcpack|the auction list is at (12.0, 24.0, 252.0, 158.0), not (12, 54, 252, 158)|an auction list that moves up under the tabs" \
             "ui-shop-fixed.mcpack|at a panel 368 wide the shop chest list is 245.0 wide in a pane 194.0 wide|a shop chest list that does not give way on a narrow panel" \
-            "ui-shop-twin.mcpack|riftal_t3, which riftal_auction reaches 2 times|two toggles that share one name"; do
+            "ui-shop-twin.mcpack|riftal_t3, which riftal_auction reaches 2 times|two toggles that share one name" \
+            "ui-gang-up.mcpack|the gang list under the tabs is at (12.0, 24.0, 252.0, 158.0), not (12, 54, 252, 158)|a gang list that moves up under the tabs" \
+            "ui-gang-untagged.mcpack|no tag is shown for the title mark 9|a gang page without its tag for the title mark 9" \
+            "ui-gang-unguarded.mcpack|a gang row cell is not guarded by the row mark|a gang row cell that no row mark guards" \
+            "ui-gang-fixed-row.mcpack|at a panel 368 wide a gang row is 244 wide, not its pane's 194 less 4|a gang row that keeps its fixed width" \
+            "ui-gang-wide-right.mcpack|the right-hand word of a gang row ends 0 from the row's end, not 8|a right-hand word that runs to the row's edge" \
+            "ui-gang-narrow-tab.mcpack|at a panel 368 wide the gang tab word Members is 42 wide in a label 33.6 wide|a tab too narrow for its word" \
+            "ui-gang-crossed.mcpack|the gang list's toggles and the boxes that follow them do not pair up one to one as riftal_g<index>|a gang box that follows another row's toggle" \
+            "ui-gang-cut.mcpack|a cut of 448 bytes is not a field boundary|a cut of a gang row's text off every field boundary" \
+            "ui-gang-index.mcpack|grow3@server_form.riftal_gang_cell sits at collection index 4|a gang row whose index disagrees with its name"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"
   case "$out" in

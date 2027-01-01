@@ -85,8 +85,123 @@
     }
   ],
   "rune_rows_at_most": 25,
+  "gang_header_bytes": 447,
+  "gang_fields": [
+    {
+      "name": "item",
+      "letter": "i",
+      "bytes": 12,
+      "start": 0,
+      "end": 12
+    },
+    {
+      "name": "name",
+      "mark": "9",
+      "bytes": 33,
+      "start": 12,
+      "end": 45
+    },
+    {
+      "name": "small",
+      "mark": "9",
+      "bytes": 40,
+      "start": 45,
+      "end": 85
+    },
+    {
+      "name": "right",
+      "mark": "9",
+      "bytes": 25,
+      "start": 85,
+      "end": 110
+    },
+    {
+      "name": "act",
+      "mark": "9",
+      "bytes": 60,
+      "start": 110,
+      "end": 170
+    },
+    {
+      "name": "cap1",
+      "letter": "A",
+      "bytes": 15,
+      "start": 170,
+      "end": 185
+    },
+    {
+      "name": "val1",
+      "letter": "P",
+      "bytes": 12,
+      "start": 185,
+      "end": 197
+    },
+    {
+      "name": "cap2",
+      "letter": "B",
+      "bytes": 15,
+      "start": 197,
+      "end": 212
+    },
+    {
+      "name": "val2",
+      "letter": "Q",
+      "bytes": 12,
+      "start": 212,
+      "end": 224
+    },
+    {
+      "name": "cap3",
+      "letter": "C",
+      "bytes": 15,
+      "start": 224,
+      "end": 239
+    },
+    {
+      "name": "val3",
+      "letter": "R",
+      "bytes": 12,
+      "start": 239,
+      "end": 251
+    },
+    {
+      "name": "cap4",
+      "letter": "D",
+      "bytes": 15,
+      "start": 251,
+      "end": 266
+    },
+    {
+      "name": "val4",
+      "letter": "S",
+      "bytes": 12,
+      "start": 266,
+      "end": 278
+    },
+    {
+      "name": "text",
+      "mark": "0",
+      "bytes": 169,
+      "start": 278,
+      "end": 447
+    }
+  ],
+  "gang_rows_at_most": 27,
+  "gang_tab_words": {
+    "Gang": 24,
+    "Members": 42,
+    "Vault": 25
+  },
   "cut_after_letter": [
-    "l"
+    "l",
+    "cap1",
+    "val1",
+    "cap2",
+    "val2",
+    "cap3",
+    "val3",
+    "cap4",
+    "val4"
   ],
   "title_marks": {
     "2": {
@@ -108,6 +223,14 @@
     "7": {
       "title": "Auction house",
       "tag_width": 112
+    },
+    "8": {
+      "title": "Gang",
+      "tag_width": 66
+    },
+    "9": {
+      "title": "Gangs",
+      "tag_width": 72
     }
   },
   "title_flags": {
@@ -128,14 +251,15 @@
     "1": "a tile or a rune row",
     "2": "go back",
     "3": "see more",
-    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack",
+    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack; on the gang page a gold button with its words in act",
     "5": "a tab",
     "6": "the item number is present",
-    "7": "not enough coins or levels",
+    "7": "not enough coins or levels; on the gang page cap4 and val4 are drawn in red as the shortfall",
     "8": "the tab in use",
     "a": "runes only: the button says Upgrade rune",
     "b": "runes only: the button says Refill rune",
-    "c": "runes only: the thing cannot take the rune, and the reason is in why",
+    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page)",
+    "d": "gang page only: the button is dark with red words, its words in act",
     "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4",
     "f": "My items only: a waiting stack, its foot says Waiting"
   },
@@ -149,5 +273,11 @@
     "2": "the number for You have",
     "3": "the first sentence of an empty list",
     "4": "the second sentence of an empty list"
+  },
+  "gang_body_lines": {
+    "1": "the coin and the balance",
+    "2": "not drawn, sent empty",
+    "3": "the sentence for an empty list, empty otherwise",
+    "4": "the hint, empty when line 3 holds a sentence"
   }
 }

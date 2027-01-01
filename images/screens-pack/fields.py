@@ -33,7 +33,32 @@ RUNE_HEADER = [
     {"name": "why", "mark": "9", "bytes": 64},
 ]
 
-TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest", "7": "Auction house"}
+TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest", "7": "Auction house",
+               "8": "Gang", "9": "Gangs"}
+
+# A gang page row is one button whose text is these fields from byte 0, then the
+# button marks. Free text leads with the mark 9 (or 0 for the box text) and is cut
+# with it taken off; a caption or a value leads with one letter and is cut after
+# that byte by position, since its words may hold the letter. A caption is 15 so
+# "Left after" with its space and the 3-byte coin glyph fits.
+GANG_HEADER = [
+    {"name": "item", "letter": "i", "bytes": 12},
+    {"name": "name", "mark": "9", "bytes": 33},
+    {"name": "small", "mark": "9", "bytes": 40},
+    {"name": "right", "mark": "9", "bytes": 25},
+    {"name": "act", "mark": "9", "bytes": 60},
+    {"name": "cap1", "letter": "A", "bytes": 15},
+    {"name": "val1", "letter": "P", "bytes": 12},
+    {"name": "cap2", "letter": "B", "bytes": 15},
+    {"name": "val2", "letter": "Q", "bytes": 12},
+    {"name": "cap3", "letter": "C", "bytes": 15},
+    {"name": "val3", "letter": "R", "bytes": 12},
+    {"name": "cap4", "letter": "D", "bytes": 15},
+    {"name": "val4", "letter": "S", "bytes": 12},
+    {"name": "text", "mark": "0", "bytes": 169},
+]
+GANG_ROWS = 27
+GANG_TABS = ["Gang", "Members", "Vault"]
 
 # The buttons of a form come in this order and the layout reads each button at
 # its place in it: at most `tiles_at_most` tiles, then go back when there is a
@@ -52,14 +77,15 @@ BUTTON_MARKS = {
     "1": "a tile or a rune row",
     "2": "go back",
     "3": "see more",
-    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack",
+    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack; on the gang page a gold button with its words in act",
     "5": "a tab",
     "6": "the item number is present",
-    "7": "not enough coins or levels",
+    "7": "not enough coins or levels; on the gang page cap4 and val4 are drawn in red as the shortfall",
     "8": "the tab in use",
     "a": "runes only: the button says Upgrade rune",
     "b": "runes only: the button says Refill rune",
-    "c": "runes only: the thing cannot take the rune, and the reason is in why",
+    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page)",
+    "d": "gang page only: the button is dark with red words, its words in act",
     "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4",
     "f": "My items only: a waiting stack, its foot says Waiting",
 }
@@ -67,9 +93,11 @@ BODY_LINES = {"1": "the coin and the balance", "2": "the balance alone", "3": "t
 RUNE_BODY_LINES = {"1": "the level count in words, not drawn", "2": "the number for You have", "3": "the first sentence of an empty list",
                    "4": "the second sentence of an empty list"}
 RUNE_ROWS = 25
+GANG_BODY_LINES = {"1": "the coin and the balance", "2": "not drawn, sent empty",
+                   "3": "the sentence for an empty list, empty otherwise", "4": "the hint, empty when line 3 holds a sentence"}
 # Fields whose value the pack cuts by position, skipping the letter, because the
 # value can hold the letter itself ("3 levels" in l); a subtraction would take that out too.
-AFTER_LETTER = ["l"]
+AFTER_LETTER = ["l"] + ["%s%d" % (kind, n) for n in range(1, 5) for kind in ("cap", "val")]
 
 # The tag is the title's width in the client's font plus this much. The real
 # client drew "Auction house" with a 112 wide tag.
@@ -100,6 +128,7 @@ def offsets(header=HEADER, at=0):
 
 HEADER_END = sum(f["bytes"] for f in HEADER)
 RUNE_END = HEADER_END + sum(f["bytes"] for f in RUNE_HEADER)
+GANG_END = sum(f["bytes"] for f in GANG_HEADER)
 
 
 def spanned(header, at):
@@ -116,6 +145,10 @@ def table():
         "rune_header_bytes": RUNE_END,
         "rune_fields": spanned(RUNE_HEADER, HEADER_END),
         "rune_rows_at_most": RUNE_ROWS,
+        "gang_header_bytes": GANG_END,
+        "gang_fields": spanned(GANG_HEADER, 0),
+        "gang_rows_at_most": GANG_ROWS,
+        "gang_tab_words": {word: text_width(word) for word in GANG_TABS},
         "cut_after_letter": AFTER_LETTER,
         "title_marks": {m: {"title": t, "tag_width": tag_width(m)} for m, t in TITLE_MARKS.items()},
         "title_flags": TITLE_FLAGS,
@@ -123,6 +156,7 @@ def table():
         "button_marks": BUTTON_MARKS,
         "body_lines": BODY_LINES,
         "rune_body_lines": RUNE_BODY_LINES,
+        "gang_body_lines": GANG_BODY_LINES,
     }
 
 
