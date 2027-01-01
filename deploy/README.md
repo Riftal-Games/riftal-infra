@@ -791,8 +791,9 @@ Core moves `server.log` into `/data/log_archive` each time it reaches 32 MB. The
 script keeps the newest ten of those archived logs, about 320 MB, and removes older
 ones just before it starts PocketMine and once a day while the instance runs.
 `server.log` and any file there that is not a `server.*.log` stay.
-`RIFTAL_LOG_PRUNE_SECONDS` changes the interval, and a value that is not a number
-above 0 stops the boot before `/data` is written.
+`RIFTAL_LOG_PRUNE_SECONDS` changes the interval, as the alpha definition does with
+3600, and a value that is not a number above 0 stops the boot before `/data` is
+written.
 
 PocketMine starts with `--enable-query=0`, so an instance answers no query. The
 server list takes the name and the counts from the RakNet pong and from the
@@ -1520,7 +1521,7 @@ off each connection holds one port and 21 is the most one instance takes.
 `--debug.level=2` in the same definition makes core write its debug lines. The
 compose's `json-file` rotation keeps 10 files of 50 MB, and core's own
 `log_archive` takes 32 MB files of which the newest ten are kept at each start
-and once a day.
+and every hour, since the definition sets `RIFTAL_LOG_PRUNE_SECONDS=3600`.
 
 The port policy also holds the definition to one of those two pairs, an
 advertise value that resolves to `127.0.0.1`, and no `--transport.nethernet`

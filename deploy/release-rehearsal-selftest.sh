@@ -53,14 +53,17 @@ expect "the mux-off pair is refused, it is only the rollback" refuse nethernet_c
 expect "another port range is refused" refuse nethernet_check "${yml/,19140]/,19160]}"
 expect "no settings at all are refused" refuse nethernet_check ""
 
-args_ok='php PocketMine-MP.phar --no-wizard --data=/data --xbox-auth=true --max-players=21 --debug.level=2'
-expect "the running arguments with both values pass" accept args_check "$args_ok"
-expect "a player limit of 1869 is refused" refuse args_check "${args_ok/--max-players=21/--max-players=1869}"
-expect "no player limit is refused" refuse args_check "${args_ok/ --max-players=21/}"
-expect "a repeated player limit is refused" refuse args_check "$args_ok --max-players=21"
-expect "no debug level is refused" refuse args_check "${args_ok/ --debug.level=2/}"
-expect "debug level 1 is refused" refuse args_check "${args_ok/--debug.level=2/--debug.level=1}"
-expect "no process found is refused" refuse args_check ""
+pong_ok='MCPE;Riftal;944;1.26.70;3;21;123456789;PocketMine-MP;Survival;1;19132;19133;0;1;0;'
+expect "a pong with a limit of 21 passes" accept pong_check "$pong_ok"
+expect "a limit of 1869 is refused" refuse pong_check "${pong_ok/;21;/;1869;}"
+expect "a limit of 30 is refused" refuse pong_check "${pong_ok/;21;/;30;}"
+expect "a name with an escaped semicolon still reads the limit" accept pong_check "${pong_ok/Riftal/Rift\\;al}"
+expect "no pong is refused" refuse pong_check ""
+
+fixture prune-on "log archive: the newest 10 are kept, checked every 3600s"
+fixture prune-day "log archive: the newest 10 are kept, checked every 86400s"
+expect "an hourly prune line passes" accept prune_check "$TMP/prune-on"
+expect "a daily prune line is refused" refuse prune_check "$TMP/prune-day"
 
 fixture debug-on "[12:00:00.000] [Server thread/INFO]: Loading server configuration" \
   "[12:00:00.100] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
@@ -150,7 +153,7 @@ case "$1" in
   exec)
     case "$*" in
       *"cat /proc/net/udp"*) printf '%s\n' "$STUB_UDP" ;;
-      *"sh -c"*) printf '%s\n' "$STUB_ARGS" ;;
+      *raknet-ping.php*) printf '%s\n' "$STUB_PONG" ;;
       *) printf '%s\n' "$STUB_YML" ;;
     esac ;;
   logs) cat "$STUB_SERVER" ;;
@@ -317,12 +320,13 @@ check() {
 }
 env_of() { printf '%s\n' "$env_ok"; }
 fixture boot "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
+  "log archive: the newest 10 are kept, checked every 3600s" \
   "[12:00:00] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
 # $1 the yml the stub reads out of the instance, $2 the client transcript.
 reads() (
   : >"$TMP/log"
   export STUB_LOG="$TMP/log" STUB_YML="$1" STUB_CLIENT="$2" STUB_SERVER="$TMP/server"
-  export STUB_ARGS="${STUB_ARGS-$args_ok}" STUB_UDP="${STUB_UDP-$udp_idle}"
+  export STUB_PONG="${STUB_PONG-$pong_ok}" STUB_UDP="${STUB_UDP-$udp_idle}"
   PATH="$TMP/bin:$PATH" DEVTOOLS_IMAGE=riftal-devtools:x golive_reads abc "${BOOT_LOG:-$TMP/boot}" "$TMP"
 )
 # $1 one VAR=value for the stubs, then reads' arguments.
@@ -331,14 +335,18 @@ reads_with() (
   shift
   "$@"
 )
-fixture boot-nodebug "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed"
+fixture boot-nodebug "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
+  "log archive: the newest 10 are kept, checked every 3600s"
+fixture boot-daily "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
+  "log archive: the newest 10 are kept, checked every 86400s" \
+  "[12:00:00] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
 expect "the live reads pass" accept reads "$yml" "$TMP/client"
 logged "--network container:abc" && logged "/refused-login.js v26.70 RiftalRefused" \
   && pass "the client runs in the instance's namespace with the booted version" || fail "client flags: $(cat "$TMP/log")"
 expect "a live read fails on another advertised address" refuse reads "${yml/127.0.0.1/10.0.0.9}" "$TMP/client"
 expect "a live read fails on a client that got in" refuse reads "$yml" "$TMP/client-in"
-expect "a live read fails on the wrong player limit" refuse reads_with STUB_ARGS="${args_ok/--max-players=21/--max-players=1869}" reads "$yml" "$TMP/client"
-expect "a live read fails with no debug level" refuse reads_with STUB_ARGS="${args_ok/ --debug.level=2/}" reads "$yml" "$TMP/client"
+expect "a live read fails on the wrong player limit" refuse reads_with STUB_PONG="${pong_ok/;21;/;1869;}" reads "$yml" "$TMP/client"
+expect "a live read fails on a daily prune" refuse reads_with BOOT_LOG="$TMP/boot-daily" reads "$yml" "$TMP/client"
 expect "a live read fails on a socket past the mux port" refuse reads_with STUB_UDP="$udp_one"$'\n'"$(udp_row 2 19150 333 0)" reads "$yml" "$TMP/client"
 expect "a live read passes with a mux socket open" accept reads_with STUB_UDP="$udp_one" reads "$yml" "$TMP/client"
 expect "a live read fails on a boot log with no debug line" refuse reads_with BOOT_LOG="$TMP/boot-nodebug" reads "$yml" "$TMP/client"

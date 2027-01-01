@@ -19,15 +19,6 @@ foreach (["verify-xuid" => $c["player"]["verify-xuid"] ?? null, "ice-udp-mux" =>
   echo $k, "=", json_encode($v), "\n";
 }'
 
-# The arguments of the running PocketMine process, one line. The match is on
-# the start of the command line so that this script, which names the phar in its
-# own, is not the process it finds.
-ARGS_READ='for p in /proc/[0-9]*; do
-  c="$(tr "\0" " " <"$p/cmdline" 2>/dev/null)"
-  case "$c" in "php PocketMine-MP.phar "*) printf "%s\n" "$c"; exit 0 ;; esac
-done
-exit 1'
-
 # GO-LIVE.md step 3's read of the notice out of the image's RiftalWelcome.phar,
 # whose intro form is where a new player reads it. php-cli prints a warning on
 # stdout, so the read is silenced and the output is exactly one line.
@@ -99,18 +90,25 @@ nethernet_check() {
   return "$bad"
 }
 
-# $1 the output of ARGS_READ. The definition's player limit and debug level
-# reached core, each once: core reads a repeated option as an array.
-args_check() {
-  local bad=0 token n
-  for token in --max-players=21 --debug.level=2; do
-    n="$(tr ' ' '\n' <<<"$1" | grep -cxF -e "$token" || true)"
-    if [ "$n" != 1 ]; then
-      printf '::error::the running arguments carry %s %s time(s), not once\n' "$token" "$n"
-      bad=1
-    fi
-  done
-  return "$bad"
+# $1 the RakNet pong of the running server, as raknet-ping.php prints it. Core
+# renames its process once it is up, which overwrites the command line, so the
+# player limit the definition set is read where a client reads it. The limit is
+# counted from the end: the name field before it may carry escaped semicolons.
+pong_check() {
+  local max
+  max="$(awk -F';' 'NF >= 12 { print $(NF - 10) }' <<<"$1")"
+  if [ "$max" != 21 ]; then
+    printf '::error::the pong reads a player limit of "%s", not 21: %s\n' "$max" "$1"
+    return 1
+  fi
+}
+
+# $1 a boot log. The start command logs the archive prune interval it was given.
+prune_check() {
+  if ! grep -qF 'log archive: the newest 10 are kept, checked every 3600s' "$1"; then
+    printf '::error::the boot log does not show the archive checked every 3600s\n'
+    return 1
+  fi
 }
 
 # $1 a boot log. Core writes this line at debug level only.
@@ -200,7 +198,7 @@ rollback_outcome() {
 # $1 the instance container, $2 its boot log, $3 a scratch directory. Needs
 # check, die, section and env_of of alpha-selftest.sh, and DEVTOOLS_IMAGE.
 golive_reads() {
-  local instance="$1" log="$2" scratch="$3" yml token args udp
+  local instance="$1" log="$2" scratch="$3" yml token pong udp
   local client="riftal_smoke_rehearse_${GITHUB_RUN_ID:-$$}_client"
 
   section "GO-LIVE step 2: the operator gate"
@@ -213,10 +211,19 @@ golive_reads() {
   check "criterion 2: xbox-auth is true and verify-xuid is at its default" settings_check "$(env_of "$instance")" "$yml"
   check "criterion 2: no dev bots option and no RIFTAL_DEV_ENV" instance_env_check "$(env_of "$instance")"
   check "step 7: the start command wrote the NetherNet settings, advertising 127.0.0.1" nethernet_check "$yml"
-  args="$(docker exec "$instance" sh -c "$ARGS_READ")" || die "the PocketMine process cannot be found in the instance"
-  sed 's/^/        /' <<<"$args"
-  check "step 7: the running arguments carry the player limit and the debug level" args_check "$args"
-  check "step 7: core wrote a debug line on this boot" debug_check "$log"
+  # The ping also needs the main thread's heartbeat, which the healthcheck
+  # waits for, so a server still starting is asked again.
+  pong=""
+  for _ in $(seq 1 10); do
+    pong="$(docker exec "$instance" php /opt/riftal/boot/raknet-ping.php 2>/dev/null)" && break
+    pong=""
+    sleep 3
+  done
+  [ -n "$pong" ] || die "the instance answered no RakNet pong"
+  sed 's/^/        /' <<<"$pong"
+  check "step 7: the pong reads the definition's player limit" pong_check "$pong"
+  check "step 7: core wrote a debug line on this boot, so --debug.level=2 reached it" debug_check "$log"
+  check "step 7: the start command was given the hourly archive prune" prune_check "$log"
   udp="$(docker exec "$instance" cat /proc/net/udp)" || die "the UDP socket table cannot be read in the instance"
   check "step 7: no UDP socket past 19140 in the published range, and none losing datagrams on it" udp_check "$udp"
 
