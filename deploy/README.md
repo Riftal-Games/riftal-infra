@@ -1288,7 +1288,9 @@ The auction's listings (`§r§2§r`) draw the stack in the viewer's hand from a 
 carries mark `g` and is the form's last (`images/screens-pack/hand.py`). Its text is a gang
 row's: the box shows the small line "In your hand", the picture, the name and sentence, and a
 gold button for mark `4` or the reason for mark `c`. It is shown while no tile is chosen. With
-no such button the box says how to sell. No other title draws it.
+no such button the box says how to sell. No other title draws it. A chosen tile's box holds
+an input blocker under its body, shown for a tile only, so a tap in a state of the box that has
+no button of its own does not reach the hand's button beneath.
 
 `images/screens-pack/price-samples.json` holds the titles, bodies and button texts of these
 pages as riftal-game's lib writes them, printed by `price-samples.php` from a riftal-game

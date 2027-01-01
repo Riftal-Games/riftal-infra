@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((101 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((103 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -567,14 +567,27 @@ for line in sys.argv[3:]:
                     boxes_of(v, where, found)
             return found
 
+        def taking(controls):
+            for entry in controls:
+                for v in entry.values():
+                    if isinstance(v, dict):
+                        if v.get("type") == "input_panel" or v.get("consume_hover_events"):
+                            yield v
+                        yield from taking(v.get("controls", []))
+
         by_base = {k.split("@")[0]: v for k, v in doc.items() if isinstance(v, dict)}
         for screen in ("riftal_auction", "riftal_runes", "riftal_gang", "riftal_price"):
             for where, key, node in boxes_of(doc.get(screen, {}), screen, []):
                 wrapper = by_base.get(key.split("@server_form.")[-1], {})
+                guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
+                # A control under the wrapper that takes input holds the guard itself.
+                for blocker in taking(wrapper.get("controls", [])):
+                    if not any(guard in b.get("source_property_name", "") for b in blocker.get("bindings", [])):
+                        bad.append("a control of the box %s of %s takes input but does not hold the row guard" % (key.split("@")[0], where))
+                        break
                 if wrapper.get("type") != "input_panel" and not wrapper.get("consume_hover_events"):
                     continue
                 follow = next(b for b in node["bindings"] if b.get("source_property_name") == "#toggle_state")
-                guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
                 tests = [b.get("source_property_name", "") for b in node["bindings"] if b.get("target_property_name") == "#visible"]
                 if follow.get("target_property_name") == "#visible" or not any(guard in t and follow.get("target_property_name") in t for t in tests):
                     bad.append("the box %s of %s takes input but its own node does not hold the row guard with the toggle it follows" % (key.split("@")[0], where))
@@ -829,6 +842,8 @@ for line in sys.argv[3:]:
                 bad.append("the stack in the hand is not in the auction's details box place")
             elif hand["factory"]["control_ids"] != {"button": "server_form.riftal_hand"}:
                 bad.append("the stack in the hand is not built from riftal_hand")
+            elif not hand["layer"] < auction["details"]["layer"] or not hand["layer"] < auction["shop_details"]["layer"]:
+                bad.append("the stack in the hand is not under the details boxes, so a box would not cover it")
             if "sell_hint" not in auction or placed(auction["sell_hint"])[:1] != (278,):
                 bad.append("the auction has no sentence saying how to sell, in the details box")
         except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
@@ -1008,6 +1023,18 @@ try:
             got = controls_for(text)
             if sorted(n for n, on in got.items() if on) != sorted(shown):
                 bad.append("a %s button shows %s, not %s" % (what, sorted(n for n, on in got.items() if on), sorted(shown)))
+
+    # A tile's box holds a blocker under its body, so a tap in a state of the box that has no button of its own
+    # does not reach the stack in the hand beneath; it is shown for a tile and for no other button.
+    box = doc["riftal_box"]["controls"]
+    if [k for e in box for k in e][:1] != ["blocker"]:
+        bad.append("a tile's box holds no blocker under its body, so a tap on it reaches the stack in the hand")
+    else:
+        blocker = box[0]["blocker"]
+        for label, text, want in (("a price row's text", samples["price_rows"][0], True), ("the stack in the hand", samples["hand_sell"], False),
+                                  ("Go back", samples["back"], False), ("a tab", samples["tab"], False)):
+            if shows("blocker", blocker, {"#form_button_text": text}) != want:
+                bad.append("the blocker of a tile's box is %s for %s" % ("hidden" if want else "shown", label))
 
     # A box is shown for a chosen row and for no other button, so one that follows a chosen toggle at an
     # index the form sent a Go back, a tab or the hand for stays hidden.
@@ -1658,6 +1685,14 @@ def hand_reason_open(doc):
             c["reason"]["bindings"] = []
 
 
+def box_blocker_open(doc):
+    doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
+
+
+def box_blockerless(doc):
+    doc["riftal_box"]["controls"] = doc["riftal_box"]["controls"][1:]
+
+
 def price_box_unguarded(doc):
     for key in ("details", "bare_details"):
         for entry in next(c[key] for c in doc["riftal_price"]["controls"] if key in c)["controls"]:
@@ -1677,6 +1712,8 @@ def gang_box_takes_input(doc):
 
 
 page_variant("ph-box-open", price_box_unguarded)
+page_variant("ui-box-blocker", box_blocker_open)
+page_variant("ph-box-blockerless", box_blockerless)
 page_variant("ui-price-open", price_boxes_open)
 page_variant("ui-gang-input", gang_box_takes_input)
 page_variant("ui-price-up", price_up)
@@ -1839,6 +1876,7 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-price-grouped.mcpack|the row toggles of the gang and price pages share a radio group|a price toggle in the gang page's radio group" \
             "ui-price-index.mcpack|arow3@server_form.riftal_gang_cell sits at collection index 4|a price row whose index disagrees with its name" \
             "ui-price-open.mcpack|the box abox0 of riftal_price takes input but its own node does not hold the row guard with the toggle it follows|price boxes that follow a toggle alone and stay visible past the last row" \
+            "ui-box-blocker.mcpack|a control of the box box0 of riftal_auction takes input but does not hold the row guard|a tile's box whose blocker is shown for every index" \
             "ui-gang-input.mcpack|the box gbox0 of riftal_gang takes input but its own node does not hold the row guard|a gang box that takes input with no guard on the node that follows the toggle" \
             "ui-hand-up.mcpack|the stack in the hand is not in the auction's details box place|a stack in the hand that leaves the details box's place" \
             "ui-hand-unsaid.mcpack|the auction has no sentence saying how to sell|a listings page that never says how to sell"; do
@@ -1851,7 +1889,8 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
   esac
 done
 
-for spec in "ph-box-open.mcpack|the box abox0 is shown for a chosen Go back|a price box that follows a chosen toggle and takes any button's place" \
+for spec in "ph-box-blockerless.mcpack|a tile's box holds no blocker under its body, so a tap on it reaches the stack in the hand|a tile's box that lets a tap through to the stack in the hand" \
+            "ph-box-open.mcpack|the box abox0 is shown for a chosen Go back|a price box that follows a chosen toggle and takes any button's place" \
             "ph-no-hand-mark.mcpack|a hand button shows [], not ['hand']|a stack in the hand that no button text of the plugin makes visible" \
             "ph-claim-a.mcpack|the title mark b is claimed by [], not riftal_price|a count page that no screen claims" \
             "ph-back-tabs.mcpack|a go back button shows [], not ['go back']|a Go back that waits for the tab mark" \
