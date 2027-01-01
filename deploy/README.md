@@ -1212,8 +1212,9 @@ the runes tablet in the glyph page.
 
 A form whose title starts with `§r§5§r` is the shop chest page
 (`docs/design/screens.md` 2.4): the listings page with no tabs, its list at the
-top of the panel where the tabs would be. The pack draws no tab for it, so the
-sending side never sends a tab button with it. The title is `§r§5§r` and
+top of the panel where the tabs would be. The tab strip has no test on the
+title, so the pack would draw a tab sent under mark 5 over the list's first row:
+the sending side must send no tab button with it. The title is `§r§5§r` and
 `Shop chest`, the tag 98 wide (`title_marks` in `fields.json`); the body, the
 tile's fields and the marks are the listings page's, and an empty chest sends no
 form. The page shares the listings page's cells, details box and page buttons, so
