@@ -1339,7 +1339,11 @@ is drawn white instead of Ash. The icon, 18 x 18 at 9, 9, is found by its mark, 
 row's place: `a` the purse U+E306, `b` the pennant U+E313, `c` the plot U+E314, `d` the book
 U+E30D, `e` the sliders U+E30E. The name stands at 36, 7 in white, the small line at 36, 19 in
 Ash, and the right-hand word ends 8 before the row's end at y 19. A press anywhere on a row
-answers the form with that row's place. U+E314, U+E30D and U+E30E are the only new cells of the
+answers the form with that row's place, because the row's button holds the form's
+`collection_details` binding itself and not only the cell around it. The self-test checks every
+control of the pack that sends `button.form_button_click` for that binding, or for the tiles' shape:
+a child with a fixed `collection_index`, or in a definition every placement of which is one.
+A placement by a factory or a variable is not. U+E314, U+E30D and U+E30E are the only new cells of the
 glyph page; no texture is new.
 
 `images/screens-pack/menu-samples.json` holds the title and rows as riftal-game's `MenuRow`
