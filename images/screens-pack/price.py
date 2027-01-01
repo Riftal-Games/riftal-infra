@@ -55,6 +55,17 @@ def toggles(doc):
             "bindings": [DETAILS, BTEXT, view(has(BTN, ROW))]}
 
 
+def chosen_row(toggle):
+    """A box is shown for a row that is chosen and for nothing else.
+
+    The box takes the hover of what it covers, so it may not stand at an index the
+    form sent no row for: a toggle the form does not send leaves a box that only
+    follows it visible, over Go back and the chosen row's button.
+    """
+    return [{**kit.follows(toggle), "target_property_name": "#chosen"}, BTEXT,
+            view(both("#chosen", has(BTN, ROW)))]
+
+
 def lists_and_boxes(doc):
     """Two lists, one for each title mark, and the boxes that follow their toggles, all written out by index."""
     boxes = []
@@ -66,7 +77,7 @@ def lists_and_boxes(doc):
                 "collection_index": i,
                 "controls": [{"%s%d@server_form.%s" % (toggle, i, pick): spot}]}})
             mine.append({"%s%d@server_form.riftal_price_box" % (box_name, i): {
-                "collection_index": i, "bindings": [kit.follows("%s%d" % (toggle, i))]}})
+                "collection_index": i, "bindings": chosen_row("%s%d" % (toggle, i))}})
         doc[name] = {"type": "stack_panel", "orientation": "vertical", "collection_name": kit.FORM,
                      "size": ["100%", "100%c"], **TOP, "controls": cells}
         boxes.append(mine)
