@@ -1,5 +1,5 @@
 """The stack in the viewer's hand on the auction's listings page
-(riftal-pm docs/design/tap.md 4.1), added to the auction screen after it is built.
+(riftal-pm docs/design/tap.md 4.1), drawn as two more controls of the auction screen.
 
 The hand is the last button of the form and carries mark g. Its text is a gang
 row's (gang.py), so the box that shows it is the gang page's with one more line:
@@ -7,7 +7,7 @@ row's (gang.py), so the box that shows it is the gang page's with one more line:
 gold "Sell this" or the reason in its place. It is drawn in the box's place, above
 the hint and below a chosen tile's box, so it shows while no tile is chosen. With
 no button carrying mark g the box instead says how to sell. Only title mark 2
-draws either; a shop chest, buy orders and My items are as they were.
+draws either.
 """
 import auction
 import fields
