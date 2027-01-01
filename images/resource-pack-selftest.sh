@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((120 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((124 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -345,10 +345,13 @@ for line in sys.argv[3:]:
         if set(parts) != {"menu", "again"}:
             bad.append("riftal_menu_key holds %s, not menu and again" % sorted(parts))
         # The first tap navigates, the second sends; each also answers the confirm key of a keyboard or pad.
-        # (name, action, visible expression, idle texture, word, focus identifier, default focus precedence)
-        for n, action, expr, idle, word_text, focus, precedence in (
-                ("menu", NAV, "(not #shown)", "textures/ui/riftal_chat_key", "Prison Menu", "riftal_menu_focus", None),
-                ("again", SEND, "#shown", "textures/ui/riftal_btn_dark_focus", "Tap again", "riftal_again_focus", 10)):
+        # The Tap again key lies under the first key at all times, so the pointer has hovered it before the
+        # first tap; only its faces follow the list, and its focus is on while the list is open.
+        # (name, action, layer, button property the list flag drives, its expression, idle texture, word,
+        # focus identifier, default focus precedence)
+        for n, action, layer, target, expr, idle, word_text, focus, precedence in (
+                ("menu", NAV, 2, "#visible", "(not #shown)", "textures/ui/riftal_chat_key", "Prison Menu", "riftal_menu_focus", None),
+                ("again", SEND, 1, "#focus_enabled", "#shown", "textures/ui/riftal_btn_dark_focus", "Tap again", "riftal_again_focus", 10)):
             button = parts.get(n, {})
             seen = [(m.get("from_button_id"), m.get("to_button_id"), m.get("mapping_type"), m.get("consume_event"))
                     for m in button.get("button_mappings", [])]
@@ -359,8 +362,10 @@ for line in sys.argv[3:]:
                 bad.append("the %s key carries the property %s, not #button_navigation 7 on the navigating key alone" % (n, bag))
             bound = button.get("bindings", [])
             if [b.get("binding_name") for b in bound if "binding_name" in b] != ["#host_weather_visible"] or [
-                    b.get("source_property_name") for b in bound if b.get("target_property_name") == "#visible"] != [expr]:
-                bad.append("the %s key is not visible exactly when %s" % (n, "the weather list is closed" if n == "menu" else "the weather list is open"))
+                    (b.get("source_property_name"), b.get("target_property_name")) for b in bound if "source_property_name" in b] != [(expr, target)]:
+                bad.append("the %s key does not follow the weather list: %s is not %s" % (n, target, expr))
+            if button.get("layer") != layer or button.get("consume_hover_events") != (False if n == "menu" else None):
+                bad.append("the %s key is not on layer %d, or the first key does not let the pointer hover the one under it" % (n, layer))
             if (button.get("focus_enabled"), button.get("focus_identifier"), button.get("default_focus_precedence")) != (True, focus, precedence):
                 bad.append("the %s key does not take focus as %s with precedence %s" % (n, focus, precedence))
             if (button.get("default_control"), button.get("hover_control"), button.get("pressed_control")) != ("default", "hover", "pressed"):
@@ -376,6 +381,10 @@ for line in sys.argv[3:]:
                 face = states.get(state, {})
                 if face.get("texture") != texture:
                     bad.append("the %s %s key draws %s, not %s" % (state, n, face.get("texture"), texture))
+                # The lower key draws nothing while the list is closed, or its word shows through the first key.
+                face_bound = [(b.get("binding_name"), b.get("source_property_name"), b.get("target_property_name")) for b in face.get("bindings", [])]
+                if face_bound != ([] if n == "menu" else [("#host_weather_visible", None, None), (None, "#shown", "#visible")]):
+                    bad.append("the %s %s key face is bound %s, not to the weather list alone on the Tap again key" % (state, n, face_bound))
                 inside = {}
                 for entry in face.get("controls", []):
                     for k, v in entry.items():
@@ -1612,7 +1621,11 @@ layout("chat-wide", lambda d: d["riftal_menu_key"].update(size=[80, 30]))
 layout("chat-seven", lambda d: part(d, "menu").update(property_bag={"#button_navigation": 6}))
 layout("chat-sub", lambda d: part(d, "menu")["button_mappings"].append({"from_button_id": "button.menu_select", "to_button_id": "button.sub_command", "mapping_type": "pressed", "consume_event": True}))
 layout("chat-again-nav", lambda d: [m.update(to_button_id="button.menu_navigation") for m in part(d, "again")["button_mappings"]])
-layout("chat-open", lambda d: part(d, "again")["bindings"].__setitem__(1, {"binding_type": "view", "source_property_name": "(not #shown)", "target_property_name": "#visible"}))
+layout("chat-open", lambda d: part(d, "again")["bindings"].__setitem__(1, {"binding_type": "view", "source_property_name": "(not #shown)", "target_property_name": "#focus_enabled"}))
+layout("chat-face", lambda d: face(d, "again", "default").pop("bindings"))
+layout("chat-hidden", lambda d: part(d, "again").update(bindings=part(d, "menu")["bindings"]))
+layout("chat-hover", lambda d: part(d, "menu").pop("consume_hover_events"))
+layout("chat-under", lambda d: (part(d, "menu").update(layer=1), part(d, "again").update(layer=2)))
 layout("chat-global", lambda d: part(d, "menu")["bindings"][0].update(binding_name="#host_main_visible"))
 layout("chat-focus-lost", lambda d: part(d, "again").pop("default_focus_precedence"))
 layout("chat-confirm", lambda d: part(d, "menu")["button_mappings"].pop())
@@ -1736,8 +1749,12 @@ for spec in "chat-move|riftal_menu_key is placed|a key moved up over the chat he
             "chat-seven|the menu key carries the property|a navigating key that asks for another list" \
             "chat-sub|the chat screen uses button.sub_command|a key that appends with button.sub_command" \
             "chat-again-nav|the again key maps|a second tap that navigates again instead of sending" \
-            "chat-open|the again key is not visible exactly when the weather list is open|a Tap again key that shows while the list is closed" \
-            "chat-global|the menu key is not visible exactly when the weather list is closed|a first key that follows another list's global" \
+            "chat-open|the again key does not follow the weather list: #focus_enabled is not #shown|a Tap again key that takes focus while the list is closed" \
+            "chat-face|the default again key face is bound|a Tap again face that draws while the list is closed" \
+            "chat-hidden|the again key does not follow the weather list: #focus_enabled is not #shown|a Tap again key that is hidden, not present, while the list is closed" \
+            "chat-hover|the menu key is not on layer 2, or the first key does not let the pointer hover|a first key that takes the hover from the key under it" \
+            "chat-under|the menu key is not on layer 2|a Tap again key on top of the first key" \
+            "chat-global|the menu key does not follow the weather list: #visible is not (not #shown)|a first key that follows another list's global" \
             "chat-focus-lost|the again key does not take focus as riftal_again_focus with precedence 10|a second key with no default focus" \
             "chat-confirm|the menu key maps|a first key that ignores the confirm key" \
             "chat-extra|riftal_menu_key holds|a text box left in the key" \

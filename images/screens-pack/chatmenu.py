@@ -7,10 +7,12 @@ the send arrow and the phone keyboard. It takes two taps, at one place.
 The first tap presses the client's own command button: button.menu_navigation with
 the property #button_navigation 7, which makes the client write "/weather " in the
 chat box by itself, with no keyboard. The line is not in the box until after that
-press, so the key cannot send it in the same tap. While the client says its weather
-list is open (#host_weather_visible), the same place shows a second key, "Tap again",
-in the lit look, and that one sends with button.send. The server takes the line
-as the Prison Menu.
+press, so the key cannot send it in the same tap. A second key, "Tap again", lies
+under it at all times, so the pointer has hovered it before the first tap and a still
+click reaches it; it draws its face, in the lit look, only while the client says its
+weather list is open (#host_weather_visible), and it sends with button.send. The first
+key is on top, hides while the list is open, and takes the first tap alone. The server
+takes the line as the Prison Menu.
 
 The client's weather list would open at that moment and take focus, so
 ui/host_options_screen.json empties it: the second key is then the only thing to
@@ -99,32 +101,49 @@ def textures():
     return art
 
 
-def face(texture, pressed, text):
+def shown(expr, target):
+    """Binds a property to the client's own weather list flag through a view expression on it."""
+    return [{"binding_name": OPEN_LIST, "binding_name_override": "#shown"},
+            {"binding_type": "view", "source_property_name": expr, "target_property_name": target}]
+
+
+def face(texture, pressed, text, bound):
     """The key in one state; pressed, the word sits one pixel lower. The word is centred, 8 from each end."""
     drop = 1 if pressed else 0
-    return {"type": "image", "texture": texture, "size": ["100%", "100%"], "controls": [
+    body = {"type": "image", "texture": texture, "size": ["100%", "100%"], "controls": [
         {"word": {"type": "label", "text": text, "localize": False, "layer": 3, "color": kit.WHITE,
                   "font_scale_factor": 1, "size": ["default", "default"], "offset": [0, 10 + drop],
                   "anchor_from": "top_middle", "anchor_to": "top_middle"}}]}
+    if bound:
+        body["bindings"] = shown("#shown", "#visible")
+    return body
 
 
-def button(action, text, rest, lit, focus, precedence):
+def button(action, text, lit, focus, layer, rest, precedence):
     """A button that maps a tap and the confirm key, as the client's own buttons do, to one action.
 
-    lit draws the focus plate while idle.
+    lit draws the focus plate while idle. rest is the view expression that shows the whole button, and
+    None for a button that is always there and only shows its face while the list is open.
     """
     idle = FOCUS if lit else KEY
-    body = {"type": "button", "size": ["100%", "100%"], "layer": 1,
+    bound = rest is None
+    body = {"type": "button", "size": ["100%", "100%"], "layer": layer,
             "default_control": "default", "hover_control": "hover", "pressed_control": "pressed",
             "focus_enabled": True, "focus_identifier": focus, "focus_magnet_enabled": True,
             "button_mappings": [
                 {"from_button_id": "button.menu_select", "to_button_id": action, "mapping_type": "pressed", "consume_event": True},
                 {"from_button_id": "button.menu_ok", "to_button_id": action, "mapping_type": "focused", "consume_event": True}],
-            "controls": [{"default": face(idle, False, text)},
-                         {"hover": face(FOCUS, False, text)},
-                         {"pressed": face(KEY_DOWN, True, text)}],
-            "bindings": [{"binding_name": OPEN_LIST, "binding_name_override": "#shown"},
-                         {"binding_type": "view", "source_property_name": rest, "target_property_name": "#visible"}]}
+            "controls": [{"default": face(idle, False, text, bound)},
+                         {"hover": face(FOCUS, False, text, bound)},
+                         {"pressed": face(KEY_DOWN, True, text, bound)}]}
+    if bound:
+        # The pointer has hovered the key since before the first tap, so a still click reaches it. It
+        # only takes focus while the list is open, so it never takes the chat box's focus when chat opens.
+        body["bindings"] = shown("#shown", "#focus_enabled")
+    else:
+        body["bindings"] = shown(rest, "#visible")
+        # The pointer also hovers the key underneath.
+        body["consume_hover_events"] = False
     if precedence:
         body["default_focus_precedence"] = precedence
     if action == NAV:
@@ -137,8 +156,8 @@ def document():
     doc["riftal_menu_key"] = {
         "type": "panel", "size": [WIDTH, HEIGHT], "layer": 7,
         "anchor_from": "top_right", "anchor_to": "top_right", "offset": OFFSET,
-        "controls": [{"menu": button(NAV, "Prison Menu", "(not #shown)", False, "riftal_menu_focus", 0)},
-                     {"again": button(SEND, "Tap again", "#shown", True, "riftal_again_focus", 10)}]}
+        "controls": [{"again": button(SEND, "Tap again", True, "riftal_again_focus", 1, None, 10)},
+                     {"menu": button(NAV, "Prison Menu", False, "riftal_menu_focus", 2, "(not #shown)", 0)}]}
     doc["chat_screen_content"] = {"modifications": [
         {"array_name": "controls", "operation": "insert_back",
          "value": [{"riftal_menu_key@chat.riftal_menu_key": {}}]}]}

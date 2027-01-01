@@ -1184,9 +1184,11 @@ will use, so a client that cached it never mistakes it for a release.
 with the words "Prison Menu" and no icon on the client's chat screen, top right under
 the header, that opens the menu in two taps at one place. The first tap presses the
 client's own command button (`button.menu_navigation`, `#button_navigation` 7), which
-writes `/weather ` in the chat box with no keyboard. While the client's weather list is
-open (`#host_weather_visible`) the same place shows a second key reading "Tap again", in
-the lit look, and that one sends (`button.send`). `riftal-game`'s welcome plugin takes a
+writes `/weather ` in the chat box with no keyboard. A second key lies under it at all
+times, so the pointer has hovered it before the first tap and a click with a still
+pointer reaches it. While the client's weather list is open (`#host_weather_visible`) it
+draws its face, reading "Tap again" in the lit look, takes focus, and sends (`button.send`);
+the first key, on top, hides then. The first key takes the first tap alone. `riftal-game`'s welcome plugin takes a
 typed `/weather`, with or without words after it, as the Prison Menu; it is not in the
 command list. The pack files are the key's two textures, `ui/chat_screen.json`, which
 only adds the key to the end of the client's own `chat_screen_content`, and
