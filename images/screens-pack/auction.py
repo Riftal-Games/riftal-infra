@@ -1,6 +1,8 @@
 """The auction house page (docs/design/screens.md 2.2): listings under title mark
 2 and buy orders under title mark 3, one layout with the captions that differ
-chosen by the title.
+chosen by the title. A shop chest (2.4) is the listings page without tabs under
+title mark 5: it shares every piece but its list, which starts at the top of the
+panel where the tabs would be.
 
 Every fact a tile or the details box shows is cut out of the button's text by
 the widths in fields.py. The client reads a text that starts with a digit as a
@@ -14,11 +16,11 @@ from kit import BONE_RGB, ASH, LANTERN, PIT_RGB, RED, SLATE_MID_RGB, WHITE, TOP
 from kit import both, box, caption, glyph, has, image, label, lacks, line_of, strip, value, view
 
 NAME = "riftal_auction"
-CLAIM = ("marked", ["2", "3"])
+CLAIM = ("marked", ["2", "3", "5"])
 
 BTN = kit.BTN
 M = fields.mark
-LISTING, ORDERS = M("2"), M("3")
+LISTING, ORDERS, SHOP = M("2"), M("3"), M("5")
 TILE, BAR, END, OWN, TAB, DRAWN, POOR, ON = (M(c) for c in "12345678")
 SELLER, BOXED = M("9"), M("0")
 EMPTY = M(next(iter(fields.TITLE_FLAGS)))
@@ -152,7 +154,7 @@ def details_body(doc):
         {"text": {"type": "panel", "clips_children": True, "layer": 5, **box(8, 53, "100% - 16px", "100% - 138px"), "controls": [
             {"lines": {"type": "label", "text": "#r", "layer": 1, "color": WHITE, "size": ["100%", "default"], **TOP,
                        "bindings": [BTEXT, view(BOX_TEXT, "#r")]}}]}},
-        {"listing": kit.under_title(LISTING, details_rows(False))},
+        {"listing": kit.under_title([LISTING, SHOP], details_rows(False))},
         {"orders": kit.under_title(ORDERS, details_rows(True))},
     ]}
 
@@ -194,15 +196,17 @@ def tiles(doc):
     tile_state(doc, "riftal_tap_on", "riftal_tab_on", False)
     tile_state(doc, "riftal_tap_on_hover", "riftal_tab_on_focus", False)
     # Neither a tile nor the gold button pulls the focus to the nearest control, or the list jumps.
-    doc["riftal_tap_tile@common.toggle"] = {
-        "$toggle_name": "riftal_pick", "$radio_toggle_group": True, "$toggle_default_state": False,
-        "$toggle_binding_type": "none",
-        "$unchecked_control": "server_form.riftal_tap_off", "$checked_control": "server_form.riftal_tap_on",
-        "$unchecked_hover_control": "server_form.riftal_tap_off_hover", "$checked_hover_control": "server_form.riftal_tap_on_hover",
-        "$unchecked_locked_control": "server_form.riftal_tap_off", "$unchecked_locked_hover_control": "server_form.riftal_tap_off_hover",
-        "$checked_locked_control": "server_form.riftal_tap_on", "$checked_locked_hover_control": "server_form.riftal_tap_on_hover",
-        "size": ["100%", CELL[1]], **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
-        "bindings": [DETAILS, BTEXT, view(has(BTN, TILE))]}
+    # The shop chest's tiles are a group of their own: two lists never share a toggle name.
+    for name, group in (("riftal_tap_tile", "riftal_pick"), ("riftal_shop_tile", "riftal_shop_pick")):
+        doc[name + "@common.toggle"] = {
+            "$toggle_name": group, "$radio_toggle_group": True, "$toggle_default_state": False,
+            "$toggle_binding_type": "none",
+            "$unchecked_control": "server_form.riftal_tap_off", "$checked_control": "server_form.riftal_tap_on",
+            "$unchecked_hover_control": "server_form.riftal_tap_off_hover", "$checked_hover_control": "server_form.riftal_tap_on_hover",
+            "$unchecked_locked_control": "server_form.riftal_tap_off", "$unchecked_locked_hover_control": "server_form.riftal_tap_off_hover",
+            "$checked_locked_control": "server_form.riftal_tap_on", "$checked_locked_hover_control": "server_form.riftal_tap_on_hover",
+            "size": ["100%", CELL[1]], **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
+            "bindings": [DETAILS, BTEXT, view(has(BTN, TILE))]}
     doc["riftal_cell"] = {"type": "panel", "size": ["%d%%" % (100 // COLS), CELL[1]], **TOP}
     doc["riftal_box"] = {"type": "panel", "size": ["100%", "100%"], "layer": 8,
                          "controls": [{"body@server_form.riftal_detail_body": {"bindings": [BTEXT, view(has(BTN, TILE))]}}]}
@@ -213,16 +217,12 @@ def list_and_boxes(doc):
     the tiles, so one at index n goes in the row under the n tiles before it.
 
     A cell is a fifth of the list, so five columns fit any pane; the list stops growing at 245, where a cell is 49.
+    The shop chest's list is a second copy whose toggles carry an `s` after their index, since a box finds its
+    toggle by name and one name on two toggles would leave a box following the one on the other page. Both lists
+    share the page buttons' row.
     """
-    cells, boxes, nav = [], [], []
-    for i in range(COLS * ROWS):
-        column = "%d%%" % (i % COLS * 100 // COLS) if i % COLS else 0
-        cells.append({"cell%d@server_form.riftal_cell" % i: {
-            "collection_index": i, "offset": [column, (i // COLS) * CELL[1]],
-            "controls": [{"riftal_t%d@server_form.riftal_tap_tile" % i: {
-                "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]}})
-        boxes.append({"box%d@server_form.riftal_box" % i: {"collection_index": i, "bindings": [kit.follows("riftal_t%d" % i)]}})
     foot = ROWS * CELL[1]
+    nav = []
     for i in range(COLS * ROWS + 2):
         row = -(-i // COLS) * CELL[1]
         if i <= COLS * ROWS:
@@ -233,10 +233,23 @@ def list_and_boxes(doc):
                 "offset": [TILE_W - CELL[0], foot]}})
     height = foot + NAV[1]
     whole = {"size": ["100%", height], "max_size": [LIST_MAX, height], **TOP}
-    doc["riftal_auction_list"] = {"type": "panel", **whole, "controls": [
-        {"cells": {"type": "collection_panel", "collection_name": kit.FORM, **whole, "controls": cells}},
-        {"nav": {"type": "collection_panel", "collection_name": kit.FORM, **whole, "controls": nav}}]}
-    return boxes
+    doc["riftal_page_nav"] = {"type": "collection_panel", "collection_name": kit.FORM, **whole, "controls": nav}
+    lists = []
+    for suffix, tile, name in (("", "riftal_tap_tile", "riftal_auction_list"), ("s", "riftal_shop_tile", "riftal_shop_list")):
+        cells, boxes = [], []
+        for i in range(COLS * ROWS):
+            column = "%d%%" % (i % COLS * 100 // COLS) if i % COLS else 0
+            cells.append({"cell%d@server_form.riftal_cell" % i: {
+                "collection_index": i, "offset": [column, (i // COLS) * CELL[1]],
+                "controls": [{"riftal_t%d%s@server_form.%s" % (i, suffix, tile): {
+                    "$toggle_group_forced_index": i, "$toggle_group_default_selected": -1}}]}})
+            boxes.append({"box%d@server_form.riftal_box" % i: {
+                "collection_index": i, "bindings": [kit.follows("riftal_t%d%s" % (i, suffix))]}})
+        doc[name] = {"type": "panel", **whole, "controls": [
+            {"cells": {"type": "collection_panel", "collection_name": kit.FORM, **whole, "controls": cells}},
+            {"nav@server_form.riftal_page_nav": {}}]}
+        lists.append(boxes)
+    return lists
 
 
 def controls(doc):
@@ -245,7 +258,7 @@ def controls(doc):
     buttons(doc)
     tiles(doc)
     details_body(doc)
-    boxes = list_and_boxes(doc)
+    boxes, shop_boxes = list_and_boxes(doc)
     doc[NAME] = {
         "type": "panel", "size": ["100% - 8px", "100% - 24px"], "max_size": PANEL_MAX,
         "anchor_from": "center", "anchor_to": "center", "offset": [0, 4], "bindings": [kit.TITLE],
@@ -257,13 +270,17 @@ def controls(doc):
                       "collection_name": kit.FORM,
                       "bindings": [{"binding_name": "#form_button_contents", "binding_name_override": "#collection_length"}]}},
             {"window": {**kit.scroller((12, 54, "100% - 170px", "100% - 66px"), "server_form.riftal_auction_list"),
-                        "bindings": [kit.TITLE, view(lacks("#title_text", EMPTY))]}},
+                        "bindings": [kit.TITLE, view(both(lacks("#title_text", EMPTY), lacks("#title_text", SHOP)))]}},
+            {"shop_window": {**kit.scroller((12, 24, "100% - 170px", "100% - 36px"), "server_form.riftal_shop_list"),
+                             "bindings": [kit.TITLE, view(has("#title_text", SHOP))]}},
             {"sentence": line_of((16, 128, "100% - 178px", 10), 3, ASH, "center", 5)},
             {"empty_edge": image("textures/ui/riftal_edge", 2, ("100% - 152px", 24, 140, "100% - 36px"))},
             {"empty_listing": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
-                                    [kit.TITLE, view(both(has("#title_text", LISTING), lacks("#title_text", EMPTY)))], size=[124, "default"])},
+                                    [kit.TITLE, view(both(kit.marked("#title_text", [LISTING, SHOP]), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"empty_orders": label(HINT_ORDERS, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
                                    [kit.TITLE, view(both(has("#title_text", ORDERS), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
                          **box("100% - 152px", 24, 140, "100% - 36px"), "controls": boxes}},
+            {"shop_details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
+                              **box("100% - 152px", 24, 140, "100% - 36px"), "controls": shop_boxes}},
         ]}

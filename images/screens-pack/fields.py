@@ -33,7 +33,7 @@ RUNE_HEADER = [
     {"name": "why", "mark": "9", "bytes": 64},
 ]
 
-TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes"}
+TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest"}
 
 # The buttons of a form come in this order and the layout reads each button at
 # its place in it: at most `tiles_at_most` tiles, then go back when there is a

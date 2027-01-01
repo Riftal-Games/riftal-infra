@@ -341,9 +341,15 @@ def gold_content(doc, name, kids):
                  "anchor_from": "center", "anchor_to": "center", "controls": kids}}]}
 
 
-def under_title(mark, controls):
-    return {"type": "panel", "layer": 5, "size": ["100%", "100%"], "bindings": [TITLE, view(has("#title_text", mark))],
-            "controls": controls}
+def marked(var, marks):
+    """True when the text holds any of the marks; a mark is taken out of the text wherever it stands."""
+    return has(var, marks[0]) if len(marks) == 1 else "(not (%s = %s))" % (strip(var, marks), var)
+
+
+def under_title(marks, controls):
+    """Controls drawn for the titles that hold one mark, or any of a list of marks."""
+    test = marked("#title_text", marks if isinstance(marks, list) else [marks])
+    return {"type": "panel", "layer": 5, "size": ["100%", "100%"], "bindings": [TITLE, view(test)], "controls": controls}
 
 
 def details_backdrop():

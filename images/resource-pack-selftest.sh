@@ -410,7 +410,7 @@ for line in sys.argv[3:]:
                                 reach(entry, found, used, seen)
                         continue
                     if isinstance(v, dict) and k not in ("bindings",):
-                        found.add(base)
+                        found[base] = found.get(base, 0) + 1
                     if "@server_form." in k:
                         ref = k.split("@server_form.")[1]
                         if ref in doc and ref not in seen:
@@ -431,10 +431,13 @@ for line in sys.argv[3:]:
         for control in doc["riftal_router"]["controls"]:
             for key in (k for c in [control] for k in c if k.startswith("screen_")):
                 screen = key.split("@server_form.")[1]
-                found, used = set(), set()
+                found, used = {}, set()
                 reach(doc[screen], found, used, {screen})
-                for missing in sorted(used - found):
+                for missing in sorted(used - set(found)):
                     bad.append("a view binding of %s names %s, which %s does not reach" % (screen, missing, screen))
+                # A name on two controls is ambiguous to the binding that names it.
+                for twice in sorted(n for n in used if found.get(n, 0) > 1):
+                    bad.append("a view binding of %s names %s, which %s reaches %d times" % (screen, twice, screen, found[twice]))
 
         # The client drops a literal that an expression joins to a field with +,
         # so the only literal a + may hold is the invisible lead, which keeps a
@@ -592,7 +595,7 @@ for line in sys.argv[3:]:
                             break
                     if tile < 36 or tile > 46:
                         bad.append("at a panel %d wide a tile is %.1f wide, not between 36 and 46" % (panel, tile))
-                    ends = [v for entry in next(c for c in doc["riftal_auction_list"]["controls"] if "nav" in c)["nav"]["controls"] for k, v in entry.items() if k.startswith("end")]
+                    ends = [v for entry in doc["riftal_page_nav"]["controls"] for k, v in entry.items() if k.startswith("end")]
                     nav = doc["riftal_end_button@server_form.riftal_btn_dark"]["size"][0]
                     if any(num(v["offset"][0], box) > 0 or 2 * nav > box for v in ends):
                         bad.append("at a panel %d wide the page buttons of 2 x %d do not fit a list %.1f wide" % (panel, nav, box))
@@ -614,6 +617,60 @@ for line in sys.argv[3:]:
             widths()
         except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
             bad.append("the widths of the auction tiles and rune rows cannot be read from the layout")
+
+        # The auction page and the shop chest page at the largest panel, 422 x 224, which is also a
+        # 512 x 288 window: the list, the tabs and the details box (docs/design/screens.md 2.2 and 2.4),
+        # and a tag for every title mark of fields.json.
+        def placed(node):
+            return (num(node["offset"][0], 422), num(node["offset"][1], 224), num(node["size"][0], 422), num(node["size"][1], 224))
+
+        def parts_of(screen):
+            return {k.split("@")[0]: v for c in doc[screen]["controls"] for k, v in c.items()}
+
+        try:
+            parts = parts_of("riftal_auction")
+            want = {"window": ("the auction list", (12, 54, 252, 158)), "tabs": ("the tabs", (10, 20, 246, 32)),
+                    "shop_window": ("the shop chest list", (12, 24, 252, 188)),
+                    "details": ("the auction details box", (270, 24, 140, 188)),
+                    "shop_details": ("the shop chest details box", (270, 24, 140, 188))}
+            for key, (words, expect_box) in want.items():
+                got = placed(parts[key]) if key in parts else None
+                if got != expect_box:
+                    bad.append("%s is at %s, not %s as docs/design/screens.md 2.2 and 2.4 say" % (words, got, expect_box))
+            tag_bottom = max(t["offset"][1] + t["size"][1] for s in ("riftal_auction", "riftal_runes") for k, t in parts_of(s).items() if k.startswith("tag_"))
+            if tag_bottom > want["shop_window"][1][1]:
+                bad.append("the tag ends at %d, past the shop chest list's top at %d" % (tag_bottom, want["shop_window"][1][1]))
+            tags = {k[4:]: t for s in ("riftal_auction", "riftal_runes") for k, t in parts_of(s).items() if k.startswith("tag_")}
+            for mark, entry in sorted(fields["title_marks"].items()):
+                tag = tags.get(mark)
+                tested = " ".join(b.get("source_property_name", "") for b in (tag or {}).get("bindings", []))
+                if "'\u00a7r\u00a7%s\u00a7r'" % mark not in tested:
+                    bad.append("no tag is shown for the title mark %s" % mark)
+                elif tag["size"] != [entry["tag_width"], 22]:
+                    bad.append("the tag of the title mark %s is %s, not %d x 22" % (mark, tag["size"], entry["tag_width"]))
+            # The details rows a listing shows are drawn for the shop chest too: one group, both marks.
+            rows = {k: v for c in doc["riftal_detail_body"]["controls"] for k, v in c.items()}
+
+            def marks_of(group):
+                return sorted(re.findall(r"'\u00a7r\u00a7(.)\u00a7r'", " ".join(b.get("source_property_name", "") for b in rows[group]["bindings"])))
+
+            if marks_of("listing") != ["2", "5"] or marks_of("orders") != ["3"]:
+                bad.append("the details rows are drawn for the title marks %s (listing) and %s (orders), not 2 and 5, and 3" % (marks_of("listing"), marks_of("orders")))
+            for label, lst, details, suffix in (("auction", "riftal_auction_list", "details", ""), ("shop chest", "riftal_shop_list", "shop_details", "s")):
+                toggles = [next(iter(e["controls"][0])).split("@")[0]
+                           for c in doc[lst]["controls"][0]["cells"]["controls"] for e in c.values()]
+                follows = [b["source_control_name"] for c in parts[details]["controls"] for e in c.values() for b in e["bindings"]]
+                if toggles != ["riftal_t%d%s" % (i, suffix) for i in range(25)] or follows != toggles:
+                    bad.append("the %s list's toggles and the boxes that follow them do not pair up one to one as riftal_t<index>%s" % (label, suffix))
+            if parts["shop_window"]["controls"][0]["scroll@common.scrolling_panel"]["$scrolling_content"] != "server_form.riftal_shop_list":
+                bad.append("the shop chest list does not scroll riftal_shop_list")
+            for panel in (422, 386, 368):
+                room = pane(panel, "riftal_auction")
+                wide = sized(doc["riftal_shop_list"], room)
+                if wide > room:
+                    bad.append("at a panel %d wide the shop chest list is %.1f wide in a pane %.1f wide" % (panel, wide, room))
+        except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
+            bad.append("the auction and shop chest pages cannot be read from the layout")
 
         defined = {k.split("@")[0] for k in doc}
         for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
@@ -1074,6 +1131,67 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-default.mcpack", {"ui/serve
 doc = json.loads(raw)
 doc["riftal_rune_pick@common.toggle"]["size"] = [244, 36]
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-fixed-row.mcpack", {"ui/server_form.json": json.dumps(doc).encode()})
+def page_variant(name, edit):
+    doc = json.loads(raw)
+    edit(doc)
+    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": json.dumps(doc).encode()})
+
+
+def auction_control(doc, key):
+    return next(c[key] for c in doc["riftal_auction"]["controls"] if key in c)
+
+
+def other_mark(doc):
+    tag = auction_control(doc, "tag_5")
+    tag["bindings"][1]["source_property_name"] = tag["bindings"][1]["source_property_name"].replace("\u00a75", "\u00a77")
+
+
+def drop_tag(doc):
+    doc["riftal_auction"]["controls"] = [c for c in doc["riftal_auction"]["controls"] if "tag_5" not in c]
+
+
+def widen_tag(doc):
+    auction_control(doc, "tag_5")["size"] = [112, 22]
+
+
+def lower_tag(doc):
+    auction_control(doc, "tag_5")["offset"] = [12, 6]
+
+
+def unclaim(doc):
+    test = doc["riftal_auction"]["bindings"][1]["source_property_name"]
+    doc["riftal_auction"]["bindings"][1]["source_property_name"] = test.replace(" - '\u00a7r\u00a75\u00a7r'", "")
+
+
+def rows_of_two(doc):
+    group = next(c["listing"] for c in doc["riftal_detail_body"]["controls"] if "listing" in c)
+    group["bindings"][1]["source_property_name"] = "(not ((#title_text - '\u00a7r\u00a72\u00a7r') = #title_text))"
+
+
+def shop_up(doc):
+    auction_control(doc, "shop_window")["offset"] = [12, 54]
+
+
+def auction_up(doc):
+    auction_control(doc, "window")["offset"] = [12, 24]
+
+
+def shop_fixed(doc):
+    doc["riftal_shop_list"]["size"] = [300, 322]
+
+
+page_variant("ui-shop-mark", other_mark)
+page_variant("ui-shop-notag", drop_tag)
+page_variant("ui-shop-wide", widen_tag)
+page_variant("ui-shop-low", lower_tag)
+page_variant("ui-shop-unclaimed", unclaim)
+page_variant("ui-shop-rows", rows_of_two)
+page_variant("ui-shop-up", shop_up)
+page_variant("ui-auction-up", auction_up)
+page_variant("ui-shop-fixed", shop_fixed)
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-shop-twin.mcpack",
+        {"ui/server_form.json": raw.replace(b"riftal_t3s", b"riftal_t3")})
+
 structural("ui-unnamed", unname)
 structural("ui-two", merge)
 for name, old, new in (
@@ -1153,7 +1271,17 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-fixed-row.mcpack|at a panel 368 wide a runes row is 244 wide, not its pane's 194 less 4|a runes row that keeps its fixed width" \
             "ui-plus.mcpack|an expression joins the literal 'Take it back: ' to a field with +|a literal joined to a field with +" \
             "ui-source.mcpack|names riftal_t99, which riftal_auction does not reach|a binding that names a control the screen lacks" \
-            "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order"; do
+            "ui-order.mcpack|bar3@server_form.riftal_bar_button sits at collection index 4|a navigation button whose index disagrees with its name and the button order" \
+            "ui-shop-mark.mcpack|no tag is shown for the title mark 5|a shop chest tag shown for the wrong title mark" \
+            "ui-shop-notag.mcpack|no tag is shown for the title mark 5|a shop chest page with no tag" \
+            "ui-shop-wide.mcpack|the tag of the title mark 5 is [112, 22], not 98 x 22|a shop chest tag of the wrong width" \
+            "ui-shop-low.mcpack|the tag ends at 28, past the shop chest list's top at 24|a tag that reaches the first row of the shop chest list" \
+            "ui-shop-unclaimed.mcpack|but the screens claim|a shop chest title that no screen claims" \
+            "ui-shop-rows.mcpack|not 2 and 5, and 3|details rows that the shop chest page does not draw" \
+            "ui-shop-up.mcpack|the shop chest list is at (12.0, 54.0, 252.0, 188.0), not (12, 24, 252, 188)|a shop chest list that leaves the tabs' place empty" \
+            "ui-auction-up.mcpack|the auction list is at (12.0, 24.0, 252.0, 158.0), not (12, 54, 252, 158)|an auction list that moves up under the tabs" \
+            "ui-shop-fixed.mcpack|at a panel 368 wide the shop chest list is 245.0 wide in a pane 194.0 wide|a shop chest list that does not give way on a narrow panel" \
+            "ui-shop-twin.mcpack|riftal_t3, which riftal_auction reaches 2 times|two toggles that share one name"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"
   case "$out" in

@@ -1210,6 +1210,17 @@ subtraction would take the letters out of "levels". The self-test also refuses
 a rune row, cell or details box that is not guarded by the row mark. U+E30C is
 the runes tablet in the glyph page.
 
+A form whose title starts with `§r§5§r` is the shop chest page
+(`docs/design/screens.md` 2.4): the listings page with no tabs, its list at the
+top of the panel where the tabs would be. The pack draws no tab for it, so the
+sending side never sends a tab button with it. The title is `§r§5§r` and
+`Shop chest`, the tag 98 wide (`title_marks` in `fields.json`); the body, the
+tile's fields and the marks are the listings page's, and an empty chest sends no
+form. The page shares the listings page's cells, details box and page buttons, so
+the self-test refuses a layout where a name a box follows stands on two controls,
+since a box finds its toggle by name. The shop chest's toggles are named
+`riftal_t<index>s` for that reason.
+
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
 `#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`
