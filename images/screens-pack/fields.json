@@ -192,6 +192,11 @@
     "Members": 42,
     "Vault": 25
   },
+  "price_tab_words": {
+    "Lower": 30,
+    "Usual": 27,
+    "Higher": 32
+  },
   "cut_after_letter": [
     "l",
     "cap1",
@@ -231,6 +236,14 @@
     "9": {
       "title": "Gangs",
       "tag_width": 72
+    },
+    "a": {
+      "title": "Auction house",
+      "tag_width": 112
+    },
+    "b": {
+      "title": "Auction house",
+      "tag_width": 112
     }
   },
   "title_flags": {
@@ -249,7 +262,7 @@
   },
   "button_marks": {
     "1": "a tile or a rune row",
-    "2": "go back",
+    "2": "go back; on the price and count pages (title marks a and b) it is drawn dark in the details box's button place while no row is chosen",
     "3": "see more",
     "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack; on the gang page a gold button with its words in act",
     "5": "a tab",
@@ -261,7 +274,8 @@
     "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page)",
     "d": "gang page only: the button is dark with red words, its words in act",
     "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4",
-    "f": "My items only: a waiting stack, its foot says Waiting"
+    "f": "My items only: a waiting stack, its foot says Waiting",
+    "g": "the auction's listings only: the stack in the viewer's hand, a gang row drawn in the box while no tile is chosen; its act is Sell this with mark 4, or a reason with mark c"
   },
   "body_lines": {
     "1": "the coin and the balance",

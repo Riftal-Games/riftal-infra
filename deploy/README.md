@@ -1273,6 +1273,27 @@ tab too narrow for one of them at a panel 368 wide. U+E313, a flag with a notche
 fly end on a pole, in Bone with a Pit outline, is pictured in `docs/glyphs/glyph_E313_contact.png` beside
 U+E302, U+E303 and U+E30C.
 
+A form whose title starts with `§r§a§r` is the price page and one that starts with
+`§r§b§r` the count page, both titled `Auction house` with the purse tag, 112 wide
+(`images/screens-pack/price.py`, `docs/design/tap.md` 4.1). They draw the gang page's rows,
+details box, sentence and hint, with the tabs Lower, Usual and Higher for `§r§a§r` and
+none for `§r§b§r`, and the flag `6` for an empty list. The list and the boxes have their own
+toggles, `riftal_pa<index>` and `riftal_pb<index>` in radio groups of their own, and tapping
+the chosen row again leaves none chosen. While no row is chosen the button carrying mark `2`,
+Go back, is drawn dark in the box's button place, under the boxes, which cover it and its
+hover when a row is chosen.
+
+The auction's listings (`§r§2§r`) draw the stack in the viewer's hand from a button that
+carries mark `g` and is the form's last (`images/screens-pack/hand.py`). Its text is a gang
+row's: the box shows the small line "In your hand", the picture, the name and sentence, and a
+gold button for mark `4` or the reason for mark `c`. It is shown while no tile is chosen. With
+no such button the box says how to sell. No other title draws it.
+
+`images/screens-pack/price-samples.json` holds the titles, bodies and button texts of these
+pages as riftal-game's lib writes them, printed by `price-samples.php` from a riftal-game
+checkout, and names the commit. The self-test draws each through the pack's own visibility
+tests and reads which screen claims each title and which controls show.
+
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
 `#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`
