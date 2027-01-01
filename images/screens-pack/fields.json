@@ -100,6 +100,10 @@
     "4": {
       "title": "Runes",
       "tag_width": 72
+    },
+    "5": {
+      "title": "Shop chest",
+      "tag_width": 98
     }
   },
   "title_flags": {
