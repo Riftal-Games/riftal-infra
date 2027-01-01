@@ -1182,9 +1182,17 @@ will use, so a client that cached it never mistakes it for a release.
 
 **The chat Prison Menu key.** `images/screens-pack/chatmenu.py` draws one 77 x 30 key
 with the words "Prison Menu" and no icon on the client's chat screen, top right under
-the header, that sends `/menu` as if it were typed: the key's two textures and
-`ui/chat_screen.json`, which only adds the key to the end of the client's own
-`chat_screen_content`. It sits behind one switch,
+the header, that opens the menu in two taps at one place. The first tap presses the
+client's own command button (`button.menu_navigation`, `#button_navigation` 7), which
+writes `/weather ` in the chat box with no keyboard. While the client's weather list is
+open (`#host_weather_visible`) the same place shows a second key reading "Tap again", in
+the lit look, and that one sends (`button.send`). `riftal-game`'s welcome plugin takes a
+typed `/weather`, with or without words after it, as the Prison Menu; it is not in the
+command list. The pack files are the key's two textures, `ui/chat_screen.json`, which
+only adds the key to the end of the client's own `chat_screen_content`, and
+`ui/host_options_screen.json`, which empties the client's weather list so that it
+neither draws nor takes focus and the second key is the only thing to focus. The client's
+other command lists are untouched. It sits behind one switch,
 `--chat-key` of `build.py`, which is off in the shipped pack: without it the build
 is byte for byte the shipped pack, so its version, `.sha256` and release stay as
 they are. `build.py <pack> <version> --chat-key --out <path>` builds a second pack
@@ -1197,7 +1205,7 @@ its layout, textures, growth and version, shows each refusal on a generated pack
 checks that building the switched-on pack again without the flag gives the
 switched-off pack. Shipping the key is a new pack version built with `--chat-key`
 in place and `CHAT_KEY=on` in the self-test, once a real touch phone has opened
-the menu with it and `/menu` exists.
+the menu with it and the welcome plugin takes `/weather`.
 A form whose title starts with the invisible mark `§r§2§r` is the auction house
 page (listings), and one that starts with `§r§3§r` is the buy orders page; both
 are drawn by `images/screens-pack/auction.py` in one layout, with the captions

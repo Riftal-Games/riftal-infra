@@ -76,7 +76,8 @@ UI_OVERRIDES=(
 # the --chat-key switch of build.py. CHAT_KEY is the position the shipped pack is
 # built in, off or on; the checks below follow it.
 CHAT_KEY=off
-CHAT_OVERRIDE="ui/chat_screen.json chat chat_screen_content,riftal_*"
+CHAT_OVERRIDE="ui/chat_screen.json chat chat_screen_content,riftal_*
+ui/host_options_screen.json host_options host_weather_buttons"
 # The pack may grow by at most 2 KiB when the switch is on.
 CHAT_GROWTH=2048
 # The version the switched-on test pack is built at, above any release.
@@ -93,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((109 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((120 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -259,7 +260,9 @@ esac
 # every other title, and the tests it holds are exactly the screens' own.
 # $1 pack, $2 an override line to add to the listed files. Prints ok, or what is wrong.
 ui_check() {
-"$py" -I - "$1" "$FIELDS_JSON" "${UI_OVERRIDES[@]}" ${2:+"$2"} <<'PY' 2>&1 || true
+local extra=() line
+  while IFS= read -r line; do [ -n "$line" ] && extra+=("$line"); done <<<"${2:-}"
+  "$py" -I - "$1" "$FIELDS_JSON" "${UI_OVERRIDES[@]}" ${extra[@]+"${extra[@]}"} <<'PY' 2>&1 || true
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 fields = json.load(open(sys.argv[2]))
@@ -307,7 +310,21 @@ for line in sys.argv[3:]:
             rules = find(doc, "rule")
             if len(rules) != 1 or rules[0].get("size", [None])[0] != "100%sm":
                 bad.append("the rule is not exactly one control sized 100%sm wide")
+    if name == "ui/host_options_screen.json":
+        # The client's weather list is emptied, so it neither draws nor takes focus.
+        if "button.sub_command" in json.dumps(doc):
+            bad.append("the host options screen uses button.sub_command")
+        if set(doc) != {"namespace", "host_weather_buttons"}:
+            bad.append("ui/host_options_screen.json defines %s, not the weather list alone" % sorted(set(doc) - {"namespace"}))
+        if doc.get("host_weather_buttons") != {"visible": False, "bindings": [], "controls": []}:
+            bad.append("host_weather_buttons is not emptied: it is not hidden, or it keeps a binding or a control")
     if name == "ui/chat_screen.json":
+        NAV, SEND = "button.menu_navigation", "button.send"
+        if "button.sub_command" in json.dumps(doc):
+            bad.append("the chat screen uses button.sub_command")
+        # No control stays that the key does not use.
+        if set(doc) != {"namespace", "riftal_menu_key", "chat_screen_content"}:
+            bad.append("ui/chat_screen.json defines %s, not the key alone" % sorted(set(doc) - {"namespace"}))
         # The client's own chat controls stay the client's: the pack only adds
         # its key to the end of chat_screen_content.
         content = doc.get("chat_screen_content", {})
@@ -321,51 +338,55 @@ for line in sys.argv[3:]:
         place = (key.get("size"), key.get("anchor_from"), key.get("anchor_to"), key.get("offset"))
         if place != ([77, 30], "top_right", "top_right", [-4, 24]):
             bad.append("riftal_menu_key is placed %s, not 77 x 30 at the top right with offset [-4, 24]" % (place,))
-        # The line must start with a space or a double quote before the slash, or the client sends nothing.
-        line = key.get("$command", "")
-        if not any(line.startswith(p) for p in ("(' /", "('\"/", " /")):
-            bad.append("riftal_menu_key holds the line %r, which must start with a space or a double quote before the slash" % line)
-        # One tap sends the line only through two hidden boxes on the chat box's
-        # name: the upper selects and passes the tap on, the lower sends.
-        box = doc.get("riftal_cmd_box", {})
-        if box.get("text_box_name") != "#message_text_box" or box.get("enabled") is not True or box.get("always_listening") is not True:
-            bad.append("riftal_cmd_box is not an enabled, always listening box on #message_text_box")
         parts = {}
         for entry in key.get("controls", []):
             for k, v in entry.items():
-                parts[k.split("@")[0]] = v
-        send, select = parts.get("send", {}), parts.get("select", {})
-        if (send.get("$action"), send.get("$consume")) != ("button.send", True):
-            bad.append("the lower box of riftal_menu_key does not send and consume")
-        if (select.get("$action"), select.get("$consume")) != ("button.text_edit_box_selected", False):
-            bad.append("the upper box of riftal_menu_key does not select with consume_event false")
-        keyboard = parts.get("close_keyboard", {}).get("button_mappings", [])
-        if not keyboard or any(m.get("consume_event") is not False for m in keyboard):
-            bad.append("the keyboard panel of riftal_menu_key is missing or consumes the tap")
-        if (select.get("default_control"), select.get("hover_control"), select.get("pressed_control")) != ("default", "hover", "pressed"):
-            bad.append("the upper box of riftal_menu_key does not name the states default, hover and pressed")
-        states = {}
-        for entry in select.get("controls", []):
-            for k, v in entry.items():
-                states[k] = v
-        # Focus is the form buttons' dark focus plate; pressed lowers the word by one.
-        for state, texture, drop in (("default", "textures/ui/riftal_chat_key", 0),
-                                     ("hover", "textures/ui/riftal_btn_dark_focus", 0),
-                                     ("pressed", "textures/ui/riftal_chat_key_down", 1)):
-            face = states.get(state, {})
-            if face.get("texture") != texture:
-                bad.append("the %s key draws %s, not %s" % (state, face.get("texture"), texture))
-            inside = {}
-            for entry in face.get("controls", []):
+                parts[k] = v
+        if set(parts) != {"menu", "again"}:
+            bad.append("riftal_menu_key holds %s, not menu and again" % sorted(parts))
+        # The first tap navigates, the second sends; each also answers the confirm key of a keyboard or pad.
+        # (name, action, visible expression, idle texture, word, focus identifier, default focus precedence)
+        for n, action, expr, idle, word_text, focus, precedence in (
+                ("menu", NAV, "(not #shown)", "textures/ui/riftal_chat_key", "Prison Menu", "riftal_menu_focus", None),
+                ("again", SEND, "#shown", "textures/ui/riftal_btn_dark_focus", "Tap again", "riftal_again_focus", 10)):
+            button = parts.get(n, {})
+            seen = [(m.get("from_button_id"), m.get("to_button_id"), m.get("mapping_type"), m.get("consume_event"))
+                    for m in button.get("button_mappings", [])]
+            if seen != [("button.menu_select", action, "pressed", True), ("button.menu_ok", action, "focused", True)]:
+                bad.append("the %s key maps %s, not a pressed tap and a focused confirm to %s alone" % (n, seen, action))
+            bag = button.get("property_bag")
+            if bag != ({"#button_navigation": 7} if action == NAV else None):
+                bad.append("the %s key carries the property %s, not #button_navigation 7 on the navigating key alone" % (n, bag))
+            bound = button.get("bindings", [])
+            if [b.get("binding_name") for b in bound if "binding_name" in b] != ["#host_weather_visible"] or [
+                    b.get("source_property_name") for b in bound if b.get("target_property_name") == "#visible"] != [expr]:
+                bad.append("the %s key is not visible exactly when %s" % (n, "the weather list is closed" if n == "menu" else "the weather list is open"))
+            if (button.get("focus_enabled"), button.get("focus_identifier"), button.get("default_focus_precedence")) != (True, focus, precedence):
+                bad.append("the %s key does not take focus as %s with precedence %s" % (n, focus, precedence))
+            if (button.get("default_control"), button.get("hover_control"), button.get("pressed_control")) != ("default", "hover", "pressed"):
+                bad.append("the %s key does not name the states default, hover and pressed" % n)
+            states = {}
+            for entry in button.get("controls", []):
                 for k, v in entry.items():
-                    inside[k] = v
-            if set(inside) != {"word"}:
-                bad.append("the %s key holds %s, not the word alone" % (state, sorted(inside)))
-            word = inside.get("word", {})
-            said = (word.get("text"), word.get("color"), word.get("font_scale_factor"), word.get("anchor_from"),
-                    word.get("anchor_to"), word.get("offset"))
-            if said != ("Prison Menu", [1, 1, 1], 1, "top_middle", "top_middle", [0, 10 + drop]):
-                bad.append("the word of the %s key is %s, not Prison Menu in white at scale 1, centred, at [0, %d]" % (state, said, 10 + drop))
+                    states[k] = v
+            # Focus is the form buttons' dark focus plate; pressed lowers the word by one.
+            for state, texture, drop in (("default", idle, 0),
+                                         ("hover", "textures/ui/riftal_btn_dark_focus", 0),
+                                         ("pressed", "textures/ui/riftal_chat_key_down", 1)):
+                face = states.get(state, {})
+                if face.get("texture") != texture:
+                    bad.append("the %s %s key draws %s, not %s" % (state, n, face.get("texture"), texture))
+                inside = {}
+                for entry in face.get("controls", []):
+                    for k, v in entry.items():
+                        inside[k] = v
+                if set(inside) != {"word"}:
+                    bad.append("the %s %s key holds %s, not the word alone" % (state, n, sorted(inside)))
+                word = inside.get("word", {})
+                said = (word.get("text"), word.get("color"), word.get("font_scale_factor"), word.get("anchor_from"),
+                        word.get("anchor_to"), word.get("offset"))
+                if said != (word_text, [1, 1, 1], 1, "top_middle", "top_middle", [0, 10 + drop]):
+                    bad.append("the word of the %s %s key is %s, not %s in white at scale 1, centred, at [0, %d]" % (state, n, said, word_text, 10 + drop))
     if name == "ui/server_form.json":
         # The server refuses a form answer over 10240 bytes and disconnects the
         # sender, so the box stops at 9000 characters.
@@ -900,7 +921,7 @@ esac
 # The Prison Menu key's build switch. The shipped pack holds the key's files exactly when
 # CHAT_KEY is on; with the switch on, build.py writes a second pack to a path of
 # its own at a higher version, and that pack differs from the switched-off build
-# by the key's five members and the version alone, within CHAT_GROWTH bytes.
+# by the key's six members and the version alone, within CHAT_GROWTH bytes.
 # $1 pack, $2 on or off. Prints ok, or what is wrong.
 chat_key_check() {
 "$py" -I - "$1" "$2" <<'PY' 2>&1 || true
@@ -911,7 +932,7 @@ on = sys.argv[2] == "on"
 art = {"textures/ui/riftal_chat_key.png": (12, 12), "textures/ui/riftal_chat_key_down.png": (12, 12)}
 slices = ("textures/ui/riftal_chat_key.json", "textures/ui/riftal_chat_key_down.json")
 bad = []
-for n in sorted(list(art) + list(slices) + ["ui/chat_screen.json"]):
+for n in sorted(list(art) + list(slices) + ["ui/chat_screen.json", "ui/host_options_screen.json"]):
     if not on and n in names:
         bad.append("%s is in the pack while the switch is off" % n)
     if on and n not in names:
@@ -939,7 +960,7 @@ off, on = (zipfile.ZipFile(p) for p in sys.argv[1:3])
 grow = os.path.getsize(sys.argv[2]) - os.path.getsize(sys.argv[1])
 have, made = set(off.namelist()), set(on.namelist())
 want = {"textures/ui/riftal_chat_key.png", "textures/ui/riftal_chat_key.json", "textures/ui/riftal_chat_key_down.png",
-        "textures/ui/riftal_chat_key_down.json", "ui/chat_screen.json"}
+        "textures/ui/riftal_chat_key_down.json", "ui/chat_screen.json", "ui/host_options_screen.json"}
 bad = []
 if made - have != want:
     bad.append("the switch adds %s, not %s" % (sorted(made - have), sorted(want)))
@@ -969,7 +990,7 @@ before="$(sha256sum "$SRC/riftal_items_RP.mcpack" | cut -d' ' -f1)"
 
 out="$(chat_key_check "$SRC/riftal_items_RP.mcpack" "$CHAT_KEY")"
 case "$out" in
-  "ok "*) pass "riftal_items_RP.mcpack holds the Prison Menu key's textures and ui/chat_screen.json exactly when the switch is on, and it is $CHAT_KEY" ;;
+  "ok "*) pass "riftal_items_RP.mcpack holds the Prison Menu key's textures, ui/chat_screen.json and ui/host_options_screen.json exactly when the switch is on, and it is $CHAT_KEY" ;;
   *) fail "riftal_items_RP.mcpack and the chat key switch: $out" ;;
 esac
 if [ "$before" = "$(sha256sum "$SRC/riftal_items_RP.mcpack" | cut -d' ' -f1)" ] \
@@ -980,17 +1001,17 @@ else
 fi
 out="$(chat_key_check "$chat_on" on)"
 case "$out" in
-  "ok "*) pass "the pack built with --chat-key holds the key's two textures, their two nineslice files and ui/chat_screen.json" ;;
+  "ok "*) pass "the pack built with --chat-key holds the key's two textures, their two nineslice files, ui/chat_screen.json and ui/host_options_screen.json" ;;
   *) fail "the pack built with --chat-key: $out" ;;
 esac
 out="$(ui_check "$chat_on" "$CHAT_OVERRIDE")"
 case "$out" in
-  "ok "*) pass "ui/chat_screen.json of the pack built with --chat-key adds one 77 x 30 key at the top right, with its three states and its word (${out#ok })" ;;
+  "ok "*) pass "ui/chat_screen.json of the pack built with --chat-key adds one 77 x 30 key at the top right that navigates, then sends, and empties the client's weather list (${out#ok })" ;;
   *) fail "ui/chat_screen.json of the pack built with --chat-key: $out" ;;
 esac
 out="$(chat_diff_check "$chat_off" "$chat_on")"
 case "$out" in
-  "ok "*) pass "the switch adds the key's five members, changes the manifest's version and nothing else, and grows the pack by ${out#ok }, within $CHAT_GROWTH" ;;
+  "ok "*) pass "the switch adds the key's six members, changes the manifest's version and nothing else, and grows the pack by ${out#ok }, within $CHAT_GROWTH" ;;
   *) fail "the chat key switch: $out" ;;
 esac
 if cmp -s "$chat_on" "$chat_on_again"; then
@@ -1568,35 +1589,52 @@ def layout(name, edit):
     variant(name, {"ui/chat_screen.json": json.dumps(doc).encode()})
 
 
-def select(doc):
-    return next(v for c in doc["riftal_menu_key"]["controls"] for k, v in c.items() if k.startswith("select"))
+def part(doc, name):
+    return next(v for c in doc["riftal_menu_key"]["controls"] for k, v in c.items() if k == name)
 
 
-def face(doc, state):
-    return next(v for c in select(doc)["controls"] for k, v in c.items() if k == state)
+def face(doc, name, state):
+    return next(v for c in part(doc, name)["controls"] for k, v in c.items() if k == state)
 
 
-def part(doc, state, name):
-    return next(v for c in face(doc, state)["controls"] for k, v in c.items() if k == name)
+def word(doc, name, state):
+    return next(v for c in face(doc, name, state)["controls"] for k, v in c.items() if k == "word")
+
+
+def host(name, edit):
+    doc = json.loads(zipfile.ZipFile(sys.argv[1]).read("ui/host_options_screen.json"))
+    edit(doc)
+    variant(name, {"ui/host_options_screen.json": json.dumps(doc).encode()})
 
 
 layout("chat-move", lambda d: d["riftal_menu_key"].update(offset=[-4, 10]))
 layout("chat-wide", lambda d: d["riftal_menu_key"].update(size=[80, 30]))
-layout("chat-line", lambda d: d["riftal_menu_key"].update({"$command": "('/menu')"}))
-layout("chat-box", lambda d: d["riftal_cmd_box"].update(text_box_name="#other_box"))
+layout("chat-seven", lambda d: part(d, "menu").update(property_bag={"#button_navigation": 6}))
+layout("chat-sub", lambda d: part(d, "menu")["button_mappings"].append({"from_button_id": "button.menu_select", "to_button_id": "button.sub_command", "mapping_type": "pressed", "consume_event": True}))
+layout("chat-again-nav", lambda d: [m.update(to_button_id="button.menu_navigation") for m in part(d, "again")["button_mappings"]])
+layout("chat-open", lambda d: part(d, "again")["bindings"].__setitem__(1, {"binding_type": "view", "source_property_name": "(not #shown)", "target_property_name": "#visible"}))
+layout("chat-global", lambda d: part(d, "menu")["bindings"][0].update(binding_name="#host_main_visible"))
+layout("chat-focus-lost", lambda d: part(d, "again").pop("default_focus_precedence"))
+layout("chat-confirm", lambda d: part(d, "menu")["button_mappings"].pop())
+layout("chat-extra", lambda d: d["riftal_menu_key"]["controls"].append({"box": {"type": "edit_box", "text_box_name": "#message_text_box"}}))
+layout("chat-left-over", lambda d: d.update(riftal_cmd_box={"type": "edit_box"}))
 layout("chat-modify", lambda d: d["chat_screen_content"]["modifications"][0].update(operation="insert_front"))
-layout("chat-no-pressed", lambda d: part(d, "pressed", "word").update(offset=[28, 10]))
-layout("chat-word", lambda d: part(d, "hover", "word").update(text="Menu"))
-layout("chat-extra", lambda d: face(d, "default")["controls"].append({"more": {"type": "label", "text": "More"}}))
-layout("chat-left", lambda d: part(d, "default", "word").update(anchor_from="top_left", anchor_to="top_left", offset=[8, 10]))
-layout("chat-focus", lambda d: face(d, "hover").update(texture="textures/ui/riftal_btn_gold_focus"))
-layout("chat-keyboard", lambda d: next(v for c in d["riftal_menu_key"]["controls"] for k, v in c.items() if k == "close_keyboard")["button_mappings"][0].update(consume_event=True))
-layout("chat-states", lambda d: select(d).pop("pressed_control"))
+layout("chat-word", lambda d: word(d, "again", "hover").update(text="Tap"))
+layout("chat-no-pressed", lambda d: word(d, "menu", "pressed").update(offset=[0, 10]))
+layout("chat-not-lit", lambda d: face(d, "again", "default").update(texture="textures/ui/riftal_chat_key"))
+layout("chat-focus", lambda d: face(d, "menu", "hover").update(texture="textures/ui/riftal_btn_gold_focus"))
+layout("chat-states", lambda d: part(d, "menu").pop("pressed_control"))
+host("host-shown", lambda d: d["host_weather_buttons"].update(visible=True))
+host("host-bound", lambda d: d["host_weather_buttons"].update(bindings=[{"binding_name": "#host_weather_visible", "binding_name_override": "#visible"}]))
+host("host-content", lambda d: d["host_weather_buttons"].update(controls=[{"x": {"type": "panel"}}]))
+host("host-more", lambda d: d.update(host_main_buttons={"visible": False}))
+host("host-sub", lambda d: d["host_weather_buttons"].update(sub="button.sub_command"))
 variant("chat-no-down", drop=("textures/ui/riftal_chat_key_down.png",))
 variant("chat-slice", {"textures/ui/riftal_chat_key.json": b'{"nineslice_size":4,"base_size":[12,12]}'})
 variant("chat-grown", {"textures/ui/riftal_chat_extra.png": b"".join(hashlib.sha256(bytes([i])).digest() for i in range(100))})
 variant("chat-stale", {"manifest.json": zipfile.ZipFile(sys.argv[3]).read("manifest.json")})
 variant("chat-only-layout", {"ui/chat_screen.json": raw}, source=zipfile.ZipFile(sys.argv[3]))
+variant("chat-only-host", {"ui/host_options_screen.json": zipfile.ZipFile(sys.argv[1]).read("ui/host_options_screen.json")}, source=zipfile.ZipFile(sys.argv[3]))
 PY
 
 out="$(glyph_check "$fix/no-flag.mcpack")"
@@ -1694,17 +1732,27 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
 done
 
 for spec in "chat-move|riftal_menu_key is placed|a key moved up over the chat header" \
-            "chat-wide|riftal_menu_key is placed|a key wider than 58" \
-            "chat-line|must start with a space or a double quote before the slash|a line that starts with the slash alone" \
-            "chat-box|riftal_cmd_box is not an enabled, always listening box on #message_text_box|a hidden box that is not on the chat box's name" \
-            "chat-modify|chat_screen_content is not changed by one insert_back of riftal_menu_key alone|a key put in front of the client's own chat controls" \
-            "chat-no-pressed|the word of the pressed key is|a pressed key whose word does not move" \
-            "chat-word|the word of the hover key is|a second word on the key" \
-            "chat-extra|the default key holds ['more', 'word'], not the word alone|a second control on a key face" \
-            "chat-left|the word of the default key is|a word placed from the left edge instead of centred" \
-            "chat-focus|the hover key draws textures/ui/riftal_btn_gold_focus, not textures/ui/riftal_btn_dark_focus|a focus plate of the gold button" \
-            "chat-keyboard|the keyboard panel of riftal_menu_key is missing or consumes the tap|a keyboard panel that consumes the tap" \
-            "chat-states|does not name the states default, hover and pressed|a key with no pressed state" \
+            "chat-wide|riftal_menu_key is placed|a key wider than 77" \
+            "chat-seven|the menu key carries the property|a navigating key that asks for another list" \
+            "chat-sub|the chat screen uses button.sub_command|a key that appends with button.sub_command" \
+            "chat-again-nav|the again key maps|a second tap that navigates again instead of sending" \
+            "chat-open|the again key is not visible exactly when the weather list is open|a Tap again key that shows while the list is closed" \
+            "chat-global|the menu key is not visible exactly when the weather list is closed|a first key that follows another list's global" \
+            "chat-focus-lost|the again key does not take focus as riftal_again_focus with precedence 10|a second key with no default focus" \
+            "chat-confirm|the menu key maps|a first key that ignores the confirm key" \
+            "chat-extra|riftal_menu_key holds|a text box left in the key" \
+            "chat-left-over|ui/chat_screen.json defines|an unused control left in the file" \
+            "chat-modify|chat_screen_content is not changed by one insert_back|a key put in front of the client's own chat controls" \
+            "chat-word|the word of the hover again key is|a second word that is not Tap again" \
+            "chat-no-pressed|the word of the pressed menu key is|a pressed key whose word does not move" \
+            "chat-not-lit|the default again key draws textures/ui/riftal_chat_key, not textures/ui/riftal_btn_dark_focus|a Tap again key that looks like the first" \
+            "chat-focus|the hover menu key draws textures/ui/riftal_btn_gold_focus, not textures/ui/riftal_btn_dark_focus|a focus plate of the gold button" \
+            "chat-states|the menu key does not name the states default, hover and pressed|a key with no pressed state" \
+            "host-shown|host_weather_buttons is not emptied|a weather list that is shown" \
+            "host-bound|host_weather_buttons is not emptied|a weather list that keeps its visibility binding" \
+            "host-content|host_weather_buttons is not emptied|a weather list that keeps a control" \
+            "host-more|ui/host_options_screen.json defines|another client list changed" \
+            "host-sub|the host options screen uses button.sub_command|a list file that names button.sub_command" \
             "chat-no-down|names textures/ui/riftal_chat_key_down, which the pack lacks|a pressed key whose texture is gone"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file.mcpack" "$CHAT_OVERRIDE")"
@@ -1717,7 +1765,8 @@ done
 
 for spec in "chat-no-down|on|riftal_chat_key_down.png is missing while the switch is on|a switched-on pack without the pressed key's texture" \
             "chat-slice|on|riftal_chat_key.json is not a nineslice of 3 over 12 x 12|a key texture cut with a nineslice of 4" \
-            "chat-only-layout|off|ui/chat_screen.json is in the pack while the switch is off|a switched-off pack that holds the key's layout"; do
+            "chat-only-layout|off|ui/chat_screen.json is in the pack while the switch is off|a switched-off pack that holds the key's layout" \
+            "chat-only-host|off|ui/host_options_screen.json is in the pack while the switch is off|a switched-off pack that holds the emptied weather list"; do
   IFS="|" read -r file position want what <<<"$spec"
   out="$(chat_key_check "$fix/$file.mcpack" "$position")"
   case "$out" in

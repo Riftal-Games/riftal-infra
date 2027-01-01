@@ -12,7 +12,7 @@ riftal_* that no screen draws is dropped, so running it again on its own output
 gives the same pack. Needs only python3.
 
 --chat-key is the switch for the Prison Menu key on the chat screen (chatmenu.py): it
-adds the key's two textures and ui/chat_screen.json. Without it the pack has
+adds the key's two textures, ui/chat_screen.json and ui/host_options_screen.json. Without it the pack has
 no chat key and is the same bytes as a build that never heard of the switch.
 --out writes the pack to <path> and its .sha256 beside that, and leaves <pack>
 as it was.
@@ -108,8 +108,10 @@ def build(pack, version, chat_key=False, out=None):
     files["ui/server_form.json"] = form()
     if chat_key:
         files["ui/chat_screen.json"] = chatmenu.document()
+        files["ui/host_options_screen.json"] = chatmenu.host_options()
     else:
         files.pop("ui/chat_screen.json", None)
+        files.pop("ui/host_options_screen.json", None)
     manifest = json.loads(files["manifest.json"])
     manifest["header"]["version"] = version
     for module in manifest["modules"]:

@@ -1,17 +1,26 @@
-"""The Prison Menu key on the chat screen, ui/chat_screen.json.
+"""The Prison Menu key on the chat screen, ui/chat_screen.json, and ui/host_options_screen.json.
 
 One key, 77 x 30, sits at the top right of the chat screen under the header, over
 the ends of the top three chat lines and clear of the header, Exit, the text box,
-the send arrow and the phone keyboard. A tap sends /menu as if it were typed.
+the send arrow and the phone keyboard. It takes two taps, at one place.
 
-The client's send action sends the text of the text box named #message_text_box,
-so two hidden boxes of that name are stacked over the key: the upper selects and
-passes the tap on, the lower sends. Both hold the line in an invisible label. A
-panel above them closes the phone keyboard and also passes the tap on. The key is
-added to the client's own chat_screen_content through a modification, so the
-client's text box, send button, scrolling and suggestions stay its own.
+The first tap presses the client's own command button: button.menu_navigation with
+the property #button_navigation 7, which makes the client write "/weather " in the
+chat box by itself, with no keyboard. The line is not in the box until after that
+press, so the key cannot send it in the same tap. While the client says its weather
+list is open (#host_weather_visible), the same place shows a second key, "Tap again",
+in the lit look, and that one sends with button.send. The server takes the line
+as the Prison Menu.
 
-The art is two textures, the key and the key pressed, and the key's one word is a
+The client's weather list would open at that moment and take focus, so
+ui/host_options_screen.json empties it: the second key is then the only thing to
+focus, and a tap with a still pointer, the A button or Enter all land on it. The
+client's other command lists are not touched.
+
+The keys are added to the client's own chat_screen_content through a modification,
+so the client's text box, send button, scrolling and suggestions stay its own.
+
+The art is two textures, the key and the key pressed, and each key's one word is a
 label. The focus plate is the form buttons' dark focus plate.
 """
 import json
@@ -19,13 +28,15 @@ import json
 import kit
 
 NAMESPACE = "chat"
-# A line that starts with the slash alone is not sent; a leading space is, and the
-# client takes it off before the line goes out.
-LINE = "(' /menu')"
 WIDTH = 77
 HEIGHT = 30
 # Under the chat header, which is 22 high.
 OFFSET = [-4, 24]
+NAV = "button.menu_navigation"
+SEND = "button.send"
+# Navigation 7 is the client's own weather command, which writes "/weather ".
+WEATHER = 7
+OPEN_LIST = "#host_weather_visible"
 
 KEY = "textures/ui/riftal_chat_key"
 KEY_DOWN = "textures/ui/riftal_chat_key_down"
@@ -33,9 +44,6 @@ FOCUS = "textures/ui/riftal_btn_dark_focus"
 
 SLATE_LIT = (0x8A, 0x91, 0xA0, 255)
 
-SELECT = "button.menu_select"
-CONFIRM = "button.menu_ok"
-KEYBOARD_UP = {"binding_name": "#keyboard_being_used", "binding_name_override": "#visible"}
 
 
 def grid(width, height, fill):
@@ -91,55 +99,53 @@ def textures():
     return art
 
 
-def face(texture, pressed):
+def face(texture, pressed, text):
     """The key in one state; pressed, the word sits one pixel lower. The word is centred, 8 from each end."""
     drop = 1 if pressed else 0
     return {"type": "image", "texture": texture, "size": ["100%", "100%"], "controls": [
-        {"word": {"type": "label", "text": "Prison Menu", "localize": False, "layer": 3, "color": kit.WHITE,
+        {"word": {"type": "label", "text": text, "localize": False, "layer": 3, "color": kit.WHITE,
                   "font_scale_factor": 1, "size": ["default", "default"], "offset": [0, 10 + drop],
                   "anchor_from": "top_middle", "anchor_to": "top_middle"}}]}
 
 
-def deselect_panel():
-    """Closes the phone keyboard on a tap and lets the tap go on to the boxes below."""
-    mapping = {"to_button_id": "button.text_edit_box_deselected", "mapping_type": "pressed", "consume_event": False}
-    return {"type": "input_panel", "size": ["100%", "100%"], "layer": 3, "consume_hover_events": False,
-            "button_mappings": [{"from_button_id": t, **mapping} for t in (SELECT, CONFIRM)],
-            "bindings": [KEYBOARD_UP]}
+def button(action, text, rest, lit, focus, precedence):
+    """A button that maps a tap and the confirm key, as the client's own buttons do, to one action.
+
+    lit draws the focus plate while idle.
+    """
+    idle = FOCUS if lit else KEY
+    body = {"type": "button", "size": ["100%", "100%"], "layer": 1,
+            "default_control": "default", "hover_control": "hover", "pressed_control": "pressed",
+            "focus_enabled": True, "focus_identifier": focus, "focus_magnet_enabled": True,
+            "button_mappings": [
+                {"from_button_id": "button.menu_select", "to_button_id": action, "mapping_type": "pressed", "consume_event": True},
+                {"from_button_id": "button.menu_ok", "to_button_id": action, "mapping_type": "focused", "consume_event": True}],
+            "controls": [{"default": face(idle, False, text)},
+                         {"hover": face(FOCUS, False, text)},
+                         {"pressed": face(KEY_DOWN, True, text)}],
+            "bindings": [{"binding_name": OPEN_LIST, "binding_name_override": "#shown"},
+                         {"binding_type": "view", "source_property_name": rest, "target_property_name": "#visible"}]}
+    if precedence:
+        body["default_focus_precedence"] = precedence
+    if action == NAV:
+        body["property_bag"] = {"#button_navigation": WEATHER}
+    return body
 
 
 def document():
     doc = {"namespace": NAMESPACE}
-
-    doc["riftal_cmd_text"] = {
-        "type": "label", "text": "#item_name", "visible": False, "localize": False,
-        "property_bag": {"#property_field": "#item_name"},
-        "bindings": [{"binding_type": "view", "source_property_name": "$command",
-                      "target_property_name": "#item_name"}]}
-
-    doc["riftal_cmd_box"] = {
-        "type": "edit_box", "size": ["100%", "100%"], "text_box_name": "#message_text_box",
-        "text_control": "command", "max_length": 512, "enabled": True, "always_listening": True,
-        "button_mappings": [{"from_button_id": SELECT, "to_button_id": "$action",
-                             "mapping_type": "pressed", "consume_event": "$consume"}],
-        "controls": [{"command@chat.riftal_cmd_text": {}}]}
-
     doc["riftal_menu_key"] = {
-        "type": "panel", "size": [WIDTH, HEIGHT], "layer": 7, "$command": LINE,
+        "type": "panel", "size": [WIDTH, HEIGHT], "layer": 7,
         "anchor_from": "top_right", "anchor_to": "top_right", "offset": OFFSET,
-        "controls": [
-            {"send@chat.riftal_cmd_box": {"layer": 1, "$action": "button.send", "$consume": True}},
-            {"select@chat.riftal_cmd_box": {
-                "layer": 2, "$action": "button.text_edit_box_selected", "$consume": False,
-                "default_control": "default", "hover_control": "hover", "pressed_control": "pressed",
-                "controls": [
-                    {"command@chat.riftal_cmd_text": {}},
-                    {"default": face(KEY, False)},
-                    {"hover": face(FOCUS, False)},
-                    {"pressed": face(KEY_DOWN, True)}]}},
-            {"close_keyboard": deselect_panel()}]}
-
+        "controls": [{"menu": button(NAV, "Prison Menu", "(not #shown)", False, "riftal_menu_focus", 0)},
+                     {"again": button(SEND, "Tap again", "#shown", True, "riftal_again_focus", 10)}]}
     doc["chat_screen_content"] = {"modifications": [
         {"array_name": "controls", "operation": "insert_back",
          "value": [{"riftal_menu_key@chat.riftal_menu_key": {}}]}]}
+    return (json.dumps(doc, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
+
+
+def host_options():
+    """The client's weather list, emptied so it neither draws nor takes focus."""
+    doc = {"namespace": "host_options", "host_weather_buttons": {"visible": False, "bindings": [], "controls": []}}
     return (json.dumps(doc, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
