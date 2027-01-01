@@ -125,12 +125,13 @@ def view(expr, target="#visible"):
     return {"binding_type": "view", "source_property_name": expr, "target_property_name": target}
 
 
-def button_base(doc, name, texture):
-    """A client light_content_button drawn with our plate and its Bone focus form."""
+def button_base(doc, name, texture, focus=None):
+    """A client light_content_button drawn with our plate and its Bone focus form, the texture's own unless one is named."""
+    focus = focus or texture + "_focus"
     doc["%s@common_buttons.light_content_button" % name] = {
         "$default_button_texture": "textures/ui/" + texture,
-        "$hover_button_texture": "textures/ui/%s_focus" % texture,
-        "$pressed_button_texture": "textures/ui/%s_focus" % texture,
+        "$hover_button_texture": "textures/ui/" + focus,
+        "$pressed_button_texture": "textures/ui/" + focus,
         "$locked_button_texture": "textures/ui/" + texture,
         "$button_image_size": ["100%", "100%"],
         "$pressed_button_name": "button.form_button_click",

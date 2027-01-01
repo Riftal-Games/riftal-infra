@@ -1320,7 +1320,7 @@ bare = bytearray(rgba)
 for y in range(19 // 16 * 16, 19 // 16 * 16 + 16):
     at = (y * 256 + 19 % 16 * 16) * 4
     bare[at:at + 64] = bytes(64)
-variant("riftal_items_RP.mcpack", sys.argv[3] + "/no-pennant.mcpack", {"font/glyph_E3.png": ci.write_png(width, height, bytes(bare))})
+variant("riftal_items_RP.mcpack", sys.argv[3] + "/no-flag.mcpack", {"font/glyph_E3.png": ci.write_png(width, height, bytes(bare))})
 page_variant("ui-shop-mark", other_mark)
 page_variant("ui-shop-notag", drop_tag)
 page_variant("ui-shop-wide", widen_tag)
@@ -1361,11 +1361,11 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-form.mcpack",
         {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.97', b'"alpha":0.5')})
 PY
 
-out="$(glyph_check "$fix/no-pennant.mcpack")"
+out="$(glyph_check "$fix/no-flag.mcpack")"
 case "$out" in
-  "ok "*) fail "the glyph check passed a pack without the pennant of U+E313" ;;
-  *"U+E313 holds 0 colours"*) pass "the glyph check refuses a pack without the pennant of U+E313, saying 'U+E313 holds 0 colours'" ;;
-  *) fail "the glyph check refused a pack without the pennant without saying 'U+E313 holds 0 colours': $out" ;;
+  "ok "*) fail "the glyph check passed a pack without the flag of U+E313" ;;
+  *"U+E313 holds 0 colours"*) pass "the glyph check refuses a pack without the flag of U+E313, saying 'U+E313 holds 0 colours'" ;;
+  *) fail "the glyph check refused a pack without the flag without saying 'U+E313 holds 0 colours': $out" ;;
 esac
 out="$(clouds_check "$fix/cloudy.mcpack")"
 if [ "$out" = "1 pixels are not (255,255,255,1)" ]; then

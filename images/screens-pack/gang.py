@@ -132,7 +132,9 @@ def lists_and_boxes(doc):
 
 
 def buttons(doc):
-    for key, base, colour, test in (("act", "gold", PIT_RGB, GOLD), ("dark", "dark", RED, DARK)):
+    # The red words stand on a Pit plate with the Slate mid edge, the badge's, for 5.9:1; on the dark plate they would be 4.3:1.
+    kit.button_base(doc, "riftal_btn_pit", "riftal_badge", "riftal_btn_dark_focus")
+    for key, base, colour, test in (("act", "gold", PIT_RGB, GOLD), ("dark", "pit", RED, DARK)):
         kit.gold_content(doc, "riftal_gang_%s_content" % key, [
             {"word": {"type": "label", "text": "#w", "color": colour, "size": ["default", 10],
                       "bindings": [BTEXT, view(ACT_T, "#w")]}}])

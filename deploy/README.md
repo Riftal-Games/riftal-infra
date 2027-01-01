@@ -1250,12 +1250,13 @@ as before at the full panel.
 A form whose title starts with `§r§8§r` is the gang page with three tabs, and one
 that starts with `§r§9§r` is the same page without tabs, for a client with no gang
 (`images/screens-pack/gang.py`, `docs/design/screens.md` 2.5). The titles are `Gang`
-and `Gangs`, with tags 66 and 72 wide and the pennant U+E313; the balance badge shows
+and `Gangs`, with tags 66 and 72 wide and the flag U+E313; the balance badge shows
 on both. The list is at 12, 54 under the tabs and 12, 24 without them, and the details
 box is at 270, 24, 140 x 188. A row is a button whose text is `gang_fields` of
 `fields.json` from byte 0, 447 bytes, then its marks: `1` a row, `6` an item (the
 picture at 46, 3 and the row's text from 44, else from 8), `4` a gold button or `d` a
-dark button with red words, `7` a shortfall or `c` a reason, never with a button. The
+dark button with red words on a Pit plate (the badge's texture, so the words
+stand at 5.9:1), `7` a shortfall or `c` a reason, never with a button. The
 words of the button, and the reason, are field `act`; a caption or a value leads with
 one letter and is cut after it by position, since its words may hold that letter. The
 rule and the line under it show only when `val4` is not empty, and not under `7` or
@@ -1266,8 +1267,8 @@ line 2. The list and the boxes stand once for each title mark, since a box finds
 toggle by name: the toggles are `riftal_g<index>` and `riftal_gp<index>`. The tab
 strip is the auction page's and is drawn only for mark `8`; the three tab words are
 listed in `gang_tab_words` with their modelled widths, and the self-test refuses a
-tab too narrow for one of them at a panel 368 wide. U+E313, a pennant on a pole in
-Bone with a Pit outline, is pictured in `docs/glyphs/glyph_E313_contact.png` beside
+tab too narrow for one of them at a panel 368 wide. U+E313, a flag with a notched
+fly end on a pole, in Bone with a Pit outline, is pictured in `docs/glyphs/glyph_E313_contact.png` beside
 U+E302, U+E303 and U+E30C.
 
 **The guide trail.** The dot of the guide trail,
