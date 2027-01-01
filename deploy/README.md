@@ -1281,7 +1281,8 @@ none for `§r§b§r`, and the flag `6` for an empty list. The list and the boxes
 toggles, `riftal_pa<index>` and `riftal_pb<index>` in radio groups of their own, and tapping
 the chosen row again leaves none chosen. While no row is chosen the button carrying mark `2`,
 Go back, is drawn dark in the box's button place, under the boxes, which cover it and its
-hover when a row is chosen.
+hover when a row is chosen. A box is shown for a chosen row and for no other index: the
+node that follows the toggle holds the row guard in the same test.
 
 The auction's listings (`§r§2§r`) draw the stack in the viewer's hand from a button that
 carries mark `g` and is the form's last (`images/screens-pack/hand.py`). Its text is a gang

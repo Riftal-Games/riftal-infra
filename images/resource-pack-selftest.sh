@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((98 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((101 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -553,6 +553,31 @@ for line in sys.argv[3:]:
                                ("a price row toggle without tabs", doc["riftal_price_bare_pick@common.toggle"])):
                 if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
                     bad.append("%s is not guarded by the row mark" % what)
+        # A box that takes input stands over the button place and the hover of what it covers, so where it
+        # follows a toggle the form does not send it may not stay visible. The node that carries the follows
+        # binding holds the row guard too, with the follows property in the same test.
+        def boxes_of(node, where, found):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if isinstance(v, dict) and any(b.get("source_property_name") == "#toggle_state" for b in v.get("bindings", []) if isinstance(b, dict)):
+                        found.append((where, k, v))
+                    boxes_of(v, where, found)
+            elif isinstance(node, list):
+                for v in node:
+                    boxes_of(v, where, found)
+            return found
+
+        by_base = {k.split("@")[0]: v for k, v in doc.items() if isinstance(v, dict)}
+        for screen in ("riftal_auction", "riftal_runes", "riftal_gang", "riftal_price"):
+            for where, key, node in boxes_of(doc.get(screen, {}), screen, []):
+                wrapper = by_base.get(key.split("@server_form.")[-1], {})
+                if wrapper.get("type") != "input_panel" and not wrapper.get("consume_hover_events"):
+                    continue
+                follow = next(b for b in node["bindings"] if b.get("source_property_name") == "#toggle_state")
+                guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
+                tests = [b.get("source_property_name", "") for b in node["bindings"] if b.get("target_property_name") == "#visible"]
+                if follow.get("target_property_name") == "#visible" or not any(guard in t and follow.get("target_property_name") in t for t in tests):
+                    bad.append("the box %s of %s takes input but its own node does not hold the row guard with the toggle it follows" % (key.split("@")[0], where))
         # A grid with no template, and a size taken from the children on an axis where
         # a child takes a percent of that same axis, each crash the client in a loop
         # of sizing that never ends: it dies with signal 11 when any form opens.
@@ -790,7 +815,7 @@ for line in sys.argv[3:]:
             for label, lst, details, toggle in (("price", "riftal_price_list", "details", "riftal_pa"),
                                                 ("count", "riftal_price_bare_list", "bare_details", "riftal_pb")):
                 toggles = [next(iter(c[next(iter(c))]["controls"][0])).split("@")[0] for c in doc[lst]["controls"]]
-                follows = [b["source_control_name"] for c in price[details]["controls"] for e in c.values() for b in e["bindings"]]
+                follows = [b["source_control_name"] for c in price[details]["controls"] for e in c.values() for b in e["bindings"] if "source_control_name" in b]
                 if toggles != ["%s%d" % (toggle, i) for i in range(fields["gang_rows_at_most"])] or follows != toggles:
                     bad.append("the %s list's toggles and the boxes that follow them do not pair up one to one as %s<index>" % (label, toggle))
             # Each toggle name belongs to one group, so a box never follows a toggle of the gang page.
@@ -983,6 +1008,16 @@ try:
             got = controls_for(text)
             if sorted(n for n, on in got.items() if on) != sorted(shown):
                 bad.append("a %s button shows %s, not %s" % (what, sorted(n for n, on in got.items() if on), sorted(shown)))
+
+    # A box is shown for a chosen row and for no other button, so one that follows a chosen toggle at an
+    # index the form sent a Go back, a tab or the hand for stays hidden.
+    for label, text, chosen, want in (("a chosen price row", samples["price_rows"][0], True, True), ("an unchosen price row", samples["price_rows"][0], False, False),
+                                      ("a chosen Go back", samples["back"], True, False), ("a chosen tab", samples["tab"], True, False),
+                                      ("a chosen hand", samples["hand_sell"], True, False)):
+        for name in ("abox0", "bbox0"):
+            for key, node in below(doc["riftal_price"], name):
+                if shows(key, node, {"#form_button_text": text, "#chosen": chosen}) != want:
+                    bad.append("the box %s is %s for %s" % (name, "hidden" if want else "shown", label))
 
     # The hand's box: a gold Sell this, or the reason, in the button place; the picture of an item or none.
     body = dict((k.split("@")[0], (k, v)) for c in doc["riftal_hand_body"]["controls"] for k, v in c.items())
@@ -1623,6 +1658,27 @@ def hand_reason_open(doc):
             c["reason"]["bindings"] = []
 
 
+def price_box_unguarded(doc):
+    for key in ("details", "bare_details"):
+        for entry in next(c[key] for c in doc["riftal_price"]["controls"] if key in c)["controls"]:
+            for node in entry.values():
+                node["bindings"][2]["source_property_name"] = "#chosen"
+
+
+def price_boxes_open(doc):
+    for key in ("details", "bare_details"):
+        for entry in next(c[key] for c in doc["riftal_price"]["controls"] if key in c)["controls"]:
+            for node in entry.values():
+                node["bindings"] = [{**node["bindings"][0], "target_property_name": "#visible"}]
+
+
+def gang_box_takes_input(doc):
+    doc["riftal_gang_box"]["type"] = "input_panel"
+
+
+page_variant("ph-box-open", price_box_unguarded)
+page_variant("ui-price-open", price_boxes_open)
+page_variant("ui-gang-input", gang_box_takes_input)
 page_variant("ui-price-up", price_up)
 page_variant("ui-price-untagged", price_untagged)
 page_variant("ui-price-unguarded", price_unguarded)
@@ -1782,6 +1838,8 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-price-crossed.mcpack|the price list's toggles and the boxes that follow them do not pair up one to one as riftal_pa<index>|a price box that follows another row's toggle" \
             "ui-price-grouped.mcpack|the row toggles of the gang and price pages share a radio group|a price toggle in the gang page's radio group" \
             "ui-price-index.mcpack|arow3@server_form.riftal_gang_cell sits at collection index 4|a price row whose index disagrees with its name" \
+            "ui-price-open.mcpack|the box abox0 of riftal_price takes input but its own node does not hold the row guard with the toggle it follows|price boxes that follow a toggle alone and stay visible past the last row" \
+            "ui-gang-input.mcpack|the box gbox0 of riftal_gang takes input but its own node does not hold the row guard|a gang box that takes input with no guard on the node that follows the toggle" \
             "ui-hand-up.mcpack|the stack in the hand is not in the auction's details box place|a stack in the hand that leaves the details box's place" \
             "ui-hand-unsaid.mcpack|the auction has no sentence saying how to sell|a listings page that never says how to sell"; do
   IFS="|" read -r file want what <<<"$spec"
@@ -1793,7 +1851,8 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
   esac
 done
 
-for spec in "ph-no-hand-mark.mcpack|a hand button shows [], not ['hand']|a stack in the hand that no button text of the plugin makes visible" \
+for spec in "ph-box-open.mcpack|the box abox0 is shown for a chosen Go back|a price box that follows a chosen toggle and takes any button's place" \
+            "ph-no-hand-mark.mcpack|a hand button shows [], not ['hand']|a stack in the hand that no button text of the plugin makes visible" \
             "ph-claim-a.mcpack|the title mark b is claimed by [], not riftal_price|a count page that no screen claims" \
             "ph-back-tabs.mcpack|a go back button shows [], not ['go back']|a Go back that waits for the tab mark" \
             "ph-hand-anywhere.mcpack|the stack in the hand is drawn under the title mark 3|a stack in the hand drawn on every page" \
