@@ -33,7 +33,7 @@ RUNE_HEADER = [
     {"name": "why", "mark": "9", "bytes": 64},
 ]
 
-TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest"}
+TITLE_MARKS = {"2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest", "7": "Auction house"}
 
 # The buttons of a form come in this order and the layout reads each button at
 # its place in it: at most `tiles_at_most` tiles, then go back when there is a
@@ -52,7 +52,7 @@ BUTTON_MARKS = {
     "1": "a tile or a rune row",
     "2": "go back",
     "3": "see more",
-    "4": "your own listing or order",
+    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack",
     "5": "a tab",
     "6": "the item number is present",
     "7": "not enough coins or levels",
@@ -60,6 +60,8 @@ BUTTON_MARKS = {
     "a": "runes only: the button says Upgrade rune",
     "b": "runes only: the button says Refill rune",
     "c": "runes only: the thing cannot take the rune, and the reason is in why",
+    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4",
+    "f": "My items only: a waiting stack, its foot says Waiting",
 }
 BODY_LINES = {"1": "the coin and the balance", "2": "the balance alone", "3": "the sentence for an empty list"}
 RUNE_BODY_LINES = {"1": "the level count in words, not drawn", "2": "the number for You have", "3": "the first sentence of an empty list",

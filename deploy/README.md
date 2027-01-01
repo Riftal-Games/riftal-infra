@@ -1222,6 +1222,31 @@ the self-test refuses a layout where a name a box follows stands on two controls
 since a box finds its toggle by name. The shop chest's toggles are named
 `riftal_t<index>s` for that reason.
 
+A form whose title starts with `§r§7§r` is the My items tab of the auction page
+(`docs/design/screens.md` 2.2): the listings page with a third tab, and a list of
+what is yours in three kinds. The title is `§r§7§r` and `Auction house`; the body,
+the tile's fields and the marks are the listings page's, the tabs come last as on
+the other two, and an empty list sends mark `6` and body line 3. A kind is told by
+its button marks: a stack waiting carries `f`, an order `e`, and a listing neither.
+Mark `4` now says the gold button acts, so a tile of yours carries it: the button
+reads Take it back on a listing, Cancel order on an order and Collect all on a
+stack waiting, on this tab and, for a listing or an order, on the two others. An
+order without mark `4` has ended and has no button. The foot of a tile with `e` or
+`f` is a white word, Waiting, Buying or Ended, drawn by the pack from the marks,
+with no coin, and the price field is left empty there: the cut of field `t` takes
+out every `t`, which would spoil "Waiting". The rows from 106 are Price and You get
+(the price field and `l`) for a listing, Price each, Wanted (`c`) and, with mark
+`4`, Coins held (`l`) for an order, and none for a stack waiting. A server that
+still sends the number of its own listing in `l` is read as before: the page shows
+nothing of it, and a press on the gold button is its to answer.
+
+The three tabs are a third of a strip as wide as the list's pane, at most 82 each:
+66 at a panel 368 wide, 72 at 386, 79 at 407 and 82 at 422 and up, where a 512 x 288
+window is. The strip ends 8 before the details box at every panel below the full
+one. A label is 6 narrower than its tab, so "Players want" breaks onto two lines
+where it would touch the plate. A server that sends two tabs gets the same strip
+as before at the full panel.
+
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
 `#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`

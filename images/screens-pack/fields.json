@@ -104,6 +104,10 @@
     "5": {
       "title": "Shop chest",
       "tag_width": 98
+    },
+    "7": {
+      "title": "Auction house",
+      "tag_width": 112
     }
   },
   "title_flags": {
@@ -124,14 +128,16 @@
     "1": "a tile or a rune row",
     "2": "go back",
     "3": "see more",
-    "4": "your own listing or order",
+    "4": "the gold button acts: take a listing back, cancel an order or collect a waiting stack",
     "5": "a tab",
     "6": "the item number is present",
     "7": "not enough coins or levels",
     "8": "the tab in use",
     "a": "runes only: the button says Upgrade rune",
     "b": "runes only: the button says Refill rune",
-    "c": "runes only: the thing cannot take the rune, and the reason is in why"
+    "c": "runes only: the thing cannot take the rune, and the reason is in why",
+    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4",
+    "f": "My items only: a waiting stack, its foot says Waiting"
   },
   "body_lines": {
     "1": "the coin and the balance",

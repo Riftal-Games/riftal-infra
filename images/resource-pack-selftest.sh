@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((69 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((72 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -476,6 +476,24 @@ for line in sys.argv[3:]:
 
         titles(doc)
 
+        # Every mark a button test reads is a button mark of fields.json, or the mark that leads a free text field.
+        marks_read = set(fields["button_marks"]) | {f["mark"] for f in rows if "mark" in f}
+
+        def button_marks(node):
+            if isinstance(node, dict):
+                expr = node.get("source_property_name")
+                if isinstance(expr, str) and "#form_button_text" in expr:
+                    for code in re.findall(r"- '\u00a7r\u00a7(.)\u00a7r'", expr):
+                        if code not in marks_read:
+                            bad.append("a button test uses the mark %s, which fields.json lists as neither a button mark nor a field's" % code)
+                for v in node.values():
+                    button_marks(v)
+            elif isinstance(node, list):
+                for v in node:
+                    button_marks(v)
+
+        button_marks(doc)
+
         order = fields["button_order"]
         top = order["tiles_at_most"]
         expect = {"cell": set(range(top)), "box": set(range(top)), "bar": set(range(top + 1)),
@@ -622,7 +640,7 @@ for line in sys.argv[3:]:
         # 512 x 288 window: the list, the tabs and the details box (docs/design/screens.md 2.2 and 2.4),
         # and a tag for every title mark of fields.json.
         def placed(node):
-            return (num(node["offset"][0], 422), num(node["offset"][1], 224), num(node["size"][0], 422), num(node["size"][1], 224))
+            return (num(node["offset"][0], 422), num(node["offset"][1], 224), sized(node, 422), num(node["size"][1], 224))
 
         def parts_of(screen):
             return {k.split("@")[0]: v for c in doc[screen]["controls"] for k, v in c.items()}
@@ -654,8 +672,17 @@ for line in sys.argv[3:]:
             def marks_of(group):
                 return sorted(re.findall(r"'\u00a7r\u00a7(.)\u00a7r'", " ".join(b.get("source_property_name", "") for b in rows[group]["bindings"])))
 
-            if marks_of("listing") != ["2", "5"] or marks_of("orders") != ["3"]:
-                bad.append("the details rows are drawn for the title marks %s (listing) and %s (orders), not 2 and 5, and 3" % (marks_of("listing"), marks_of("orders")))
+            if marks_of("listing") != ["2", "5"] or marks_of("orders") != ["3"] or marks_of("mine") != ["7"]:
+                bad.append("the details rows are drawn for the title marks %s (listing), %s (orders) and %s (mine), not 2 and 5, 3 and 7" % (marks_of("listing"), marks_of("orders"), marks_of("mine")))
+            # The tabs are a third of a strip as wide as the list's pane, at most 82 each, and the strip
+            # ends 4 or more before the details box at every panel width the client gives.
+            tab = doc["riftal_tab"]
+            for panel in (368, 386, 407, 422):
+                strip = sized(parts["tabs"], panel)
+                each = min(num(tab["size"][0], strip), num(tab["max_size"][0], strip))
+                ends, box_at = num(parts["tabs"]["offset"][0], panel) + strip, num(parts["details"]["offset"][0], panel)
+                if box_at - ends < 4 or each > 82 or each * 3 > strip + 0.01:
+                    bad.append("at a panel %d wide the tabs end at %.1f, %.1f before the details box, and are %.1f wide each, in a strip %.1f wide" % (panel, ends, box_at - ends, each, strip))
             for label, lst, details, suffix in (("auction", "riftal_auction_list", "details", ""), ("shop chest", "riftal_shop_list", "shop_details", "s")):
                 toggles = [next(iter(e["controls"][0])).split("@")[0]
                            for c in doc[lst]["controls"][0]["cells"]["controls"] for e in c.values()]
@@ -1180,6 +1207,15 @@ def shop_fixed(doc):
     doc["riftal_shop_list"]["size"] = [300, 322]
 
 
+def tabs_fixed(doc):
+    auction_control(doc, "tabs")["size"] = [246, 32]
+
+
+def mine_rows_of_two(doc):
+    group = next(c["mine"] for c in doc["riftal_detail_body"]["controls"] if "mine" in c)
+    group["bindings"][1]["source_property_name"] = "(not ((#title_text - '\u00a7r\u00a72\u00a7r') = #title_text))"
+
+
 page_variant("ui-shop-mark", other_mark)
 page_variant("ui-shop-notag", drop_tag)
 page_variant("ui-shop-wide", widen_tag)
@@ -1189,6 +1225,8 @@ page_variant("ui-shop-rows", rows_of_two)
 page_variant("ui-shop-up", shop_up)
 page_variant("ui-auction-up", auction_up)
 page_variant("ui-shop-fixed", shop_fixed)
+page_variant("ui-tabs-fixed", tabs_fixed)
+page_variant("ui-mine-rows", mine_rows_of_two)
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/ui-shop-twin.mcpack",
         {"ui/server_form.json": raw.replace(b"riftal_t3s", b"riftal_t3")})
 
@@ -1197,14 +1235,15 @@ structural("ui-two", merge)
 for name, old, new in (
         ("ui-cut", b"%.12s", b"%.13s"),
         ("ui-name", b'"riftal_t0@server_form.riftal_tap_tile"', b'"riftal_t$i@server_form.riftal_tap_tile"'),
-        ("ui-array", b'"size":[246,32]', b'"size":["$w",32]'),
+        ("ui-array", b'"max_size":[246,32]', b'"max_size":["$w",32]'),
         ("ui-dangling", b'"server_form.riftal_end_content"', b'"server_form.riftal_end_contnet"'),
         ("ui-order", b'"bar3@server_form.riftal_bar_button":{"collection_index":3', b'"bar3@server_form.riftal_bar_button":{"collection_index":4'),
         ("ui-source", b'"source_control_name":"riftal_t3"', b'"source_control_name":"riftal_t99"'),
         ("ui-rune-cut", b"%.390s", b"%.391s"),
         ("ui-rune-index", b'"row3@server_form.riftal_rune_cell":{"collection_index":3', b'"row3@server_form.riftal_rune_cell":{"collection_index":4'),
         ("ui-plus", b"('\\u00a7r' + ", b"('Take it back: ' + "),
-        ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a79\\u00a7r'")):
+        ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a79\\u00a7r'"),
+        ("ui-button-mark", b"\\u00a7r\\u00a7e\\u00a7r", b"\\u00a7r\\u00a7z\\u00a7r")):
     assert old in raw, old
     variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
@@ -1277,7 +1316,10 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-shop-wide.mcpack|the tag of the title mark 5 is [112, 22], not 98 x 22|a shop chest tag of the wrong width" \
             "ui-shop-low.mcpack|the tag ends at 28, past the shop chest list's top at 24|a tag that reaches the first row of the shop chest list" \
             "ui-shop-unclaimed.mcpack|but the screens claim|a shop chest title that no screen claims" \
-            "ui-shop-rows.mcpack|not 2 and 5, and 3|details rows that the shop chest page does not draw" \
+            "ui-shop-rows.mcpack|not 2 and 5, 3 and 7|details rows that the shop chest page does not draw" \
+            "ui-mine-rows.mcpack|not 2 and 5, 3 and 7|details rows of My items that another title draws" \
+            "ui-tabs-fixed.mcpack|at a panel 368 wide the tabs end at 256.0, -40.0 before the details box|a tab strip that keeps its fixed width and runs under the details box" \
+            "ui-button-mark.mcpack|a button test uses the mark z, which fields.json lists as neither|a button test on a mark fields.json does not list" \
             "ui-shop-up.mcpack|the shop chest list is at (12.0, 54.0, 252.0, 188.0), not (12, 24, 252, 188)|a shop chest list that leaves the tabs' place empty" \
             "ui-auction-up.mcpack|the auction list is at (12.0, 24.0, 252.0, 158.0), not (12, 54, 252, 158)|an auction list that moves up under the tabs" \
             "ui-shop-fixed.mcpack|at a panel 368 wide the shop chest list is 245.0 wide in a pane 194.0 wide|a shop chest list that does not give way on a narrow panel" \
