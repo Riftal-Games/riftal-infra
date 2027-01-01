@@ -1157,14 +1157,16 @@ riftal-pm#2258, comment 7222452543).
 `RIFTAL_NETHERNET_ADVERTISE`, and the release image writes it into
 `/data/pocketmine.yml` at every start. Unset, it is `127.0.0.1`, and no
 NetherNet client outside the host can connect. It takes exactly one IPv4 address;
-anything else stops the boot. One instance takes at most 21 NetherNet connections
-at once while `RIFTAL_NETHERNET_ICE_UDP_MUX` is `false`.
+anything else stops the boot. The instance's `--max-players=21` is the most
+players it takes, over NetherNet and RakNet together; login number 22 reads
+"Server is full!". While `RIFTAL_NETHERNET_ICE_UDP_MUX` is `false` with
+`19140-19160`, 21 is also the most NetherNet connections its ports carry.
 
 Release run, the settings the start command wrote at the `127.0.0.1` default:
 
 ```text
-        ice-udp-mux=false
-        port-range=[19140,19160]
+        ice-udp-mux=true
+        port-range=[19140,19140]
         advertise-addresses=["127.0.0.1"]
   ok    step 7: the start command wrote the NetherNet settings, advertising 127.0.0.1
 ```
