@@ -37,11 +37,12 @@ import fields  # noqa: E402
 import gang  # noqa: E402
 import hand  # noqa: E402
 import kit  # noqa: E402
+import menu  # noqa: E402
 import price  # noqa: E402
 import runes  # noqa: E402
 import welcome  # noqa: E402
 
-SCREENS = [welcome, auction, runes, gang, price]
+SCREENS = [welcome, auction, runes, gang, price, menu]
 
 KEPT_ART = {"textures/ui/riftal_logo.png"}
 

@@ -1294,6 +1294,25 @@ pages as riftal-game's lib writes them, printed by `price-samples.php` from a ri
 checkout, and names the commit. The self-test draws each through the pack's own visibility
 tests and reads which screen claims each title and which controls show.
 
+A form whose title starts with `§r§1§r` is the Prison Menu (`images/screens-pack/menu.py`,
+`docs/design/screens.md` 2.6): the panel with a tag "Prison Menu", 103 wide, with the pit
+glyph U+E303, the cross, and no balance, body or details box. Each button is a row, 36 high
+and one every 38 from 24 down, 12 in from each side and as wide as the panel less 24: 398 at
+the full panel, 344 on the smallest window's. The stack takes the form's buttons in order, so a
+menu with one owner off closes up. A row is the gang row's text with only `name`, `small` and
+`right` filled, then mark `1`, one icon mark and mark `4` where the right-hand word is news and
+is drawn white instead of Ash. The icon, 18 x 18 at 9, 9, is found by its mark, never by the
+row's place: `a` the purse U+E306, `b` the pennant U+E313, `c` the plot U+E314, `d` the book
+U+E30D, `e` the sliders U+E30E. The name stands at 36, 7 in white, the small line at 36, 19 in
+Ash, and the right-hand word ends 8 before the row's end at y 19. A press anywhere on a row
+answers the form with that row's place. U+E314, U+E30D and U+E30E are the only new cells of the
+glyph page; no texture is new.
+
+`images/screens-pack/menu-samples.json` holds the title and rows as riftal-game's `MenuRow`
+writes them, printed by `menu-samples.php`. The self-test reads each row's icon, colour and
+words back out of them with `visible.py`, which evaluates the pack's own tests and cuts, and
+measures the longest words against a row of 344.
+
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
 `#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`
