@@ -1,8 +1,8 @@
 """The auction house page (docs/design/screens.md 2.2): listings under title mark
-2 and buy orders under title mark 3, one layout with the captions that differ
-chosen by the title. A shop chest (2.4) is the listings page without tabs under
-title mark 5: it shares every piece but its list, which starts at the top of the
-panel where the tabs would be.
+2, buy orders under title mark 3 and what is yours under title mark 7, one layout
+with the captions that differ chosen by the title. A shop chest (2.4) is the
+listings page without tabs under title mark 5: it shares every piece but its
+list, which starts at the top of the panel where the tabs would be.
 
 Every fact a tile or the details box shows is cut out of the button's text by
 the widths in fields.py. The client reads a text that starts with a digit as a
@@ -16,11 +16,12 @@ from kit import BONE_RGB, ASH, LANTERN, PIT_RGB, RED, SLATE_MID_RGB, WHITE, TOP
 from kit import both, box, caption, glyph, has, image, label, lacks, line_of, strip, value, view
 
 NAME = "riftal_auction"
-CLAIM = ("marked", ["2", "3", "5"])
+CLAIM = ("marked", ["2", "3", "5", "7"])
 
 BTN = kit.BTN
 M = fields.mark
-LISTING, ORDERS, SHOP = M("2"), M("3"), M("5")
+LISTING, ORDERS, SHOP, MINE = M("2"), M("3"), M("5"), M("7")
+ORDER, WAIT = M("e"), M("f")
 TILE, BAR, END, OWN, TAB, DRAWN, POOR, ON = (M(c) for c in "12345678")
 SELLER, BOXED = M("9"), M("0")
 EMPTY = M(next(iter(fields.TITLE_FLAGS)))
@@ -33,6 +34,7 @@ PANEL_MAX = [422, 224]
 COIN, PURSE = (0, 0), (6, 0)
 HINT = "Pick an item to see what it does and buy it."
 HINT_ORDERS = "Pick an item to see who wants it and sell yours."
+HINT_MINE = "Pick an item to see what you can do with it."
 TILE_W = 46
 # A tile is its cell less the 2 pixel gap, and never wider than the 46 of the full panel.
 TILE_FIT = ["100% - 2px", 54]
@@ -40,6 +42,13 @@ MIDDLE = {"anchor_from": "top_middle", "anchor_to": "top_middle"}
 # The list is five cells at most 49 wide: 245 at the full panel, the pane's width below that.
 LIST_MAX = COLS * CELL[0]
 NAV = (76, 32)
+# A tab is a third of the strip, and the strip is the list's width, so at any panel it ends 8 before
+# the details box; at the full panel it stops at three tabs of 82 and ends 14 before it.
+TAB_MAX = 82
+TABS_MAX = 3 * TAB_MAX
+STRIP_W = "100% - 170px"
+# The gold button's place, the same on every page.
+ACT = {**box(8, "100% - 34px", "100% - 16px", 30), "layer": 5}
 
 
 def textures():
@@ -59,6 +68,13 @@ def drawn_icon(where, layer):
     return kit.drawn_icon(where, layer, AUX)
 
 
+FOOT_WORDS = [
+    ("Waiting", has(BTN, WAIT)),
+    ("Buying", both(has(BTN, ORDER), has(BTN, OWN))),
+    ("Ended", both(has(BTN, ORDER), lacks(BTN, OWN))),
+]
+
+
 def tile_controls(tooltip):
     """A tile, 46 x 54: the item, its count with a shadow, a coin and the price."""
     kids = [
@@ -67,12 +83,18 @@ def tile_controls(tooltip):
         {"count_shadow": label("#n", (2, 29, "100% - 6px", 10), 4, PIT_RGB, "right", [BTEXT, view(COUNT, "#n")])},
         {"count": label("#n", (1, 28, "100% - 6px", 10), 5, WHITE, "right", [BTEXT, view(COUNT, "#n")])},
         {"price_row": {"type": "stack_panel", "orientation": "horizontal", "layer": 4, "size": ["100%c", 10],
-                       "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, 42], "controls": [
+                       "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, 42],
+                       "bindings": [BTEXT, view("(%s = %s)" % (strip(BTN, [ORDER, WAIT]), BTN))], "controls": [
                            {"coin": glyph(COIN, 9, offset=[0, 0])},
                            {"gap": {"type": "panel", "size": [2, 10]}},
                            {"amount": {"type": "label", "text": "#p", "color": LANTERN, "size": ["default", 10],
                                        "bindings": [BTEXT, view(TILE_PRICE, "#p")]}}]}},
     ]
+    # The foot of a tile that is not a listing is one white word, chosen by its marks: a field cannot
+    # carry it, since the cut of the price field takes every t out of "Waiting".
+    for word, test in FOOT_WORDS:
+        kids.append({"foot_" + word.lower(): {"type": "label", "text": word, "layer": 4, "color": WHITE, "size": ["default", 10],
+                                              **MIDDLE, "offset": [0, 42], "bindings": [BTEXT, view(test)]}})
     if tooltip:
         # The width limit counts raw pixels, so it is left at none and the text brings its own breaks.
         kids.append({"tip@common.hover_text": {"layer": 20, "bindings": [BTEXT, view(REST, "#hover_text")]}})
@@ -94,22 +116,6 @@ def price_row(y):
                            "bindings": [BTEXT, view(PRICE, "#p")]}}]}
 
 
-def own_group(command):
-    """Where the gold button would be: the words in Ash, then the command in white and the number.
-
-    The client drops a literal joined to a field with +, so each piece is its own control.
-    """
-    return {"type": "panel", "layer": 5, **box(8, "100% - 34px", "100% - 16px", 30),
-            "bindings": [BTEXT, view(has(BTN, OWN))], "controls": [
-                {"words": label("Take it back:", (0, 0, "100%", 10), 5, ASH)},
-                {"row": {"type": "stack_panel", "orientation": "horizontal", "layer": 5, "size": ["100%c", 10], **TOP,
-                         "offset": [0, 12], "controls": [
-                             {"command": {"type": "label", "text": command, "color": WHITE, "size": ["default", 10]}},
-                             {"gap": {"type": "panel", "size": [4, 10]}},
-                             {"number": {"type": "label", "text": "#l", "color": WHITE, "size": ["default", 10],
-                                         "bindings": [BTEXT, view(LEFT, "#l")]}}]}}]}
-
-
 def details_rows(order):
     """The rows that carry words, for one title: the captions, the values and the button."""
     y = {"seller": "100% - 82px", "price": "100% - 71px", "have": "100% - 60px", "rule": "100% - 49px",
@@ -124,8 +130,8 @@ def details_rows(order):
     ]
     if order:
         rows += [{"have": value(y["have"], COUNT, "#n")},
-                 {"sell@server_form.riftal_sell_button": {**box(8, "100% - 34px", "100% - 16px", 30), "layer": 5}},
-                 {"own": own_group("/ah cancelorder")}]
+                 {"sell@server_form.riftal_sell_button": ACT},
+                 {"cancel@server_form.riftal_cancel_button": ACT}]
         return rows
     plain = both(lacks(BTN, POOR), lacks(BTN, OWN))
     rows += [
@@ -134,7 +140,7 @@ def details_rows(order):
                        bindings=[BTEXT, view(plain)])},
         {"left_label": label("Left after", (8, y["left"], 60, 10), 5, ASH, bindings=[BTEXT, view(plain)])},
         {"left": value(y["left"], LEFT, "#l", extra=plain)},
-        {"buy@server_form.riftal_buy_button": {**box(8, "100% - 34px", "100% - 16px", 30), "layer": 5}},
+        {"buy@server_form.riftal_buy_button": ACT},
         {"missing_row": {"type": "stack_panel", "orientation": "horizontal", "layer": 5, "size": ["100%c", 10],
                          "anchor_from": "top_middle", "anchor_to": "top_middle", "offset": [0, "100% - 24px"],
                          "bindings": [BTEXT, view(has(BTN, POOR))], "controls": [
@@ -142,9 +148,39 @@ def details_rows(order):
                              {"gap": {"type": "panel", "size": [4, 10]}},
                              {"amount": {"type": "label", "text": "#l", "color": RED, "size": ["default", 10],
                                          "bindings": [BTEXT, view(LEFT, "#l")]}}]}},
-        {"own": own_group("/ah cancel")},
+        {"take@server_form.riftal_take_button": ACT},
     ]
     return rows
+
+
+def group(test, controls):
+    return {"type": "panel", "layer": 5, "size": ["100%", "100%"], "bindings": [BTEXT, view(test)], "controls": controls}
+
+
+def mine_rows():
+    """The details of a tile of yours, told by its marks: a stack waiting, an order, or else a listing.
+
+    Rows start at the first of the page's rows, 106, since no seller line comes before them.
+    """
+    y = ["100% - 82px", "100% - 71px", "100% - 60px"]
+    acts = has(BTN, OWN)
+    return [
+        {"waiting": group(has(BTN, WAIT), [{"collect@server_form.riftal_collect_button": ACT}])},
+        {"listing": group(both(lacks(BTN, ORDER), lacks(BTN, WAIT)), [
+            {"price_label": caption("Price", y[0])},
+            {"price": price_row(y[0])},
+            {"get_label": caption("You get", y[1])},
+            {"get": value(y[1], LEFT, "#l")},
+            {"take@server_form.riftal_take_button": ACT}])},
+        {"order": group(has(BTN, ORDER), [
+            {"price_label": caption("Price each", y[0])},
+            {"price": price_row(y[0])},
+            {"wanted_label": caption("Wanted", y[1])},
+            {"wanted": value(y[1], COUNT, "#n")},
+            {"held_label": label("Coins held", (8, y[2], 60, 10), 5, ASH, bindings=[BTEXT, view(acts)])},
+            {"held": value(y[2], LEFT, "#l", extra=acts)},
+            {"cancel@server_form.riftal_cancel_button": ACT}])},
+    ]
 
 
 def details_body(doc):
@@ -156,6 +192,7 @@ def details_body(doc):
                        "bindings": [BTEXT, view(BOX_TEXT, "#r")]}}]}},
         {"listing": kit.under_title([LISTING, SHOP], details_rows(False))},
         {"orders": kit.under_title(ORDERS, details_rows(True))},
+        {"mine": kit.under_title(MINE, mine_rows())},
     ]}
 
 
@@ -168,8 +205,10 @@ def buttons(doc):
         {"price": {"type": "label", "text": "#p", "color": PIT_RGB, "size": ["default", 10],
                    "bindings": [BTEXT, view(PRICE, "#p")]}}])
     kit.gold_button(doc, "riftal_buy_button", "riftal_buy_content", both(lacks(BTN, POOR), lacks(BTN, OWN)))
-    kit.gold_content(doc, "riftal_sell_content", [{"word": {"type": "label", "text": "Sell yours", "color": PIT_RGB, "size": ["default", 10]}}])
-    kit.gold_button(doc, "riftal_sell_button", "riftal_sell_content", lacks(BTN, OWN))
+    for name, words, test in (("sell", "Sell yours", lacks(BTN, OWN)), ("take", "Take it back", has(BTN, OWN)),
+                              ("cancel", "Cancel order", has(BTN, OWN)), ("collect", "Collect all", has(BTN, OWN))):
+        kit.gold_content(doc, "riftal_%s_content" % name, [{"word": {"type": "label", "text": words, "color": PIT_RGB, "size": ["default", 10]}}])
+        kit.gold_button(doc, "riftal_%s_button" % name, "riftal_%s_content" % name, test)
     for name, mark, colour in (("bar", BAR, WHITE), ("end", END, WHITE)):
         doc["riftal_%s_content" % name] = {"type": "panel", "size": ["100%", "100%"], "controls": [{"text": {
             "type": "label", "text": "#t", "layer": 4, "color": colour, "text_alignment": "center", "size": ["100%", "default"],
@@ -180,13 +219,14 @@ def buttons(doc):
     for kind, colour, base, plate, test in (("off", ASH, "riftal_btn_dark", 24, lacks(BTN, ON)),
                                             ("on", WHITE, "riftal_btn_tabon", 32, has(BTN, ON))):
         doc["riftal_tab_%s_content" % kind] = {"type": "panel", "size": ["100%", "100%"], "controls": [{"text": {
-            "type": "label", "text": "#t", "layer": 4, "color": colour, "text_alignment": "center", "size": ["100%", "default"],
-            "max_size": ["100%", 20], "anchor_from": "center", "anchor_to": "center",
+            "type": "label", "text": "#t", "layer": 4, "color": colour, "text_alignment": "center", "size": ["100% - 6px", "default"],
+            "max_size": ["100% - 6px", 20], "anchor_from": "center", "anchor_to": "center",
             "bindings": [BTEXT, view(strip(BTN, [TAB, ON]), "#t")]}}]}
-        kit.button_item(doc, "riftal_tab_%s_button" % kind, base, "riftal_tab_%s_content" % kind, test, size=[82, 32],
+        kit.button_item(doc, "riftal_tab_%s_button" % kind, base, "riftal_tab_%s_content" % kind, test,
                         # The open tab takes the starting focus, so two tabs never look chosen.
-                        **{"$button_image_size": [78, plate], **({"default_focus_precedence": 1} if kind == "on" else {})})
-    doc["riftal_tab"] = {"type": "panel", "size": [82, 32], "bindings": [DETAILS, BTEXT, view(has(BTN, TAB))], "controls": [
+                        **{"$button_image_size": ["100% - 4px", plate], **({"default_focus_precedence": 1} if kind == "on" else {})})
+    # A label is 6 narrower than its tab so a long one breaks onto two lines before it touches the plate.
+    doc["riftal_tab"] = {"type": "panel", "size": ["33.33%", 32], "max_size": [TAB_MAX, 32], "bindings": [DETAILS, BTEXT, view(has(BTN, TAB))], "controls": [
         {"off@server_form.riftal_tab_off_button": {}}, {"on@server_form.riftal_tab_on_button": {}}]}
 
 
@@ -265,7 +305,8 @@ def controls(doc):
         "controls": kit.panel_parts() + [
             kit.title_tag(M(code), fields.TITLE_MARKS[code], fields.tag_width(code), PURSE, (EMPTY,)) for code in CLAIM[1]
         ] + [
-            {"tabs": {"type": "stack_panel", "orientation": "horizontal", "layer": 7, **box(10, 20, 246, 32),
+            {"tabs": {"type": "stack_panel", "orientation": "horizontal", "layer": 7, **box(10, 20, STRIP_W, 32),
+                      "max_size": [TABS_MAX, 32],
                       "factory": {"name": "buttons", "control_ids": {"button": "server_form.riftal_tab"}},
                       "collection_name": kit.FORM,
                       "bindings": [{"binding_name": "#form_button_contents", "binding_name_override": "#collection_length"}]}},
@@ -279,6 +320,8 @@ def controls(doc):
                                     [kit.TITLE, view(both(kit.marked("#title_text", [LISTING, SHOP]), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"empty_orders": label(HINT_ORDERS, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
                                    [kit.TITLE, view(both(has("#title_text", ORDERS), lacks("#title_text", EMPTY)))], size=[124, "default"])},
+            {"empty_mine": label(HINT_MINE, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
+                                 [kit.TITLE, view(both(has("#title_text", MINE), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
                          **box("100% - 152px", 24, 140, "100% - 36px"), "controls": boxes}},
             {"shop_details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
