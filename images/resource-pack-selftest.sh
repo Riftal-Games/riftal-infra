@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((124 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((125 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -334,23 +334,36 @@ for line in sys.argv[3:]:
                 mods[0].get("array_name"), mods[0].get("operation"), mods[0].get("value")) != ("controls", "insert_back", added):
             bad.append("chat_screen_content is not changed by one insert_back of riftal_menu_key alone")
         key = doc.get("riftal_menu_key", {})
+        tops = {}
+        for entry in key.get("controls", []):
+            for k, v in entry.items():
+                tops[k] = v
         # 77 x 30 at the top right under the 22 high header covers only the ends of the top three chat lines.
         place = (key.get("size"), key.get("anchor_from"), key.get("anchor_to"), key.get("offset"))
         if place != ([77, 30], "top_right", "top_right", [-4, 24]):
             bad.append("riftal_menu_key is placed %s, not 77 x 30 at the top right with offset [-4, 24]" % (place,))
-        parts = {}
-        for entry in key.get("controls", []):
-            for k, v in entry.items():
-                parts[k] = v
+        parts = tops
         if set(parts) != {"menu", "again"}:
             bad.append("riftal_menu_key holds %s, not menu and again" % sorted(parts))
         # The first tap navigates, the second sends; each also answers the confirm key of a keyboard or pad.
+        # The plate of the first key against the highest thing the lower key draws, its word.
+        def reach(button, pick):
+            found = []
+            for entry in button.get("controls", []):
+                for state in entry.values():
+                    found.append(state.get("layer", 0))
+                    found += [w.get("layer", 0) for e in state.get("controls", []) for w in e.values()]
+            return button.get("layer", 0) + pick(found or [0])
+        plate, word_top = reach(parts.get("menu", {}), min), reach(parts.get("again", {}), max)
+        if plate <= word_top:
+            bad.append("the plate of the menu key lies at %d, not above the word of the again key at %d" % (plate, word_top))
         # The Tap again key lies under the first key at all times, so the pointer has hovered it before the
-        # first tap; only its faces follow the list, and its focus is on while the list is open.
+        # first tap; its focus is on while the list is open. The first key is lifted above everything the
+        # lower key draws, and its plate is opaque, so the lower word never shows through it.
         # (name, action, layer, button property the list flag drives, its expression, idle texture, word,
         # focus identifier, default focus precedence)
         for n, action, layer, target, expr, idle, word_text, focus, precedence in (
-                ("menu", NAV, 2, "#visible", "(not #shown)", "textures/ui/riftal_chat_key", "Prison Menu", "riftal_menu_focus", None),
+                ("menu", NAV, 10, "#visible", "(not #shown)", "textures/ui/riftal_chat_key", "Prison Menu", "riftal_menu_focus", None),
                 ("again", SEND, 1, "#focus_enabled", "#shown", "textures/ui/riftal_btn_dark_focus", "Tap again", "riftal_again_focus", 10)):
             button = parts.get(n, {})
             seen = [(m.get("from_button_id"), m.get("to_button_id"), m.get("mapping_type"), m.get("consume_event"))
@@ -381,10 +394,8 @@ for line in sys.argv[3:]:
                 face = states.get(state, {})
                 if face.get("texture") != texture:
                     bad.append("the %s %s key draws %s, not %s" % (state, n, face.get("texture"), texture))
-                # The lower key draws nothing while the list is closed, or its word shows through the first key.
-                face_bound = [(b.get("binding_name"), b.get("source_property_name"), b.get("target_property_name")) for b in face.get("bindings", [])]
-                if face_bound != ([] if n == "menu" else [("#host_weather_visible", None, None), (None, "#shown", "#visible")]):
-                    bad.append("the %s %s key face is bound %s, not to the weather list alone on the Tap again key" % (state, n, face_bound))
+                if "bindings" in face:
+                    bad.append("the %s %s key face is bound, which a button's own states override" % (state, n))
                 inside = {}
                 for entry in face.get("controls", []):
                     for k, v in entry.items():
@@ -1622,7 +1633,8 @@ layout("chat-seven", lambda d: part(d, "menu").update(property_bag={"#button_nav
 layout("chat-sub", lambda d: part(d, "menu")["button_mappings"].append({"from_button_id": "button.menu_select", "to_button_id": "button.sub_command", "mapping_type": "pressed", "consume_event": True}))
 layout("chat-again-nav", lambda d: [m.update(to_button_id="button.menu_navigation") for m in part(d, "again")["button_mappings"]])
 layout("chat-open", lambda d: part(d, "again")["bindings"].__setitem__(1, {"binding_type": "view", "source_property_name": "(not #shown)", "target_property_name": "#focus_enabled"}))
-layout("chat-face", lambda d: face(d, "again", "default").pop("bindings"))
+layout("chat-face", lambda d: face(d, "again", "default").update(bindings=[{"binding_type": "view", "source_property_name": "#shown", "target_property_name": "#visible"}]))
+layout("chat-plate", lambda d: part(d, "menu").update(layer=3))
 layout("chat-hidden", lambda d: part(d, "again").update(bindings=part(d, "menu")["bindings"]))
 layout("chat-hover", lambda d: part(d, "menu").pop("consume_hover_events"))
 layout("chat-under", lambda d: (part(d, "menu").update(layer=1), part(d, "again").update(layer=2)))
@@ -1750,10 +1762,11 @@ for spec in "chat-move|riftal_menu_key is placed|a key moved up over the chat he
             "chat-sub|the chat screen uses button.sub_command|a key that appends with button.sub_command" \
             "chat-again-nav|the again key maps|a second tap that navigates again instead of sending" \
             "chat-open|the again key does not follow the weather list: #focus_enabled is not #shown|a Tap again key that takes focus while the list is closed" \
-            "chat-face|the default again key face is bound|a Tap again face that draws while the list is closed" \
+            "chat-face|the default again key face is bound, which a button's own states override|a face binding that the button's own states override" \
+            "chat-plate|the plate of the menu key lies at 3, not above the word of the again key at 4|a first key whose plate lies under the lower word" \
             "chat-hidden|the again key does not follow the weather list: #focus_enabled is not #shown|a Tap again key that is hidden, not present, while the list is closed" \
-            "chat-hover|the menu key is not on layer 2, or the first key does not let the pointer hover|a first key that takes the hover from the key under it" \
-            "chat-under|the menu key is not on layer 2|a Tap again key on top of the first key" \
+            "chat-hover|the menu key is not on layer 10, or the first key does not let the pointer hover|a first key that takes the hover from the key under it" \
+            "chat-under|the plate of the menu key lies at 1, not above the word of the again key at 5|a Tap again key on top of the first key" \
             "chat-global|the menu key does not follow the weather list: #visible is not (not #shown)|a first key that follows another list's global" \
             "chat-focus-lost|the again key does not take focus as riftal_again_focus with precedence 10|a second key with no default focus" \
             "chat-confirm|the menu key maps|a first key that ignores the confirm key" \
