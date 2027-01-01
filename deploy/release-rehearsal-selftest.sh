@@ -43,13 +43,43 @@ for bad in none twice tail other open creative; do
   expect "gate refuses: $bad" refuse gate_check "$TMP/gate-$bad"
 done
 
-yml=$'verify-xuid=true\nice-udp-mux=false\nport-range=[19140,19160]\nadvertise-addresses=["127.0.0.1"]'
+yml=$'verify-xuid=true\nice-udp-mux=true\nport-range=[19140,19140]\nadvertise-addresses=["127.0.0.1"]'
 env_ok=$'INSTANCE_ID=alpha\nPOCKETMINE_ARGS=--xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0'
 expect "the NetherNet settings at the default pass" accept nethernet_check "$yml"
 expect "another advertised address is refused" refuse nethernet_check "${yml/127.0.0.1/10.0.0.9}"
-expect "mux on is refused" refuse nethernet_check "${yml/mux=false/mux=true}"
-expect "another port range is refused" refuse nethernet_check "${yml/19160/19140}"
+expect "mux off is refused" refuse nethernet_check "${yml/mux=true/mux=false}"
+off="${yml/mux=true/mux=false}"
+expect "the mux-off pair is refused, it is only the rollback" refuse nethernet_check "${off/,19140]/,19160]}"
+expect "another port range is refused" refuse nethernet_check "${yml/,19140]/,19160]}"
 expect "no settings at all are refused" refuse nethernet_check ""
+
+args_ok='php PocketMine-MP.phar --no-wizard --data=/data --xbox-auth=true --max-players=21 --debug.level=2'
+expect "the running arguments with both values pass" accept args_check "$args_ok"
+expect "a player limit of 1869 is refused" refuse args_check "${args_ok/--max-players=21/--max-players=1869}"
+expect "no player limit is refused" refuse args_check "${args_ok/ --max-players=21/}"
+expect "a repeated player limit is refused" refuse args_check "$args_ok --max-players=21"
+expect "no debug level is refused" refuse args_check "${args_ok/ --debug.level=2/}"
+expect "debug level 1 is refused" refuse args_check "${args_ok/--debug.level=2/--debug.level=1}"
+expect "no process found is refused" refuse args_check ""
+
+fixture debug-on "[12:00:00.000] [Server thread/INFO]: Loading server configuration" \
+  "[12:00:00.100] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
+fixture debug-off "[12:00:00.000] [Server thread/INFO]: Loading server configuration" \
+  "[12:00:00.100] [Server thread/INFO]: Server unique id: 00000000-0000-0000-0000-000000000000"
+expect "a boot log with a debug line passes" accept debug_check "$TMP/debug-on"
+expect "a boot log with none is refused" refuse debug_check "$TMP/debug-off"
+
+udp_head='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops'
+udp_row() { printf '  %s: 00000000:%04X 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 %s 2 0000000000000000 %s\n' "$1" "$2" "$3" "$4"; }
+udp_idle="$udp_head"$'\n'"$(udp_row 0 19132 111 0)"
+udp_one="$udp_idle"$'\n'"$(udp_row 1 19140 222 0)"
+expect "an idle instance with only the RakNet socket passes" accept udp_check "$udp_idle"
+expect "one socket on 19140 passes" accept udp_check "$udp_one"
+expect "two sockets on 19140 are refused" refuse udp_check "$udp_one"$'\n'"$(udp_row 2 19140 333 0)"
+expect "a socket on 19141 is refused" refuse udp_check "$udp_one"$'\n'"$(udp_row 2 19141 333 0)"
+expect "a socket on 19160 is refused" refuse udp_check "$udp_one"$'\n'"$(udp_row 2 19160 333 0)"
+expect "a socket on 19161 is not in the range and passes" accept udp_check "$udp_one"$'\n'"$(udp_row 2 19161 333 0)"
+expect "a lost datagram on 19140 is refused" refuse udp_check "$udp_head"$'\n'"$(udp_row 1 19140 222 3)"
 expect "online mode and default verify-xuid pass" accept settings_check "$env_ok" "$yml"
 expect "verify-xuid false in the file is refused" refuse settings_check "$env_ok" "${yml/xuid=true/xuid=false}"
 expect "verify-xuid unreadable is refused" refuse settings_check "$env_ok" "${yml/xuid=true/xuid=null}"
@@ -117,7 +147,12 @@ case "$1" in
       *refused-login.js*) cat "$STUB_CLIENT" ;;
       *RiftalWelcome.phar/src/RiftalGames/Welcome/IntroForm.php*) printf '%s\n' "${STUB_NOTICE:-NOTICE PRESENT}" ;;
     esac ;;
-  exec) printf '%s\n' "$STUB_YML" ;;
+  exec)
+    case "$*" in
+      *"cat /proc/net/udp"*) printf '%s\n' "$STUB_UDP" ;;
+      *"sh -c"*) printf '%s\n' "$STUB_ARGS" ;;
+      *) printf '%s\n' "$STUB_YML" ;;
+    esac ;;
   logs) cat "$STUB_SERVER" ;;
 esac
 exit 0
@@ -281,18 +316,32 @@ check() {
   "$@" || die "$name"
 }
 env_of() { printf '%s\n' "$env_ok"; }
-fixture boot "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed"
+fixture boot "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
+  "[12:00:00] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
 # $1 the yml the stub reads out of the instance, $2 the client transcript.
 reads() (
   : >"$TMP/log"
   export STUB_LOG="$TMP/log" STUB_YML="$1" STUB_CLIENT="$2" STUB_SERVER="$TMP/server"
-  PATH="$TMP/bin:$PATH" DEVTOOLS_IMAGE=riftal-devtools:x golive_reads abc "$TMP/boot" "$TMP"
+  export STUB_ARGS="${STUB_ARGS-$args_ok}" STUB_UDP="${STUB_UDP-$udp_idle}"
+  PATH="$TMP/bin:$PATH" DEVTOOLS_IMAGE=riftal-devtools:x golive_reads abc "${BOOT_LOG:-$TMP/boot}" "$TMP"
 )
+# $1 one VAR=value for the stubs, then reads' arguments.
+reads_with() (
+  export "$1"
+  shift
+  "$@"
+)
+fixture boot-nodebug "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed"
 expect "the live reads pass" accept reads "$yml" "$TMP/client"
 logged "--network container:abc" && logged "/refused-login.js v26.70 RiftalRefused" \
   && pass "the client runs in the instance's namespace with the booted version" || fail "client flags: $(cat "$TMP/log")"
 expect "a live read fails on another advertised address" refuse reads "${yml/127.0.0.1/10.0.0.9}" "$TMP/client"
 expect "a live read fails on a client that got in" refuse reads "$yml" "$TMP/client-in"
+expect "a live read fails on the wrong player limit" refuse reads_with STUB_ARGS="${args_ok/--max-players=21/--max-players=1869}" reads "$yml" "$TMP/client"
+expect "a live read fails with no debug level" refuse reads_with STUB_ARGS="${args_ok/ --debug.level=2/}" reads "$yml" "$TMP/client"
+expect "a live read fails on a socket past the mux port" refuse reads_with STUB_UDP="$udp_one"$'\n'"$(udp_row 2 19150 333 0)" reads "$yml" "$TMP/client"
+expect "a live read passes with a mux socket open" accept reads_with STUB_UDP="$udp_one" reads "$yml" "$TMP/client"
+expect "a live read fails on a boot log with no debug line" refuse reads_with BOOT_LOG="$TMP/boot-nodebug" reads "$yml" "$TMP/client"
 grep -qE -- '--privileged|--device|--cap-add|--network[= ]host|--pid[= ]host| -p |--publish' \
   "$DIR/release-rehearsal.sh" "$DIR/release-rehearsal-lib.sh" "$DIR/deploy-rehearsal.sh" \
   && fail "a forbidden docker flag is named" || pass "no privileged, device, capability, host namespace or publish flag"

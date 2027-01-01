@@ -903,7 +903,8 @@ RakLib interface's `unblockAddress()` every tick for each address in
 `--riftal-downstream-proxies=<ip>[,<ip>...]`, set by the instance's service
 definition and never learned from traffic. Unset or empty, it makes no call and
 logs why. RakLib logs each call at debug; core shows debug only above its
-default `debug.level: 1`, which the release image leaves alone.
+default `debug.level: 1`, which the alpha definition raises to 2 (`Production
+compose`).
 `images/plugins/proxy-unblock/selftest.sh` holds it.
 
 `GAME_COMMIT` is the full lowercase 40-character riftal-game sha the phars and
@@ -1499,8 +1500,8 @@ publishes, `19132/udp` (RakNet),
 `${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
 as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
 go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet`
-and the ICE pair, `RIFTAL_NETHERNET_ICE_PORTS=19140-19160` with
-`RIFTAL_NETHERNET_ICE_UDP_MUX=false`. The instance's `environment:` carries
+and the ICE pair, `RIFTAL_NETHERNET_ICE_PORTS=19140-19140` with
+`RIFTAL_NETHERNET_ICE_UDP_MUX=true`. The instance's `environment:` carries
 `RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}`, and no address is
 committed (`GO-LIVE.md`, step 7).
 
@@ -1510,9 +1511,16 @@ starting from core's default when there is none. Every other value is kept, and
 comments are not. It refuses to boot when an ICE value is missing, when the pair
 is neither `false` with `19140-19160` nor `true` with `19140-19140`, when the
 advertise value is set and is not one IPv4 address other than `0.0.0.0`, and
-when the file cannot be rewritten with its other values unchanged. With mux off
-each NetherNet connection holds one port, so one instance takes at most 21 at
-once.
+when the file cannot be rewritten with its other values unchanged. With mux on,
+every NetherNet connection's media shares port 19140, so the instance's
+`--max-players=21` is the limit a player meets: login number 22 is refused with
+"Server is full!". The publish stays `19140-19160/udp`, so setting the pair back
+to `false` with `19140-19160` and restarting needs no compose change; with mux
+off each connection holds one port and 21 is the most one instance takes.
+`--debug.level=2` in the same definition makes core write its debug lines. The
+compose's `json-file` rotation keeps 10 files of 50 MB, and core's own
+`log_archive` takes 32 MB files of which the newest ten are kept at each start
+and once a day.
 
 The port policy also holds the definition to one of those two pairs, an
 advertise value that resolves to `127.0.0.1`, and no `--transport.nethernet`

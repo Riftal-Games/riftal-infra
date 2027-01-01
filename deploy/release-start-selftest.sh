@@ -300,7 +300,9 @@ docker volume create "$data_vol" >/dev/null
 docker run --rm -m 1g --cpus 1 -v "$plugins_vol:/plugins" -v "$work/0.0.1:/src:ro" \
   --entrypoint cp "$image:$tag_n" /src/RiftalCustody.phar /src/RiftalMines.phar /plugins/
 
-# The ICE pair every boot needs, as instances/alpha/instance.env has it.
+# The ICE pair every boot needs. Mux off with 19140-19160 is the rollback pair of
+# instances/alpha/instance.env, which the start command accepts beside the mux
+# pair the later boot in this file runs.
 ice_args=(-e RIFTAL_NETHERNET_ICE_PORTS=19140-19160 -e RIFTAL_NETHERNET_ICE_UDP_MUX=false)
 
 # $1 tag, then VAR=value pairs. Prints the output of the start command and
