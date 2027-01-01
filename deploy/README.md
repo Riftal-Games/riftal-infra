@@ -1180,10 +1180,11 @@ by uuid and version, so a changed pack always takes a new version. A pack
 built only to be looked at in a client takes a 9.x version, which no release
 will use, so a client that cached it never mistakes it for a release.
 
-**The chat Menu key.** `images/screens-pack/chatmenu.py` draws one 58 x 30 key on
-the client's chat screen, top right under the header, that sends `/menu` as if it
-were typed: the key's three textures and `ui/chat_screen.json`, which only adds the
-key to the end of the client's own `chat_screen_content`. It sits behind one switch,
+**The chat Prison Menu key.** `images/screens-pack/chatmenu.py` draws one 77 x 30 key
+with the words "Prison Menu" and no icon on the client's chat screen, top right under
+the header, that sends `/menu` as if it were typed: the key's two textures and
+`ui/chat_screen.json`, which only adds the key to the end of the client's own
+`chat_screen_content`. It sits behind one switch,
 `--chat-key` of `build.py`, which is off in the shipped pack: without it the build
 is byte for byte the shipped pack, so its version, `.sha256` and release stay as
 they are. `build.py <pack> <version> --chat-key --out <path>` builds a second pack

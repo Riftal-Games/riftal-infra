@@ -11,8 +11,8 @@ in name order, deflated at level 9, the fixed timestamp 2026-01-01 05:30 and mod
 riftal_* that no screen draws is dropped, so running it again on its own output
 gives the same pack. Needs only python3.
 
---chat-key is the switch for the Menu key on the chat screen (chatmenu.py): it
-adds the key's three textures and ui/chat_screen.json. Without it the pack has
+--chat-key is the switch for the Prison Menu key on the chat screen (chatmenu.py): it
+adds the key's two textures and ui/chat_screen.json. Without it the pack has
 no chat key and is the same bytes as a build that never heard of the switch.
 --out writes the pack to <path> and its .sha256 beside that, and leaves <pack>
 as it was.

@@ -1,6 +1,6 @@
-"""The Menu key on the chat screen, ui/chat_screen.json.
+"""The Prison Menu key on the chat screen, ui/chat_screen.json.
 
-One key, 58 x 30, sits at the top right of the chat screen under the header, over
+One key, 77 x 30, sits at the top right of the chat screen under the header, over
 the ends of the top three chat lines and clear of the header, Exit, the text box,
 the send arrow and the phone keyboard. A tap sends /menu as if it were typed.
 
@@ -11,9 +11,8 @@ panel above them closes the phone keyboard and also passes the tap on. The key i
 added to the client's own chat_screen_content through a modification, so the
 client's text box, send button, scrolling and suggestions stay its own.
 
-The art is three textures: the key, the key pressed, and a 16 x 16 icon of which
-the key draws columns 0 to 8 and rows 3 to 11. The focus plate is the form
-buttons' dark focus plate.
+The art is two textures, the key and the key pressed, and the key's one word is a
+label. The focus plate is the form buttons' dark focus plate.
 """
 import json
 
@@ -23,18 +22,16 @@ NAMESPACE = "chat"
 # A line that starts with the slash alone is not sent; a leading space is, and the
 # client takes it off before the line goes out.
 LINE = "(' /menu')"
-WIDTH = 58
+WIDTH = 77
 HEIGHT = 30
 # Under the chat header, which is 22 high.
 OFFSET = [-4, 24]
 
 KEY = "textures/ui/riftal_chat_key"
 KEY_DOWN = "textures/ui/riftal_chat_key_down"
-ICON = "textures/ui/riftal_icon_menu"
 FOCUS = "textures/ui/riftal_btn_dark_focus"
 
 SLATE_LIT = (0x8A, 0x91, 0xA0, 255)
-LANTERN = (0xFF, 0xC9, 0x3C, 255)
 
 SELECT = "button.menu_select"
 CONFIRM = "button.menu_ok"
@@ -82,20 +79,6 @@ def key(pressed=False):
     return g
 
 
-def icon():
-    """Three Lantern dots, each with a Bone bar, on a Pit tile with cut corners."""
-    g = grid(16, 16, kit.CLEAR)
-    for y in range(3, 12):
-        for x in range(9):
-            g[y][x] = kit.PIT
-    for y in (4, 7, 10):
-        g[y][1] = LANTERN
-        for x in range(3, 8):
-            g[y][x] = kit.BONE
-    g[3][0] = g[3][8] = g[11][0] = g[11][8] = kit.CLEAR
-    return g
-
-
 def plate(name, g):
     side = json.dumps({"nineslice_size": 3, "base_size": [12, 12]}, separators=(",", ":")).encode()
     return {"textures/ui/%s.png" % name: kit.png(12, 12, g), "textures/ui/%s.json" % name: side}
@@ -105,18 +88,16 @@ def textures():
     art = {}
     art.update(plate("riftal_chat_key", key()))
     art.update(plate("riftal_chat_key_down", key(True)))
-    art["textures/ui/riftal_icon_menu.png"] = kit.png(16, 16, icon())
     return art
 
 
 def face(texture, pressed):
-    """The key in one state; pressed, the icon and the word sit one pixel lower."""
+    """The key in one state; pressed, the word sits one pixel lower. The word is centred, 8 from each end."""
     drop = 1 if pressed else 0
     return {"type": "image", "texture": texture, "size": ["100%", "100%"], "controls": [
-        {"icon": {"type": "image", "texture": ICON, "uv": [0, 3], "uv_size": [9, 9], "size": [18, 18],
-                  "offset": [6, 5 + drop], "layer": 3, **kit.TOP}},
-        {"word": {"type": "label", "text": "Menu", "localize": False, "layer": 3, "color": kit.WHITE,
-                  "font_scale_factor": 1, "size": ["default", "default"], "offset": [28, 10 + drop], **kit.TOP}}]}
+        {"word": {"type": "label", "text": "Prison Menu", "localize": False, "layer": 3, "color": kit.WHITE,
+                  "font_scale_factor": 1, "size": ["default", "default"], "offset": [0, 10 + drop],
+                  "anchor_from": "top_middle", "anchor_to": "top_middle"}}]}
 
 
 def deselect_panel():
