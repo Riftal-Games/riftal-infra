@@ -1179,6 +1179,24 @@ member, so a layout or a texture is never edited by hand. The client keeps a pac
 by uuid and version, so a changed pack always takes a new version. A pack
 built only to be looked at in a client takes a 9.x version, which no release
 will use, so a client that cached it never mistakes it for a release.
+
+**The chat Menu key.** `images/screens-pack/chatmenu.py` draws one 58 x 30 key on
+the client's chat screen, top right under the header, that sends `/menu` as if it
+were typed: the key's three textures and `ui/chat_screen.json`, which only adds the
+key to the end of the client's own `chat_screen_content`. It sits behind one switch,
+`--chat-key` of `build.py`, which is off in the shipped pack: without it the build
+is byte for byte the shipped pack, so its version, `.sha256` and release stay as
+they are. `build.py <pack> <version> --chat-key --out <path>` builds a second pack
+to `<path>`, with its `.sha256` beside it and the committed pack untouched; give it
+a 9.x version above the shipped one, so a client fetches it and never mistakes it
+for a release, and set it as the stack's pack by hand for a private test. The pack
+grows by at most 2048 bytes. `images/resource-pack-selftest.sh` holds the shipped pack
+to the switch's position (`CHAT_KEY`, `off`), builds the switched-on pack and checks
+its layout, textures, growth and version, shows each refusal on a generated pack, and
+checks that building the switched-on pack again without the flag gives the
+switched-off pack. Shipping the key is a new pack version built with `--chat-key`
+in place and `CHAT_KEY=on` in the self-test, once a real touch phone has opened
+the menu with it and `/menu` exists.
 A form whose title starts with the invisible mark `§r§2§r` is the auction house
 page (listings), and one that starts with `§r§3§r` is the buy orders page; both
 are drawn by `images/screens-pack/auction.py` in one layout, with the captions

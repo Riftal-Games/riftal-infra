@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Rebuilds the form screens inside riftal_items_RP.mcpack.
 
-Usage: build.py <pack> <version>      for example: build.py riftal_items_RP.mcpack 1.7.0
+Usage: build.py <pack> <version> [--chat-key] [--out <path>]
+       for example: build.py riftal_items_RP.mcpack 1.7.0
 
 Opens the pack, writes the art of every screen and ui/server_form.json, sets the
 header and module versions to <version>, writes the pack back with its members
@@ -9,6 +10,12 @@ in name order, deflated at level 9, the fixed timestamp 2026-01-01 05:30 and mod
 <pack>.sha256. Every other member is kept byte for byte, and a ui texture named
 riftal_* that no screen draws is dropped, so running it again on its own output
 gives the same pack. Needs only python3.
+
+--chat-key is the switch for the Menu key on the chat screen (chatmenu.py): it
+adds the key's three textures and ui/chat_screen.json. Without it the pack has
+no chat key and is the same bytes as a build that never heard of the switch.
+--out writes the pack to <path> and its .sha256 beside that, and leaves <pack>
+as it was.
 
 A screen is a module beside this file with NAME (its control), CLAIM (the title
 test that claims it), textures() and controls(doc). Add the module to SCREENS
@@ -31,6 +38,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 
 import auction  # noqa: E402
+import chatmenu  # noqa: E402
 import fields  # noqa: E402
 import gang  # noqa: E402
 import kit  # noqa: E402
@@ -85,7 +93,7 @@ def form():
     return (json.dumps(doc, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
 
 
-def build(pack, version):
+def build(pack, version, chat_key=False, out=None):
     with zipfile.ZipFile(pack) as z:
         files = {i.filename: z.read(i.filename) for i in z.infolist() if not i.is_dir()}
     art = {}
@@ -94,14 +102,20 @@ def build(pack, version):
     for name in list(files):
         if name.startswith("textures/ui/riftal_") and name not in KEPT_ART:
             del files[name]
+    if chat_key:
+        art.update(chatmenu.textures())
     files.update(art)
     files["ui/server_form.json"] = form()
+    if chat_key:
+        files["ui/chat_screen.json"] = chatmenu.document()
+    else:
+        files.pop("ui/chat_screen.json", None)
     manifest = json.loads(files["manifest.json"])
     manifest["header"]["version"] = version
     for module in manifest["modules"]:
         module["version"] = version
     files["manifest.json"] = json.dumps(manifest, indent="\t").encode()
-    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out or pack, "w", zipfile.ZIP_DEFLATED) as z:
         for name in sorted(files):
             info = zipfile.ZipInfo(name, (2026, 1, 1, 5, 30, 0))
             info.create_system = 3
@@ -111,16 +125,28 @@ def build(pack, version):
 
 
 def main(argv):
-    if len(argv) != 3:
+    args = argv[1:]
+    chat_key = "--chat-key" in args
+    args = [a for a in args if a != "--chat-key"]
+    out = None
+    if "--out" in args:
+        at = args.index("--out")
+        if at + 1 >= len(args):
+            sys.stderr.write(__doc__)
+            return 2
+        out = args[at + 1]
+        del args[at:at + 2]
+    if len(args) != 2:
         sys.stderr.write(__doc__)
         return 2
-    pack = argv[1]
-    build(pack, [int(part) for part in argv[2].split(".")])
-    with open(pack, "rb") as f:
+    pack = args[0]
+    build(pack, [int(part) for part in args[1].split(".")], chat_key, out)
+    written = out or pack
+    with open(written, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
-    with open(pack + ".sha256", "w") as f:
-        f.write("%s  %s\n" % (digest, os.path.basename(pack)))
-    print("%s %s %d bytes sha256 %s" % (os.path.basename(pack), argv[2], os.path.getsize(pack), digest))
+    with open(written + ".sha256", "w") as f:
+        f.write("%s  %s\n" % (digest, os.path.basename(written)))
+    print("%s %s %d bytes sha256 %s" % (os.path.basename(written), args[1], os.path.getsize(written), digest))
     return 0
 
 

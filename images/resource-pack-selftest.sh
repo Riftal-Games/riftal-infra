@@ -18,7 +18,9 @@
 # resource_packs.yml forces the stack and names exactly those packs, and
 # stage-resource-pack.sh puts them in a data folder on every boot, again over
 # files it left read-only, and refuses a pack or .sha256 that is missing or
-# differs before writing anything.
+# differs before writing anything. The Menu key on the chat screen is behind one
+# build switch, off in the shipped pack: the self-test holds the shipped pack to
+# the switch's position and builds the switched-on pack to hold it to its layout.
 # Needs bash, git, sha256sum and python3; no container engine. The version check
 # reads the base from git history, so a checkout needs origin/main, and a push to
 # main is compared with its first parent.
@@ -70,13 +72,28 @@ UI_OVERRIDES=(
   "ui/hud_screen.json hud boss_name_panel"
   "ui/server_form.json server_form custom_input,main_screen_content,riftal_*"
 )
+# The Menu key on the chat screen (images/screens-pack/chatmenu.py) is behind
+# the --chat-key switch of build.py. CHAT_KEY is the position the shipped pack is
+# built in, off or on; the checks below follow it.
+CHAT_KEY=off
+CHAT_OVERRIDE="ui/chat_screen.json chat chat_screen_content,riftal_*"
+# The pack may grow by at most 2 KiB when the switch is on.
+CHAT_GROWTH=2048
+# The version the switched-on test pack is built at, above any release.
+CHAT_TEST_VERSION=9.0.0
+SHIPPED_UI_EXTRA=""
+SHIPPED_FLAG=""
+if [ "$CHAT_KEY" = on ]; then
+  SHIPPED_UI_EXTRA="$CHAT_OVERRIDE"
+  SHIPPED_FLAG="--chat-key"
+fi
 NAMES=()
 for entry in "${PACKS[@]}"; do NAMES+=("${entry%% *}"); done
 want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((82 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((110 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -161,6 +178,7 @@ for n in pngs:
         "textures/ui/riftal_frame.png": (24, 24),
         "textures/ui/riftal_close.png": (20, 20),
         "textures/ui/riftal_close_focus.png": (20, 20),
+        "textures/ui/riftal_icon_menu.png": (16, 16),
     }.get(n, (12, 12) if n.startswith("textures/ui/riftal_") else (16, 16))
     if head[1:4] != b"PNG":
         bad.append(n + " is not a png")
@@ -240,9 +258,9 @@ esac
 # by the title they draw for. The client's list form is wrapped in one plain
 # panel per claimed title, each with one simple test, so it stays visible for
 # every other title, and the tests it holds are exactly the screens' own.
-# $1 pack. Prints ok, or what is wrong.
+# $1 pack, $2 an override line to add to the listed files. Prints ok, or what is wrong.
 ui_check() {
-"$py" -I - "$1" "$FIELDS_JSON" "${UI_OVERRIDES[@]}" <<'PY' 2>&1 || true
+"$py" -I - "$1" "$FIELDS_JSON" "${UI_OVERRIDES[@]}" ${2:+"$2"} <<'PY' 2>&1 || true
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 fields = json.load(open(sys.argv[2]))
@@ -290,6 +308,67 @@ for line in sys.argv[3:]:
             rules = find(doc, "rule")
             if len(rules) != 1 or rules[0].get("size", [None])[0] != "100%sm":
                 bad.append("the rule is not exactly one control sized 100%sm wide")
+    if name == "ui/chat_screen.json":
+        # The client's own chat controls stay the client's: the pack only adds
+        # its key to the end of chat_screen_content.
+        content = doc.get("chat_screen_content", {})
+        mods = content.get("modifications", [])
+        added = [{"riftal_menu_key@chat.riftal_menu_key": {}}]
+        if set(content) != {"modifications"} or len(mods) != 1 or (
+                mods[0].get("array_name"), mods[0].get("operation"), mods[0].get("value")) != ("controls", "insert_back", added):
+            bad.append("chat_screen_content is not changed by one insert_back of riftal_menu_key alone")
+        key = doc.get("riftal_menu_key", {})
+        # 58 x 30 at the top right under the 22 high header covers only the ends of the top three chat lines.
+        place = (key.get("size"), key.get("anchor_from"), key.get("anchor_to"), key.get("offset"))
+        if place != ([58, 30], "top_right", "top_right", [-4, 24]):
+            bad.append("riftal_menu_key is placed %s, not 58 x 30 at the top right with offset [-4, 24]" % (place,))
+        # The line must start with a space or a double quote before the slash, or the client sends nothing.
+        line = key.get("$command", "")
+        if not any(line.startswith(p) for p in ("(' /", "('\"/", " /")):
+            bad.append("riftal_menu_key holds the line %r, which must start with a space or a double quote before the slash" % line)
+        # One tap sends the line only through two hidden boxes on the chat box's
+        # name: the upper selects and passes the tap on, the lower sends.
+        box = doc.get("riftal_cmd_box", {})
+        if box.get("text_box_name") != "#message_text_box" or box.get("enabled") is not True or box.get("always_listening") is not True:
+            bad.append("riftal_cmd_box is not an enabled, always listening box on #message_text_box")
+        parts = {}
+        for entry in key.get("controls", []):
+            for k, v in entry.items():
+                parts[k.split("@")[0]] = v
+        send, select = parts.get("send", {}), parts.get("select", {})
+        if (send.get("$action"), send.get("$consume")) != ("button.send", True):
+            bad.append("the lower box of riftal_menu_key does not send and consume")
+        if (select.get("$action"), select.get("$consume")) != ("button.text_edit_box_selected", False):
+            bad.append("the upper box of riftal_menu_key does not select with consume_event false")
+        keyboard = parts.get("close_keyboard", {}).get("button_mappings", [])
+        if not keyboard or any(m.get("consume_event") is not False for m in keyboard):
+            bad.append("the keyboard panel of riftal_menu_key is missing or consumes the tap")
+        if (select.get("default_control"), select.get("hover_control"), select.get("pressed_control")) != ("default", "hover", "pressed"):
+            bad.append("the upper box of riftal_menu_key does not name the states default, hover and pressed")
+        states = {}
+        for entry in select.get("controls", []):
+            for k, v in entry.items():
+                states[k] = v
+        # Focus is the form buttons' dark focus plate; pressed lowers the icon and the word by one.
+        for state, texture, drop in (("default", "textures/ui/riftal_chat_key", 0),
+                                     ("hover", "textures/ui/riftal_btn_dark_focus", 0),
+                                     ("pressed", "textures/ui/riftal_chat_key_down", 1)):
+            face = states.get(state, {})
+            if face.get("texture") != texture:
+                bad.append("the %s key draws %s, not %s" % (state, face.get("texture"), texture))
+            inside = {}
+            for entry in face.get("controls", []):
+                for k, v in entry.items():
+                    inside[k] = v
+            if set(inside) != {"icon", "word"}:
+                bad.append("the %s key holds %s, not an icon and the word alone" % (state, sorted(inside)))
+            icon, word = inside.get("icon", {}), inside.get("word", {})
+            drawn = (icon.get("texture"), icon.get("uv"), icon.get("uv_size"), icon.get("size"), icon.get("offset"))
+            if drawn != ("textures/ui/riftal_icon_menu", [0, 3], [9, 9], [18, 18], [6, 5 + drop]):
+                bad.append("the icon of the %s key is %s, not the 9 x 9 cut of riftal_icon_menu at 18 x 18 at [6, %d]" % (state, drawn, 5 + drop))
+            said = (word.get("text"), word.get("color"), word.get("font_scale_factor"), word.get("offset"))
+            if said != ("Menu", [1, 1, 1], 1, [28, 10 + drop]):
+                bad.append("the word of the %s key is %s, not Menu in white at scale 1 at [28, %d]" % (state, said, 10 + drop))
     if name == "ui/server_form.json":
         # The server refuses a form answer over 10240 bytes and disconnects the
         # sender, so the box stops at 9000 characters.
@@ -768,7 +847,7 @@ print("; ".join(bad) if bad else "ok %d override files" % len(want))
 PY
 }
 
-ui="$(ui_check "$SRC/riftal_items_RP.mcpack")"
+ui="$(ui_check "$SRC/riftal_items_RP.mcpack" "$SHIPPED_UI_EXTRA")"
 case "$ui" in
   "ok "*) pass "the ui overrides of riftal_items_RP.mcpack are the listed files, hide the score column and resolve every riftal texture (${ui#ok })" ;;
   *) fail "riftal_items_RP.mcpack ui overrides: $ui" ;;
@@ -778,12 +857,13 @@ esac
 # from the pack's own version: it is run on a copy and every member is compared.
 # A png is compared by its header, palette and decoded pixels, since the bytes of
 # a deflate stream are the zlib's to choose.
-# $1 pack. Prints ok, or the first member that differs.
+# $1 pack, $2 the build switch to pass, the shipped pack's own when left out.
+# Prints ok, or the first member that differs.
 rebuild_check() {
-  local copy="$work/rebuild.mcpack" version
+  local copy="$work/rebuild.mcpack" version flag="${2-$SHIPPED_FLAG}"
   cp "$1" "$copy"
   version="$("$py" -I -c 'import json, sys, zipfile; print(".".join(str(n) for n in json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))["header"]["version"]))' "$copy")"
-  "$py" -I "$DIR/screens-pack/build.py" "$copy" "$version" >/dev/null
+  "$py" -I "$DIR/screens-pack/build.py" "$copy" "$version" ${flag:+"$flag"} >/dev/null
   "$py" -I - "$1" "$copy" <<'PY' 2>&1 || true
 import struct, sys, zipfile, zlib
 have, made = (zipfile.ZipFile(p) for p in sys.argv[1:3])
@@ -816,9 +896,117 @@ PY
 
 rebuilt="$(rebuild_check "$SRC/riftal_items_RP.mcpack")"
 case "$rebuilt" in
-  "ok "*) pass "riftal_items_RP.mcpack is what images/screens-pack/build.py makes at its own version (${rebuilt#ok })" ;;
+  "ok "*) pass "riftal_items_RP.mcpack is what images/screens-pack/build.py makes at its own version with the chat key switch $CHAT_KEY (${rebuilt#ok })" ;;
   *) fail "riftal_items_RP.mcpack differs from images/screens-pack/build.py: $rebuilt" ;;
 esac
+
+# The Menu key's build switch. The shipped pack holds the key's files exactly when
+# CHAT_KEY is on; with the switch on, build.py writes a second pack to a path of
+# its own at a higher version, and that pack differs from the switched-off build
+# by the key's six members and the version alone, within CHAT_GROWTH bytes.
+# $1 pack, $2 on or off. Prints ok, or what is wrong.
+chat_key_check() {
+"$py" -I - "$1" "$2" <<'PY' 2>&1 || true
+import json, struct, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+on = sys.argv[2] == "on"
+art = {"textures/ui/riftal_chat_key.png": (12, 12), "textures/ui/riftal_chat_key_down.png": (12, 12),
+       "textures/ui/riftal_icon_menu.png": (16, 16)}
+slices = ("textures/ui/riftal_chat_key.json", "textures/ui/riftal_chat_key_down.json")
+bad = []
+for n in sorted(list(art) + list(slices) + ["ui/chat_screen.json"]):
+    if not on and n in names:
+        bad.append("%s is in the pack while the switch is off" % n)
+    if on and n not in names:
+        bad.append("%s is missing while the switch is on" % n)
+if on:
+    for n, want in art.items():
+        if n in names:
+            head = z.read(n)[:24]
+            got = struct.unpack(">II", head[16:24]) if head[1:4] == b"PNG" else None
+            if got != want:
+                bad.append("%s is %s, not %dx%d" % (n, "not a png" if got is None else "%dx%d" % got, want[0], want[1]))
+    for n in slices:
+        if n in names and json.loads(z.read(n)) != {"nineslice_size": 3, "base_size": [12, 12]}:
+            bad.append("%s is not a nineslice of 3 over 12 x 12" % n)
+print("; ".join(bad) if bad else "ok " + sys.argv[2])
+PY
+}
+
+# $1 the pack built with the switch off, $2 the pack built with it on. Prints ok
+# and the growth, or what is wrong.
+chat_diff_check() {
+"$py" -I - "$1" "$2" "$CHAT_GROWTH" <<'PY' 2>&1 || true
+import json, os, sys, zipfile
+off, on = (zipfile.ZipFile(p) for p in sys.argv[1:3])
+grow = os.path.getsize(sys.argv[2]) - os.path.getsize(sys.argv[1])
+have, made = set(off.namelist()), set(on.namelist())
+want = {"textures/ui/riftal_chat_key.png", "textures/ui/riftal_chat_key.json", "textures/ui/riftal_chat_key_down.png",
+        "textures/ui/riftal_chat_key_down.json", "textures/ui/riftal_icon_menu.png", "ui/chat_screen.json"}
+bad = []
+if made - have != want:
+    bad.append("the switch adds %s, not %s" % (sorted(made - have), sorted(want)))
+if have - made:
+    bad.append("the switch drops %s" % sorted(have - made))
+changed = sorted(n for n in have & made if off.read(n) != on.read(n))
+if changed != ["manifest.json"]:
+    bad.append("the switch changes %s, not the manifest alone" % changed)
+if json.loads(on.read("manifest.json"))["header"]["version"] <= json.loads(off.read("manifest.json"))["header"]["version"]:
+    bad.append("the version of the switched-on pack is not above the switched-off one")
+if grow > int(sys.argv[3]):
+    bad.append("the switch grows the pack by %d bytes, over %s" % (grow, sys.argv[3]))
+print("; ".join(bad) if bad else "ok %d bytes" % grow)
+PY
+}
+
+shipped_version="$("$py" -I -c 'import json, sys, zipfile; print(".".join(str(n) for n in json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))["header"]["version"]))' "$SRC/riftal_items_RP.mcpack")"
+chat_off="$work/chat-off.mcpack"
+chat_on="$work/chat-on.mcpack"
+chat_on_again="$work/chat-on-again.mcpack"
+chat_back="$work/chat-back.mcpack"
+before="$(sha256sum "$SRC/riftal_items_RP.mcpack" | cut -d' ' -f1)"
+"$py" -I "$DIR/screens-pack/build.py" "$SRC/riftal_items_RP.mcpack" "$shipped_version" --out "$chat_off" >/dev/null
+"$py" -I "$DIR/screens-pack/build.py" "$SRC/riftal_items_RP.mcpack" "$CHAT_TEST_VERSION" --chat-key --out "$chat_on" >/dev/null
+"$py" -I "$DIR/screens-pack/build.py" "$SRC/riftal_items_RP.mcpack" "$CHAT_TEST_VERSION" --chat-key --out "$chat_on_again" >/dev/null
+"$py" -I "$DIR/screens-pack/build.py" "$chat_on" "$shipped_version" --out "$chat_back" >/dev/null
+
+out="$(chat_key_check "$SRC/riftal_items_RP.mcpack" "$CHAT_KEY")"
+case "$out" in
+  "ok "*) pass "riftal_items_RP.mcpack holds the Menu key's textures and ui/chat_screen.json exactly when the switch is on, and it is $CHAT_KEY" ;;
+  *) fail "riftal_items_RP.mcpack and the chat key switch: $out" ;;
+esac
+if [ "$before" = "$(sha256sum "$SRC/riftal_items_RP.mcpack" | cut -d' ' -f1)" ] \
+    && [ "$(cat "$chat_on.sha256")" = "$(sha256sum "$chat_on" | cut -d' ' -f1)  chat-on.mcpack" ]; then
+  pass "a build with --out leaves the committed pack as it was and writes the sha256 beside its own file"
+else
+  fail "a build with --out changed the committed pack or wrote a wrong sha256 beside its own file"
+fi
+out="$(chat_key_check "$chat_on" on)"
+case "$out" in
+  "ok "*) pass "the pack built with --chat-key holds the key's three textures, their two nineslice files and ui/chat_screen.json" ;;
+  *) fail "the pack built with --chat-key: $out" ;;
+esac
+out="$(ui_check "$chat_on" "$CHAT_OVERRIDE")"
+case "$out" in
+  "ok "*) pass "ui/chat_screen.json of the pack built with --chat-key adds one 58 x 30 key at the top right, with its three states, its icon and its word (${out#ok })" ;;
+  *) fail "ui/chat_screen.json of the pack built with --chat-key: $out" ;;
+esac
+out="$(chat_diff_check "$chat_off" "$chat_on")"
+case "$out" in
+  "ok "*) pass "the switch adds the key's six members, changes the manifest's version and nothing else, and grows the pack by ${out#ok }, within $CHAT_GROWTH" ;;
+  *) fail "the chat key switch: $out" ;;
+esac
+if cmp -s "$chat_on" "$chat_on_again"; then
+  pass "two builds with --chat-key are the same bytes"
+else
+  fail "two builds with --chat-key differ"
+fi
+if cmp -s "$chat_off" "$chat_back" && [ "$(chat_key_check "$chat_back" off)" = "ok off" ]; then
+  pass "building the switched-on pack again without --chat-key gives the switched-off build byte for byte"
+else
+  fail "building the switched-on pack again without --chat-key does not give the switched-off build"
+fi
 
 # fields.json is what fields.py prints, so the sending side's tests and the pack
 # read one table. $1 the file. Prints ok, or what differs.
@@ -1361,6 +1549,61 @@ variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-form.mcpack",
         {"ui/server_form.json": items.read("ui/server_form.json").replace(b'"alpha":0.97', b'"alpha":0.5')})
 PY
 
+# Generated Menu key packs the checks must refuse, each one a switched-on pack
+# with one thing wrong.
+"$py" -I - "$chat_on" "$fix" "$chat_off" <<'PY'
+import hashlib, json, sys, zipfile
+on = zipfile.ZipFile(sys.argv[1])
+raw = on.read("ui/chat_screen.json")
+
+
+def variant(name, replace=None, drop=(), source=on):
+    with zipfile.ZipFile(sys.argv[2] + "/" + name + ".mcpack", "w", zipfile.ZIP_DEFLATED) as out:
+        for info in source.infolist():
+            if info.filename not in drop:
+                out.writestr(info.filename, (replace or {}).get(info.filename, source.read(info.filename)))
+        for member in (replace or {}).keys() - set(source.namelist()):
+            out.writestr(member, replace[member])
+
+
+def layout(name, edit):
+    doc = json.loads(raw)
+    edit(doc)
+    variant(name, {"ui/chat_screen.json": json.dumps(doc).encode()})
+
+
+def select(doc):
+    return next(v for c in doc["riftal_menu_key"]["controls"] for k, v in c.items() if k.startswith("select"))
+
+
+def face(doc, state):
+    return next(v for c in select(doc)["controls"] for k, v in c.items() if k == state)
+
+
+def part(doc, state, name):
+    return next(v for c in face(doc, state)["controls"] for k, v in c.items() if k == name)
+
+
+layout("chat-move", lambda d: d["riftal_menu_key"].update(offset=[-4, 10]))
+layout("chat-wide", lambda d: d["riftal_menu_key"].update(size=[80, 30]))
+layout("chat-line", lambda d: d["riftal_menu_key"].update({"$command": "('/menu')"}))
+layout("chat-box", lambda d: d["riftal_cmd_box"].update(text_box_name="#other_box"))
+layout("chat-modify", lambda d: d["chat_screen_content"]["modifications"][0].update(operation="insert_front"))
+layout("chat-no-pressed", lambda d: part(d, "pressed", "word").update(offset=[28, 10]))
+layout("chat-icon", lambda d: part(d, "default", "icon").update(uv_size=[16, 16]))
+layout("chat-word", lambda d: part(d, "hover", "word").update(text="Open the menu"))
+layout("chat-extra", lambda d: face(d, "default")["controls"].append({"more": {"type": "label", "text": "More"}}))
+layout("chat-focus", lambda d: face(d, "hover").update(texture="textures/ui/riftal_btn_gold_focus"))
+layout("chat-keyboard", lambda d: next(v for c in d["riftal_menu_key"]["controls"] for k, v in c.items() if k == "close_keyboard")["button_mappings"][0].update(consume_event=True))
+layout("chat-states", lambda d: select(d).pop("pressed_control"))
+variant("chat-no-down", drop=("textures/ui/riftal_chat_key_down.png",))
+variant("chat-slice", {"textures/ui/riftal_chat_key.json": b'{"nineslice_size":4,"base_size":[12,12]}'})
+variant("chat-icon-size", {"textures/ui/riftal_icon_menu.png": on.read("textures/ui/riftal_chat_key.png")})
+variant("chat-grown", {"textures/ui/riftal_chat_extra.png": b"".join(hashlib.sha256(bytes([i])).digest() for i in range(100))})
+variant("chat-stale", {"manifest.json": zipfile.ZipFile(sys.argv[3]).read("manifest.json")})
+variant("chat-only-layout", {"ui/chat_screen.json": raw}, source=zipfile.ZipFile(sys.argv[3]))
+PY
+
 out="$(glyph_check "$fix/no-flag.mcpack")"
 case "$out" in
   "ok "*) fail "the glyph check passed a pack without the flag of U+E313" ;;
@@ -1447,11 +1690,68 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-gang-cut.mcpack|a cut of 448 bytes is not a field boundary|a cut of a gang row's text off every field boundary" \
             "ui-gang-index.mcpack|grow3@server_form.riftal_gang_cell sits at collection index 4|a gang row whose index disagrees with its name"; do
   IFS="|" read -r file want what <<<"$spec"
-  out="$(ui_check "$fix/$file")"
+  out="$(ui_check "$fix/$file" "$SHIPPED_UI_EXTRA")"
   case "$out" in
     "ok "*) fail "the ui check passed $what" ;;
     *"$want"*) pass "the ui check refuses $what, saying '$want'" ;;
     *) fail "the ui check refused $what without saying '$want': $out" ;;
+  esac
+done
+
+for spec in "chat-move|riftal_menu_key is placed|a key moved up over the chat header" \
+            "chat-wide|riftal_menu_key is placed|a key wider than 58" \
+            "chat-line|must start with a space or a double quote before the slash|a line that starts with the slash alone" \
+            "chat-box|riftal_cmd_box is not an enabled, always listening box on #message_text_box|a hidden box that is not on the chat box's name" \
+            "chat-modify|chat_screen_content is not changed by one insert_back of riftal_menu_key alone|a key put in front of the client's own chat controls" \
+            "chat-no-pressed|the word of the pressed key is|a pressed key whose word does not move" \
+            "chat-icon|the icon of the default key is|an icon cut larger than 9 x 9" \
+            "chat-word|the word of the hover key is|a second word on the key" \
+            "chat-extra|the default key holds ['icon', 'more', 'word']|a third control on a key face" \
+            "chat-focus|the hover key draws textures/ui/riftal_btn_gold_focus, not textures/ui/riftal_btn_dark_focus|a focus plate of the gold button" \
+            "chat-keyboard|the keyboard panel of riftal_menu_key is missing or consumes the tap|a keyboard panel that consumes the tap" \
+            "chat-states|does not name the states default, hover and pressed|a key with no pressed state" \
+            "chat-no-down|names textures/ui/riftal_chat_key_down, which the pack lacks|a pressed key whose texture is gone"; do
+  IFS="|" read -r file want what <<<"$spec"
+  out="$(ui_check "$fix/$file.mcpack" "$CHAT_OVERRIDE")"
+  case "$out" in
+    "ok "*) fail "the chat key layout check passed $what" ;;
+    *"$want"*) pass "the ui check refuses $what, saying '$want'" ;;
+    *) fail "the ui check refused $what without saying '$want': $out" ;;
+  esac
+done
+
+for spec in "chat-no-down|on|riftal_chat_key_down.png is missing while the switch is on|a switched-on pack without the pressed key's texture" \
+            "chat-slice|on|riftal_chat_key.json is not a nineslice of 3 over 12 x 12|a key texture cut with a nineslice of 4" \
+            "chat-icon-size|on|riftal_icon_menu.png is 12x12, not 16x16|an icon that is not 16 x 16" \
+            "chat-only-layout|off|ui/chat_screen.json is in the pack while the switch is off|a switched-off pack that holds the key's layout"; do
+  IFS="|" read -r file position want what <<<"$spec"
+  out="$(chat_key_check "$fix/$file.mcpack" "$position")"
+  case "$out" in
+    "ok "*) fail "the chat key check passed $what" ;;
+    *"$want"*) pass "the chat key check refuses $what, saying '$want'" ;;
+    *) fail "the chat key check refused $what without saying '$want': $out" ;;
+  esac
+done
+out="$(chat_key_check "$chat_on" off)"
+case "$out" in
+  "ok "*) fail "the chat key check passed the switched-on pack as switched off" ;;
+  *"is in the pack while the switch is off"*) pass "the chat key check refuses the switched-on pack as switched off, saying 'is in the pack while the switch is off'" ;;
+  *) fail "the chat key check refused the switched-on pack as switched off without saying so: $out" ;;
+esac
+out="$(chat_key_check "$chat_off" on)"
+case "$out" in
+  "ok "*) fail "the chat key check passed the switched-off pack as switched on" ;;
+  *"is missing while the switch is on"*) pass "the chat key check refuses the switched-off pack as switched on, saying 'is missing while the switch is on'" ;;
+  *) fail "the chat key check refused the switched-off pack as switched on without saying so: $out" ;;
+esac
+for spec in "chat-grown|the switch grows the pack by|a switch that adds a member of its own and grows the pack past its budget" \
+            "chat-stale|the version of the switched-on pack is not above|a switched-on pack whose version is not above the switched-off one"; do
+  IFS="|" read -r file want what <<<"$spec"
+  out="$(chat_diff_check "$chat_off" "$fix/$file.mcpack")"
+  case "$out" in
+    "ok "*) fail "the chat key diff check passed $what" ;;
+    *"$want"*) pass "the chat key diff check refuses $what, saying '$want'" ;;
+    *) fail "the chat key diff check refused $what without saying '$want': $out" ;;
   esac
 done
 
