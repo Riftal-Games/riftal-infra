@@ -51,9 +51,12 @@ def content(doc):
 
 def controls(doc):
     content(doc)
+    # A press answers the button the form lists only where the button holds the form's binding
+    # itself, as kit.button_item's buttons do; the cell's own binding does not carry to it.
     doc["riftal_menu_cell"] = {"type": "panel", "size": ["100%", PITCH], "bindings": [DETAILS, BTEXT, view(has(BTN, ROW))], "controls": [
         {"row@server_form.riftal_btn_dark": {
             "$button_content": "server_form.riftal_menu_content", "size": ["100%", ROW_H],
+            "bindings": [DETAILS],
             "focus_magnet_enabled": False, "focus_wrap_enabled": False, **TOP}}]}
     doc[NAME] = {
         "type": "panel", "size": ["100% - 8px", "100% - 24px"], "max_size": gang.PANEL_MAX,

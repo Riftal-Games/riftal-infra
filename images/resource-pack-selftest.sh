@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((120 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((124 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -878,6 +878,99 @@ print("; ".join(bad) if bad else "ok %d override files" % len(want))
 PY
 }
 
+# Every control that sends button.form_button_click answers only the button it belongs to, so it
+# must either carry a collection_details binding for form_buttons itself (its own bindings, or the
+# nearest base that has any), or be built the way the gang and auction tiles are: itself a child with a
+# fixed collection_index, or in a definition whose every placement is such a child or sits in a definition that is. A
+# placement by a factory or by a $ variable is not one. $1 the pack. Prints ok, or the controls at fault.
+click_check() {
+"$py" -I - "$1" <<'PY' 2>&1 || true
+import json, sys, zipfile
+doc = json.loads(zipfile.ZipFile(sys.argv[1]).read("ui/server_form.json"))
+CLICK = "button.form_button_click"
+defs = {}
+for key, node in doc.items():
+    if isinstance(node, dict):
+        defs[key.split("@")[0]] = (key.split("@")[1] if "@" in key else None, node)
+
+def local(ref):
+    return ref.split(".", 1)[1] if ref and ref.startswith("server_form.") else None
+
+def chain(base, node):
+    seen = []
+    while True:
+        yield node
+        name = local(base)
+        if name is None or name in seen or name not in defs:
+            return
+        seen.append(name)
+        base, node = defs[name]
+
+def sends(base, node):
+    return any(n.get("$pressed_button_name") == CLICK or any(
+        m.get("to_button_id") == CLICK for m in n.get("button_mappings", []) if isinstance(m, dict))
+        for n in chain(base, node))
+
+def holds_form_buttons(base, node):
+    for n in chain(base, node):
+        if "bindings" in n:
+            return any(b.get("binding_type") == "collection_details" and b.get("binding_collection_name") == "form_buttons"
+                       for b in n["bindings"] if isinstance(b, dict))
+    return False
+
+clicks = {name for name, (base, node) in defs.items() if sends(base, node)}
+# (placed definition, the node that places it, the definition holding that node)
+places = []
+uses = []
+
+def walk(value, home):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(child, dict) and "@" in key:
+                target = local(key.split("@")[1])
+                if target:
+                    places.append((target, child, home))
+                    if target in clicks:
+                        uses.append((key, home, key.split("@")[1], child))
+            elif isinstance(child, str) and local(child):
+                places.append((local(child), None, home))
+                if local(child) in clicks:
+                    uses.append((child, home, child, {}))
+            walk(child, home)
+    elif isinstance(value, list):
+        for child in value:
+            walk(child, home)
+
+for name, (base, node) in defs.items():
+    walk(node, name)
+
+extenders = {}
+for name, (base, node) in defs.items():
+    if local(base):
+        extenders.setdefault(local(base), []).append(name)
+
+def everywhere(name, seen=()):
+    found = [p for p in places if p[0] == name]
+    for more in extenders.get(name, []):
+        found += everywhere(more, seen + (name,)) if more not in seen else []
+    return found
+
+def fixed(name, seen=()):
+    spots = everywhere(name)
+    if not spots or name in seen:
+        return False
+    return all((node is not None and isinstance(node.get("collection_index"), int)) or fixed(home, seen + (name,))
+               for _, node, home in spots)
+
+bad = []
+for key, home, base, node in uses:
+    if holds_form_buttons(base, node) or isinstance(node.get("collection_index"), int) or fixed(home):
+        continue
+    bad.append("%s in %s sends button.form_button_click with no collection_details binding for form_buttons, and %s is not placed only by children with a fixed collection_index" % (key, home, home))
+print("; ".join(sorted(set(bad))) if bad else "ok %d button placements" % len(uses))
+PY
+}
+
 SAMPLES_JSON="$DIR/screens-pack/price-samples.json"
 VISIBLE_PY="$DIR/screens-pack/visible.py"
 # Draws the titles, bodies and button texts riftal-game writes for the price page, the count pages and the
@@ -1211,6 +1304,12 @@ price="$(price_check "$SRC/riftal_items_RP.mcpack")"
 case "$price" in
   "ok "*) pass "the price page, the count pages and the stack in the hand draw from the texts riftal-game writes, and each title mark is claimed by one screen (${price#ok })" ;;
   *) fail "riftal_items_RP.mcpack price page: $price" ;;
+esac
+
+click="$(click_check "$SRC/riftal_items_RP.mcpack")"
+case "$click" in
+  "ok "*) pass "every control that sends button.form_button_click carries the form's collection_details binding or is a child of a fixed collection_index (${click#ok })" ;;
+  *) fail "riftal_items_RP.mcpack form buttons: $click" ;;
 esac
 
 menu="$(menu_check "$SRC/riftal_items_RP.mcpack")"
@@ -1899,6 +1998,24 @@ page_variant("ui-menu-untagged", menu_untagged)
 page_variant("ui-menu-indexed", menu_by_index)
 page_variant("ui-menu-short", menu_short_cell)
 
+
+def click_menu_row_bare(doc):
+    del doc["riftal_menu_cell"]["controls"][0]["row@server_form.riftal_btn_dark"]["bindings"]
+
+
+def click_tab_bare(doc):
+    doc["riftal_tab_off_button@server_form.riftal_btn_dark"]["bindings"].pop(0)
+
+
+def click_bar_unindexed(doc):
+    doc["riftal_bar_button@server_form.riftal_btn_dark"]["bindings"].pop(0)
+    del doc["riftal_page_nav"]["controls"][0]["bar0@server_form.riftal_bar_button"]["collection_index"]
+
+
+page_variant("ck-menu-row", click_menu_row_bare)
+page_variant("ck-tab", click_tab_bare)
+page_variant("ck-bar", click_bar_unindexed)
+
 def box_blocker_open(doc):
     doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
 
@@ -2160,6 +2277,18 @@ for spec in "ph-box-blockerless.mcpack|a tile's box holds no blocker under its b
     "ok "*) fail "the price check passed $what" ;;
     *"$want"*) pass "the price check refuses $what, saying '$want'" ;;
     *) fail "the price check refused $what without saying '$want': $out" ;;
+  esac
+done
+
+for spec in "ck-menu-row.mcpack|row@server_form.riftal_btn_dark in riftal_menu_cell sends button.form_button_click with no collection_details binding|a Prison Menu row whose button has no form binding of its own" \
+            "ck-tab.mcpack|off@server_form.riftal_tab_off_button in riftal_tab sends button.form_button_click with no collection_details binding|a tab button that lost its form binding" \
+            "ck-bar.mcpack|bar0@server_form.riftal_bar_button in riftal_page_nav sends button.form_button_click with no collection_details binding|a page bar button that has neither the form binding nor a fixed collection_index"; do
+  IFS="|" read -r file want what <<<"$spec"
+  out="$(click_check "$fix/$file")"
+  case "$out" in
+    "ok "*) fail "the form button check passed $what" ;;
+    *"$want"*) pass "the form button check refuses $what, saying '$want'" ;;
+    *) fail "the form button check refused $what without saying '$want': $out" ;;
   esac
 done
 
