@@ -1188,8 +1188,8 @@ production_case "ALPHA_PUBLISH_ADVERTISE PRODUCTION_ADVERTISE" sed -i 's/INSTANC
 production_case PRODUCTION_ADVERTISE sed -i 's/INSTANCE_ADVERTISE:-127.0.0.1/OTHER_ADDRESS:-127.0.0.1/' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_ADVERTISE sed -i '/RIFTAL_NETHERNET_ADVERTISE:/d' "$PRODUCTION_COMPOSE"
 production_case PRODUCTION_ADVERTISE add_after "$PIT_ENV" "" '^POCKETMINE_ARGS=' 'RIFTAL_NETHERNET_ADVERTISE=127.0.0.1'
-production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_NETHERNET_ICE_PORTS: 19140-19160'
-production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_NETHERNET_ICE_UDP_MUX: "false"'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_NETHERNET_ICE_PORTS: 19140-19140'
+production_case PRODUCTION_INSTANCE_OWNED_KEY add_after "$PRODUCTION_COMPOSE" instance '^    environment:' '      RIFTAL_NETHERNET_ICE_UDP_MUX: "true"'
 for setting in advertise-addresses=203.0.113.10 ice-servers=stun builtin-signaling.tls.certificate=c.pem \
   builtin-signaling.port=8443 builtin-signaling.reverse-proxy.enabled=1; do
   production_case ALPHA_PUBLISH_NETHERNET_SETTING sed -i "/^POCKETMINE_ARGS=/s/\$/ --transport.nethernet.$setting/" "$PIT_ENV"
