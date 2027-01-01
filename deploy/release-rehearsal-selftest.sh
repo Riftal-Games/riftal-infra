@@ -53,10 +53,11 @@ expect "the mux-off pair is refused, it is only the rollback" refuse nethernet_c
 expect "another port range is refused" refuse nethernet_check "${yml/,19140]/,19160]}"
 expect "no settings at all are refused" refuse nethernet_check ""
 
-pong_ok='MCPE;Riftal;944;1.26.70;3;21;123456789;PocketMine-MP;Survival;1;19132;19133;0;1;0;'
-expect "a pong with a limit of 21 passes" accept pong_check "$pong_ok"
-expect "a limit of 1869 is refused" refuse pong_check "${pong_ok/;21;/;1869;}"
-expect "a limit of 30 is refused" refuse pong_check "${pong_ok/;21;/;30;}"
+pong_ok='MCPE;Riftal;944;1.26.70;3;30;123456789;PocketMine-MP;Survival;1;19132;19133;0;1;0;'
+expect "a pong with a limit of 30 passes" accept pong_check "$pong_ok"
+expect "a limit of 1869 is refused" refuse pong_check "${pong_ok/;30;/;1869;}"
+expect "a limit of 21 is refused, the cap of the rollback pair" refuse pong_check "${pong_ok/;30;/;21;}"
+expect "a limit of 31 is refused" refuse pong_check "${pong_ok/;30;/;31;}"
 expect "a name with an escaped semicolon still reads the limit" accept pong_check "${pong_ok/Riftal/Rift\\;al}"
 expect "no pong is refused" refuse pong_check ""
 
@@ -345,7 +346,7 @@ logged "--network container:abc" && logged "/refused-login.js v26.70 RiftalRefus
   && pass "the client runs in the instance's namespace with the booted version" || fail "client flags: $(cat "$TMP/log")"
 expect "a live read fails on another advertised address" refuse reads "${yml/127.0.0.1/10.0.0.9}" "$TMP/client"
 expect "a live read fails on a client that got in" refuse reads "$yml" "$TMP/client-in"
-expect "a live read fails on the wrong player limit" refuse reads_with STUB_PONG="${pong_ok/;21;/;1869;}" reads "$yml" "$TMP/client"
+expect "a live read fails on the wrong player limit" refuse reads_with STUB_PONG="${pong_ok/;30;/;1869;}" reads "$yml" "$TMP/client"
 expect "a live read fails on a daily prune" refuse reads_with BOOT_LOG="$TMP/boot-daily" reads "$yml" "$TMP/client"
 expect "a live read fails on a socket past the mux port" refuse reads_with STUB_UDP="$udp_one"$'\n'"$(udp_row 2 19150 333 0)" reads "$yml" "$TMP/client"
 expect "a live read passes with a mux socket open" accept reads_with STUB_UDP="$udp_one" reads "$yml" "$TMP/client"

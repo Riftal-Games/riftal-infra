@@ -97,8 +97,8 @@ nethernet_check() {
 pong_check() {
   local max
   max="$(awk -F';' 'NF >= 12 { print $(NF - 10) }' <<<"$1")"
-  if [ "$max" != 21 ]; then
-    printf '::error::the pong reads a player limit of "%s", not 21: %s\n' "$max" "$1"
+  if [ "$max" != 30 ]; then
+    printf '::error::the pong reads a player limit of "%s", not 30: %s\n' "$max" "$1"
     return 1
   fi
 }

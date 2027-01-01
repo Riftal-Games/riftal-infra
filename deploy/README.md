@@ -1514,10 +1514,16 @@ is neither `false` with `19140-19160` nor `true` with `19140-19140`, when the
 advertise value is set and is not one IPv4 address other than `0.0.0.0`, and
 when the file cannot be rewritten with its other values unchanged. With mux on,
 every NetherNet connection's media shares port 19140, so the instance's
-`--max-players=21` is the limit a player meets: login number 22 is refused with
-"Server is full!". The publish stays `19140-19160/udp`, so setting the pair back
-to `false` with `19140-19160` and restarting needs no compose change; with mux
-off each connection holds one port and 21 is the most one instance takes.
+`--max-players=30` is the limit a player meets: login number 31 is refused with
+"Server is full!". 30 is the figure measured with walking bots, and above it
+waits for riftal-pm#2233's tick measurement. The publish stays `19140-19160/udp`,
+so setting the pair back to `false` with `19140-19160` and restarting needs no
+compose change; with mux off each connection holds one port and 21 is the most
+one instance takes, so setting that pair back also sets `--max-players=21`, and
+the port policy refuses the pair `false` with `19140-19160` beside a higher cap
+(`ALPHA_PUBLISH_CAP`). At the first window of 22 or more players, read `status`;
+an "Average TPS" under 18 at two reads a minute apart sets the cap back to 21
+(steward, riftal-pm#14601).
 `--debug.level=2` in the same definition makes core write its debug lines. The
 compose's `json-file` rotation keeps 10 files of 50 MB, and core's own
 `log_archive` takes 32 MB files of which the newest ten are kept at each start

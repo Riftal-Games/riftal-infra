@@ -41,6 +41,8 @@ on its own number, or the absence of one of them. Every one binds the loopback
 default like any other publish, and LAN discovery on 7551 is not among them.
 ALPHA_PUBLISH_ICE is RIFTAL_NETHERNET_ICE_UDP_MUX and RIFTAL_NETHERNET_ICE_PORTS
 that are not, as a pair, false with 19140-19160 or true with 19140-19140.
+ALPHA_PUBLISH_CAP is the pair false with 19140-19160, whose ports carry 21
+NetherNet connections, beside a --max-players above 21.
 ALPHA_PUBLISH_ADVERTISE is a RIFTAL_NETHERNET_ADVERTISE that resolves to
 anything but 127.0.0.1. ALPHA_PUBLISH_NETHERNET_SETTING is any
 --transport.nethernet token in POCKETMINE_ARGS or command, which would set
@@ -76,6 +78,8 @@ ALPHA_REQUIRED_FLAGS = (
 ALPHA_VERIFY_XUID_FLAG = "--player.verify-xuid"
 ALPHA_ICE_KEYS = ("RIFTAL_NETHERNET_ICE_UDP_MUX", "RIFTAL_NETHERNET_ICE_PORTS")
 ALPHA_ICE_PAIRS = (("false", "19140-19160"), ("true", "19140-19140"))
+ALPHA_CAP_FLAG = "--max-players"
+ALPHA_MUX_OFF_CAP = 21
 ALPHA_ADVERTISE_KEY = "RIFTAL_NETHERNET_ADVERTISE"
 ALPHA_NETHERNET_FLAG = "--transport.nethernet"
 ALPHA_SIGNALING = (19132, "tcp")
@@ -266,6 +270,27 @@ def check_alpha_publisher(findings, path, where, service):
                 "with 19140-19160 or true with 19140-19140.",
             )
         )
+
+    if ice == ALPHA_ICE_PAIRS[0]:
+        over = [
+            token
+            for token in option_tokens(tokens, ALPHA_CAP_FLAG)
+            if not token.partition("=")[2].isdigit()
+            or int(token.partition("=")[2]) > ALPHA_MUX_OFF_CAP
+        ]
+        if over:
+            findings.append(
+                Finding(
+                    "ALPHA_PUBLISH_CAP",
+                    path,
+                    where,
+                    f"publishes a port with {ALPHA_ICE_KEYS[0]}=false and "
+                    f"{ALPHA_ICE_KEYS[1]}=19140-19160, which carry "
+                    f"{ALPHA_MUX_OFF_CAP} NetherNet connections, and names "
+                    f"{', '.join(over)}. The cap is at most {ALPHA_MUX_OFF_CAP} "
+                    "while mux is off.",
+                )
+            )
 
     advertise = environment.get(ALPHA_ADVERTISE_KEY, LOOPBACK_BIND)
     if advertise != LOOPBACK_BIND:
