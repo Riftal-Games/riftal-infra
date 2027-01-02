@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((181 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((184 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -1509,9 +1509,20 @@ try:
     if not shows("tag_c", tag, env) or read(bound(named(tag)["text"][1], "#title_shown"), env) != "Plot":
         bad.append("the map's tag is not shown for its title or does not read Plot")
 
+    # The body is the coin and balance, two empty lines, then the hint in rows of its own: one to four rows,
+    # none empty, none over 20 letters, each within the hint box's 124 by the pack's width model, and the
+    # rows together within the box's 70 high. Any other body is refused.
+    NARROW = {**{c: 2 for c in "i!.,:;|"}, **{c: 3 for c in "'l`"}, **{c: 4 for c in " tI[](){}*"}, **{c: 5 for c in '"fk<>'}, "@": 7, "~": 7}
     lines = samples["body"].split("\n")
-    if len(lines) != 4 or lines[1] or lines[2] or not lines[3] or not lines[0].startswith("\ue300"):
-        bad.append("the body is not the coin and balance, two empty lines and the hint: %r" % samples["body"])
+    hint = lines[3:]
+    if len(lines) < 4 or lines[1] or lines[2] or not lines[0].startswith("\ue300") or not 1 <= len(hint) <= 4 or not all(hint):
+        bad.append("the body is not the coin and balance, two empty lines and one to four hint rows: %r" % samples["body"])
+    for row in hint:
+        wide = sum(NARROW.get(c, 6) for c in row)
+        if len(row) > 20 or wide > 124:
+            bad.append("the hint row %r is %d letters and %d wide, over 20 letters or the box's 124" % (row, len(row), wide))
+    if len(hint) * 10 > 70:
+        bad.append("the hint's %d rows are %d high, over the box's 70" % (len(hint), len(hint) * 10))
 
     squares = samples["squares"]
     if len(squares) != fields["map_squares"]:
@@ -2891,9 +2902,15 @@ done
 jq '.fields |= sub("P 185 12"; "P 185 13")' "$MAP_SAMPLES_JSON" > "$fix/map-width.json"
 jq 'del(.squares[24])' "$MAP_SAMPLES_JSON" > "$fix/map-short.json"
 jq '.squares[0] |= sub("\u00a7r\u00a7e\u00a7r"; "")' "$MAP_SAMPLES_JSON" > "$fix/map-kind.json"
+jq '.body |= (split("\n")[:3] | join("\n")) + "\nThis row is over twenty letters"' "$MAP_SAMPLES_JSON" > "$fix/map-hint-long.json"
+jq '.body |= (split("\n")[:3] | join("\n")) + "\na\nb\nc\nd\ne"' "$MAP_SAMPLES_JSON" > "$fix/map-hint-rows.json"
+jq '.body |= (split("\n")[:3] | join("\n")) + "\n@@@@@@@@@@@@@@@@@@@@"' "$MAP_SAMPLES_JSON" > "$fix/map-hint-wide.json"
 for spec in "map-width.json|lib's field P is 13 bytes from 185|a field table whose P is a byte wider than the pack's" \
             "map-short.json|lib writes 24 squares, not 25|a map of 24 squares" \
-            "map-kind.json|the marks of square 0 after its header are|a square with no kind mark"; do
+            "map-kind.json|the marks of square 0 after its header are|a square with no kind mark" \
+            "map-hint-long.json|is 31 letters and|a hint row of more than 20 letters" \
+            "map-hint-rows.json|not the coin and balance, two empty lines and one to four hint rows|a hint of five rows" \
+            "map-hint-wide.json|is 20 letters and 140 wide|a hint row of 20 letters wider than the box"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(map_check "$SRC/riftal_items_RP.mcpack" "$fix/$file")"
   case "$out" in
