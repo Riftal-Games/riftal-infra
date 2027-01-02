@@ -6,6 +6,9 @@
 #
 #   level-venue.sh relock|release <core pin sha> <expected core image id>
 #
+#   ZONE          relock only, optional, the one zone to build and print; without
+#                 it every zone that has a lock is built
+#
 #   GAME_COMMIT   required, the full riftal-game sha GAME_DIR holds, recorded in
 #                 each lock as its designbridge_commit and in the release image
 #   GAME_DIR      required, the riftal-game tree
@@ -123,6 +126,23 @@ find_zones() {
     printf '::error::%s holds no lock\n' "$LEVELS_DIR"
     return 1
   fi
+}
+
+# $1 the workflow's zone input. Succeeds only when it is the name of a zone that
+# has a committed lock. The input is compared with the names as text, never
+# expanded into a command or a path.
+check_zone() {
+  local found
+  if ! [[ "${1:-}" =~ ^[a-z0-9_]{1,32}$ ]]; then
+    printf '::error::zone "%s" is not a zone name\n' "${1:-}"
+    return 1
+  fi
+  find_zones || return 1
+  for found in "${ZONES[@]}"; do
+    [ "$found" = "$1" ] && return 0
+  done
+  printf '::error::zone "%s" has no lock in %s\n' "$1" "$LEVELS_DIR"
+  return 1
 }
 
 # $1 the pin sha. Builds DevTools.phar, which loads DesignBridge from source,
@@ -515,7 +535,7 @@ decide_reuse() {
     *) printf '::error::levels "%s" is neither reuse nor rebuild\n' "${LEVELS_MODE:-}"; return 1 ;;
   esac
   if [ "$1" != release ]; then
-    REUSE_WHY="a relock builds every level"
+    REUSE_WHY="a relock never copies a level"
     return 0
   fi
   tag="$(find_donor)"
@@ -857,6 +877,10 @@ main() {
     relock | release) ;;
     *) printf 'usage: level-venue.sh relock|release <core pin sha> <expected core image id>\n' >&2; return 2 ;;
   esac
+  if [ -n "${ZONE:-}" ] && [ "$mode" != relock ]; then
+    printf '::error::a zone is for a relock, and this run is %s\n' "$mode"
+    return 1
+  fi
   [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::pin "%s" is not a full 40-character sha\n' "$pin"; return 1; }
   [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '::error::image id "%s" is not sha256:<64 hex>\n' "$id"; return 1; }
   [[ "${GAME_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::GAME_COMMIT "%s" is not a full 40-character sha\n' "${GAME_COMMIT:-}"; return 1; }
@@ -875,7 +899,12 @@ main() {
   fi
 
   confirm_core "$pin" "$id" || return 1
-  find_zones || return 1
+  if [ -n "${ZONE:-}" ]; then
+    check_zone "$ZONE" || return 1
+    ZONES=("$ZONE")
+  else
+    find_zones || return 1
+  fi
   SCRATCH="$(mktemp -d)"
   trap cleanup EXIT
   mkdir "$SCRATCH/committed"
@@ -947,6 +976,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     check-snapshot) check_snapshot "${2:?usage: level-venue.sh check-snapshot <riftal-game tree> [<snapshot>]}" "${3:-}" ;;
     check-head) check_head "${2:?usage: level-venue.sh check-head <commit> <main head or empty>}" "${3-}" ;;
     check-label) check_label "${2-}" ;;
+    check-zone) check_zone "${2-}" ;;
     donor) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { printf '::error::pin "%s" is not a full 40-character sha\n' "${2:-}" >&2; exit 1; }; donor_commits ;;
     trees)
       case "${2:-}" in
