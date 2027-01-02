@@ -147,8 +147,9 @@ def plot_land_valid(
 ) -> Check:
     """Every way the built level leaves the gate in water or a starter plot wet or cut off, or ``ok`` when none does.
 
-    Plots ``0`` to ``dry_plots - 1`` must hold no water, lava or ice on top in their starter chunk, and a walk from ``start``
-    must reach at least one ground column of it. The rest may be at most ``max_water_percent`` wet.
+    Plots ``0`` to ``dry_plots - 1`` must hold no water, lava or ice on top in their starter chunk, and the rest may be at
+    most ``max_water_percent`` wet. A walk from ``start`` must reach at least one ground column of every plot's starter
+    chunk, because the wilderness is closed to breaking and placing and an owner could not cross to one it cannot walk to.
     """
     land = Land.from_heightmap(heights)
     problems = _gate_problems(land, under, gate)
@@ -172,10 +173,10 @@ def plot_land_valid(
         if cell < dry_plots:
             if wet:
                 why.append(f"{wet} of {CHUNK * CHUNK} columns are water, lava or ice")
-            if not got:
-                why.append(f"cut off from {start_name}, {got} of {walkable} ground columns reached")
         elif wet * 100 > max_water_percent * CHUNK * CHUNK:
             why.append(f"{wet} of {CHUNK * CHUNK} columns ({_percent(wet, CHUNK * CHUNK)}) are water, lava or ice, over {max_water_percent}%")
+        if not got:
+            why.append(f"cut off from {start_name}, {got} of {walkable} ground columns reached")
         if why:
             problems.append(f"plot {cell} (chunk {cx}, {cz}): {'; '.join(why)}")
             failed.append((box.min[0] + CHUNK // 2, int(heights.heights[land.local(box.min[0] + CHUNK // 2, box.min[1] + CHUNK // 2)]), box.min[1] + CHUNK // 2))
@@ -183,6 +184,6 @@ def plot_land_valid(
         return Check(False, "; ".join(problems), failed)
     return Check(
         True,
-        f"the gate stands on dry ground, plots 0 to {min(dry_plots, cells.count) - 1} are dry and reached on foot from {start_name}, "
-        f"and plots {dry_plots} to {cells.count - 1} are at most {max_water_percent}% water",
+        f"the gate stands on dry ground, plots 0 to {min(dry_plots, cells.count) - 1} are dry, plots {dry_plots} to {cells.count - 1} "
+        f"are at most {max_water_percent}% water, and all {cells.count} are reached on foot from {start_name}",
     )

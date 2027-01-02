@@ -39,7 +39,8 @@ def test_committed_file_names_the_spec_worlds(index: WorldIndex) -> None:
     # The 56 pay window booths are held to their own test, test_pit_pay_window_regions.py.
     assert [r for r in index.regions if "pay_window" not in r.tags] == [yards[0], yards[1], *mines, *plots, yards[2], desk]
     assert {w.name: w.extra["rank"] for w in index.worlds if w.role == "ore_mine"} == {"mine_a": "A", "mine_b": "B", "mine_c": "C"}
-    assert {(w.generator, w.seed) for w in index.worlds if w.name not in (*LEVEL_ZONES, "pit")} == {("normal", 20260907)}
+    assert {(w.generator, w.seed) for w in index.worlds if w.name not in (*LEVEL_ZONES, "pit", "plots")} == {("normal", 20260907)}
+    assert (index.world("plots").generator, index.world("plots").seed) == ("normal", 53603787391)
     assert {(index.world(n).generator, index.world(n).seed) for n in LEVEL_ZONES} == {("normal", 23)}
     assert index.resolve_pos("spawn") == (256, 70, 256)
     assert [(l.name, l.world) for l in index.locations_tagged("spawn")] == [("farm_spawn", "farm"), ("lumber_spawn", "lumber"), ("mine_a_spawn", "mine_a"), ("mine_b_spawn", "mine_b"), ("mine_c_spawn", "mine_c"), ("quarry_spawn", "quarry"), ("spawn", "design")]

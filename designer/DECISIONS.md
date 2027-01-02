@@ -1242,3 +1242,45 @@ launch and a fall of two could not be climbed back.
 
 The order and the starter chunk of each plot are `designer/plot_cells.py`, a port of `PlotGrid::offset` held to the vectors of
 its `PlotGridTest`; `plot_gate_valid` takes its spacing and its reserved squares from the same class.
+
+## 2027-01-02 The plots seed is 53603787391, plot 52 is raised on a causeway, and every plot must be walked to (riftal-infra#1961)
+
+The seed 53603787391 has dry ground for the gate and for plots 0 to 48, and every outer starter but one is at most a quarter
+water. Plot 52's starter chunk, chunk (21, -28), is 256 columns of open water over a bed at y 58 to 60, and the nearest
+land is 33 blocks south. No seed of the ones surveyed met the whole bar. Plot 52 is raised rather than left out because the claim
+code hands out plots in the spiral order of section 10 item 8, and a skip list would break that order: the 53rd claimant would
+otherwise be given a lake. Its reserve squares stay water, which is geography.
+
+`specs/plots_raise.json` is a second `fill_box` step, after the bedrock floor and before the arch. Its four fills put dirt to
+y 62 and grass at y 63 on the starter chunk, x 336..351, z -448..-433, and on a strip four blocks wide, x 336..339, z -432..-400,
+the length of the water between the chunk and ground at z -399, which is y 63 in every build of the seed. The bed under the
+strip is y 53 to 61, so the body runs from y 53. The last block of the strip is level with the shore and the shore's next
+row is one higher, so no step is over one. Every fill replaces `minecraft:air`, `minecraft:water` and `minecraft:flowing_water`
+only, a list the fill step takes for `replace`, so a tree, a leaf, the sea bed and the gate are never overwritten. The blocks are
+natural and drop nothing, so the pad creates no item. A strip four wide is the most one step can do: a shorter route does not
+exist on any side, and a shore that is a block or two uneven is not worth a second step.
+
+Terrain differs between two builds of one seed, and what moves is small. Ground height, water and the ground block are the same in
+all eight chunk orders the survey built; trees, grass and ores are not. A tree on a plot's only way in can wall it off: plot 14
+was sealed in one of the eight orders. The answer is a fresh build of the same seed and recipe, never a looser check and never a
+different seed. Three builds in a row that fail mean the odds are not one in eight, and the question goes to the steward.
+
+`plot_land_valid` now requires a walk on land from `prison_gate` to a ground column of every starter chunk, 0 to 80, and not only
+0 to 48, since the wilderness is closed to breaking and placing at launch and an owner of a plot that trees or water wall in
+could not leave it. Without the causeway the check fails plot 52 in all eight layouts, and with it seven pass and the eighth fails
+on plot 14 alone. A block that only lies on water, or is waterlogged where it grows, counts as wet: lily pad, frog spawn,
+mangrove roots, sea pickle and coral, since the bridge reads the main block layer and the water under them never arrives.
+
+A seed change touches more than the recipe. In this repository: `levels/plots.json`, the `plots` entry of `world_index.json`,
+`levels/plots.lock.json` by a relock, `specs/plots_raise.json`, `tests/test_plot_gate.py`, `tests/test_plots_level.py` and
+`tests/test_world_index.py`, which pinned 20260907 for every level outside `LEVEL_ZONES` and the pit, plots included. The gate and
+its spec do not move while the site is dry, and `DECISIONS.md` above is wrong that a site change moves the spec alone: it also moves
+`prison_gate` and `plots_gate` in the index, `checks.yaml`, `pit/pit_index.json` and `pit/pit.sha256`, which the `plots_exit` doorway
+comes from, and so `levels/pit.lock.json`. In riftal-pm, five rig fixtures hold the old seed and nothing compares them with this
+index: `devtools/rigs/fixtures/delivered/world_index.json`, `delivered/world_index_pit.json`,
+`mines/quarry-farm-earn-travel-index.json`, `ranks/full-loop-index.json` and `ranks/zone-travel-index.json`. riftal-game has no plots
+seed outside its test fixtures, and `ranks/tests/fixtures/world_index.json` holds 20260907 entries that were not read one by one.
+
+The lock's `content_sha256` covers the bedrock floor at y -64 alone, so the new seed and the raise do not change it. What changes is
+the lock's `seed`, its `inputs` (the recipe and `plots_raise.json`), `size_bytes` and `toolkit_commit`, and the level's tree in the
+image.

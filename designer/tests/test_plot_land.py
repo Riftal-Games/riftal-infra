@@ -75,7 +75,7 @@ def test_dry_land_passes() -> None:
     ok, detail = _check(_flat())
     assert ok
     assert detail == (
-        "the gate stands on dry ground, plots 0 to 4 are dry and reached on foot from prison_gate, and plots 5 to 8 are at most 25% water"
+        "the gate stands on dry ground, plots 0 to 4 are dry, plots 5 to 8 are at most 25% water, and all 9 are reached on foot from prison_gate"
     )
 
 
@@ -108,7 +108,7 @@ def test_a_gate_standing_in_a_lake_fails_on_its_ring_and_cuts_every_plot_off() -
     ok, detail = _check(hm)
     assert not ok
     assert "gate: 144 of 144 columns within 3 of the pad are water, lava or ice, first at (17, -31)" in detail
-    assert _failed(detail) == list(range(5))
+    assert _failed(detail) == list(range(9))
     assert "cut off from prison_gate, 0 of 256 ground columns reached" in detail
 
 
@@ -162,13 +162,35 @@ def test_an_outer_plot_may_be_a_quarter_water_and_no_more(wet: int, passes: bool
 def test_an_outer_plot_under_water_is_named_with_its_share() -> None:
     hm = _paint(_flat(), _plot(8), WATER)
     ok, detail = _check(hm)
-    assert not ok and detail == "plot 8 (chunk -2, -2): 256 of 256 columns (100%) are water, lava or ice, over 25%"
+    assert not ok and detail == (
+        "plot 8 (chunk -2, -2): 256 of 256 columns (100%) are water, lava or ice, over 25%; cut off from prison_gate, 0 of 0 ground columns reached"
+    )
 
 
-def test_an_outer_plot_that_is_cut_off_but_dry_passes() -> None:
+def test_an_outer_plot_that_is_dry_but_cut_off_fails() -> None:
     hm = _flat()
     hm.heights[_plot(8)] = LEVEL + 5
-    assert _check(hm)[0]
+    ok, detail = _check(hm)
+    assert not ok and detail == "plot 8 (chunk -2, -2): cut off from prison_gate, 0 of 256 ground columns reached"
+
+
+def _lake_round_plot_8(causeway: bool) -> Heightmap:
+    """Plot 8 raised on an island in a lake, with a strip of land from the island to the shore when ``causeway``."""
+    hm = _flat()
+    hm.top[_at(-32, -32, -1, -1)] = WATER
+    _paint(hm, _plot(8), GRASS)
+    if causeway:
+        _paint(hm, _at(-24, -16, -21, -1), GRASS)
+    return hm
+
+
+def test_a_raised_outer_plot_is_reached_over_its_causeway() -> None:
+    assert _check(_lake_round_plot_8(causeway=True))[0]
+
+
+def test_the_same_plot_without_its_causeway_fails_as_cut_off() -> None:
+    ok, detail = _check(_lake_round_plot_8(causeway=False))
+    assert not ok and detail == "plot 8 (chunk -2, -2): cut off from prison_gate, 0 of 256 ground columns reached"
 
 
 def test_a_lake_at_the_middle_like_the_seed_s_fails_the_gate_and_the_plots_round_it() -> None:
@@ -192,7 +214,7 @@ def test_a_line_of_treetops_cuts_off_the_plots_behind_it() -> None:
     hm = _flat()
     hm.top[_at(-32, 16, 47, 16)] = LEAVES
     ok, detail = _check(hm)
-    assert not ok and _failed(detail) == [4]
+    assert not ok and _failed(detail) == [4, 5, 6]
     assert "0 of 256 ground columns reached" in detail
 
 

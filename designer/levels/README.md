@@ -161,8 +161,10 @@ read and written by `designer/level.py`.
   fetches the whole grid as one heightmap with its top blocks, plus the row of blocks under the pad's fill, and
   holds the order and the starter chunk of each plot to riftal-game's `PlotGrid` through `designer/plot_cells.py`.
   It refuses a level unless the gate's pad has no water, lava or ice within `margin` columns of it or under its
-  fill, plots `0` to `dry_plots - 1` have none on top of their starter chunk and a walk from `location` reaches at
-  least one ground column of each, and no later plot's starter chunk is more than `max_water_percent` wet. A
+  fill, plots `0` to `dry_plots - 1` have none on top of their starter chunk, no later plot's starter chunk is more
+  than `max_water_percent` wet, and a walk from `location` reaches at least one ground column of every plot's
+  starter chunk. A plot the walk cannot reach turns the build red, so a missing causeway does. Block names that
+  only lie on water or hold it (lily pad, frog spawn, mangrove roots, sea pickle, coral) count as wet. A
   column is judged by its top block: a leaf, log or wood block, and cactus, fire or magma, is in the way and
   is not ground, since a heightmap cannot see the ground under a tree; everything else is ground. A step in the
   four directions is open when the feet rise by at most one or fall by at most `max_drop`, which `checks.yaml` sets to
@@ -192,10 +194,14 @@ read and written by `designer/level.py`.
   build, and a listed text that is no longer found fails it. `specs/pit_handoff_deviations.json`
   lists what the pinned hand-off itself gets wrong.
 
-- The `plots` recipe has two steps. A `fill_box` of bedrock covers its whole bounds, which are
+- The `plots` recipe has three steps. A `fill_box` of bedrock covers its whole bounds, which are
   one block high at y -64 and as wide as `plots_grid` and `plots_edge`, chunks -31 to 31. The
   natural terrain above is the generator's, never committed and never hashed, so the lock
-  names a square a build can reproduce. The `arch` step then builds the gate at the prison's
+  names a square a build can reproduce. A second `fill_box`, `specs/plots_raise.json`, raises
+  plot 52's starter chunk out of its lake and lays a four block wide causeway from it to the
+  shore with dirt and grass; its fills replace air and water only, so a tree or the gate is
+  never overwritten. It lies above the bounds, so `content_sha256` does not cover it and the
+  spec's hash is in the lock's `inputs`. The `arch` step then builds the gate at the prison's
   door, above those bounds. The recipe adds no chest, and `scan_items` must find nothing. Its
   zone checks are `plot_gate_valid`, `plot_land_valid` and `plot_grid_valid` (`grid`, `edge`):
   the plots plugin reads each region by its tag in the level, so the check fails unless
