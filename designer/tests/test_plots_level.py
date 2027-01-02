@@ -14,7 +14,7 @@ from designer.checks import RunContext, check_world, load_checks, plan_heights, 
 from designer import fills
 from designer.config import PROJECT_ROOT
 from designer.edits import Replace
-from designer.level import LevelError, Saved, build_level, load_recipe
+from designer.level import LevelError, Saved, build_level, check_line, load_recipe
 from designer.plot_cells import PlotCells
 from designer.region import Bounds, Bounds2D, fetch_region
 from designer.verify import plot_grid_valid
@@ -264,6 +264,57 @@ def test_a_build_refuses_a_grid_the_plugin_could_not_read_and_writes_no_lock(fak
     with pytest.raises(LevelError, match="grid x -79..95 is not chunk-aligned"):
         _build(bridge, root, _small_index((-79, -64, -80)))
     assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_a_build_prints_a_line_for_each_check_it_ran_on_stderr_and_none_for_one_it_did_not(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    lock = _build(bridge, _small_root(tmp_path), _small_index())
+    seen = capsys.readouterr()
+    ran = [s.id for s in load_checks() if s.zone == "plots" and s.kind != "offdisk_clear"]
+    assert "plot_land_valid_plots" in ran
+    assert [line for line in seen.err.splitlines() if line.startswith("check ")] == [f"check {i} PASS" for i in ran]
+    assert "offdisk_clear" not in seen.err and seen.out == "" and lock.is_file()
+
+
+def test_a_failing_check_prints_its_message_on_one_line_and_the_build_still_fails_the_same_way(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _small_root(tmp_path)
+    level = FakeWorld(((-96, -96), (111, 111)))
+    water = level.place("minecraft:water")
+    for x, z in itertools.product(range(16), range(16)):
+        level.edits[(x, 64, z)] = water
+    fake.worlds["plots"] = level
+    with pytest.raises(LevelError, match=r"'plots' failed \['plot_land_valid_plots: plot 0 \(chunk 0, 0\): 256 of 256 columns are water"):
+        _build(bridge, root, _small_index())
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith("check ")]
+    failed = [line for line in lines if " FAIL: " in line]
+    assert len(failed) == 1 and failed[0].startswith("check plot_land_valid_plots FAIL: plot 0 (chunk 0, 0): 256 of 256 columns are water")
+    assert all(line.endswith(" PASS") for line in lines if line not in failed)
+    assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_a_build_refused_before_its_checks_prints_no_check_line(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _small_root(tmp_path)
+    spec = json.loads((root / "specs/plots_raise.json").read_text(encoding="utf-8"))
+    spec["fills"][0]["block"] = "minecraft:not_a_block"
+    (root / "specs/plots_raise.json").write_text(json.dumps(spec), encoding="utf-8")
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    with pytest.raises(LevelError, match=r"step 1 \(fill_box specs/plots_raise.json\) failed"):
+        _build(bridge, root, _small_index())
+    assert "check " not in capsys.readouterr().err
+
+
+def test_a_check_line_is_one_line_that_a_log_cannot_read_as_a_command() -> None:
+    from designer.checks import CheckResult
+
+    line = check_line(CheckResult("c", "k", False, "a\n::error::b\nc", []))
+    assert line == "check c FAIL: a ::error::b c"
+    assert check_line(CheckResult("c", "k", True, "::error::x", [])) == "check c PASS"
 
 
 def test_the_land_check_is_a_zone_check_of_plots_that_reads_the_whole_grid_as_a_heightmap() -> None:
