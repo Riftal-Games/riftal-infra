@@ -1325,8 +1325,10 @@ no button of its own does not reach the hand's button beneath.
 
 A shop chest's page (`§r§5§r`) draws the same hand for its owner, with the gold "Sell this here"
 or the reason, under the same boxes. Where the owner has no stack to show, body line 3 is a
-hint in the box, drawn from 108 down in up to six rows of 124, clear of the page's own hint
-above and the button place below. A buyer's page sends no such button and no third line, and
+hint in the box, drawn from 70 down in up to ten rows of 124, in the place of the page's own
+hint, which is then not drawn, and clear of the button place below. The pack tells a third line
+from a buyer's two by a period in the body, since every hint the plugin writes is a sentence and
+a balance holds commas only. A buyer's page sends no such button and no third line, and
 draws as it always did. The auction's own sentence, which also reads line 3, is not drawn for a
 shop chest. The price page's hint where it is opened from a chest, "Pick a price. Sold from this
 chest and in the auction house." and the form that begins "Nobody sells this yet.", is four rows

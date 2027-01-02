@@ -10,7 +10,7 @@ drawn in the box's place, above the hint and below a chosen tile's box, which al
 takes the taps of what lies beneath it, so it shows while no tile is chosen. With
 no button carrying mark g the listings page instead says how to sell, in words of
 the pack's, and a shop chest's page says what the plugin sends as the third line of
-its body, if it sends one. A buyer's shop chest page sends neither a button nor a
+its body, if it sends one, in the place of the pack's own hint. A buyer's shop chest page sends neither a button nor a
 third line, and draws as it always did.
 """
 import auction
@@ -30,9 +30,9 @@ BTN, BTEXT, DETAILS = kit.BTN, kit.BUTTON_TEXT, kit.BUTTON_DETAILS
 SELL_HINT = "To sell, hold a stack and open this page."
 # The hint above it takes up to three lines from 70; this starts clear of them.
 SELL_HINT_AT = ("100% - 144px", 108, 124, 10)
-# A shop chest's owner with no stack to show is given a hint in the body's third line, from the same place.
-# Six rows of ten end at 168, clear of the button place, which starts at 178 on the smallest panel.
-SHOP_HINT_AT = ("100% - 144px", 108, 124, 60)
+# A shop chest's owner with no stack to show is given a hint in the body's third line, in the place of the
+# page's own hint. Ten rows of ten end at 170, clear of the button place, which starts at 178 on the smallest panel.
+SHOP_HINT_AT = ("100% - 144px", 70, 124, 100)
 
 
 def attach(doc):

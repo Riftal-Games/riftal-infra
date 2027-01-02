@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((206 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((208 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -1751,13 +1751,23 @@ try:
         if shows("line", inner, {"#title_text": title}):
             bad.append("the shop chest's hint is drawn on a page that is not a shop chest's")
     top, high = num(node["offset"][1], 224), num(node["size"][1], 224)
-    above = num(auction["empty_listing"][1]["offset"][1], 224) + 30
+    above = num(auction["empty_shop"][1]["offset"][1], 224)
     act = body["act"][1]
     act_top = num(hand["offset"][1], 224) + num(act["offset"][1], num(hand["size"][1], 224))
-    if top < above + 4:
-        bad.append("the shop chest's hint starts at %d and overlaps the page's hint above it, which ends at %d" % (top, above))
+    if top != above:
+        bad.append("the shop chest's hint stands at %d, not in the place of the page's own hint, at %d" % (top, above))
     if top + high > act_top - 4:
         bad.append("the shop chest's hint ends at %d and overlaps the button place, which starts at %d" % (top + high, act_top))
+    # The owner's hint is said in place of the page's own, so the box shows one text: the page's own is drawn for a
+    # buyer's body and for no body that has a third line, and the listings page's own hint is never drawn here.
+    for who, head in sorted(shop.items()):
+        env = {"#title_text": head["title"], "#form_text": head["body"]}
+        own = shows(*auction["empty_shop"], env)
+        if own != (who == "buyer"):
+            bad.append("the page's own hint is %s on the %s shop chest page" % ("drawn with the owner's" if own else "not drawn for a buyer's body", who) if own
+                       else "a buyer's shop chest page does not say the page's own hint")
+        if shows(*auction["empty_listing"], env):
+            bad.append("the listings page's own hint is drawn on the %s shop chest page" % who)
     for who, head in sorted(shop.items()):
         lines = head["body"].split("\n")
         if len(lines) < 2 or not all(width(l) <= 124 for l in lines[:2]):
@@ -2773,6 +2783,16 @@ def chest_hint_high(doc):
     chest_part(doc, "shop_hint")["offset"][1] = 90
 
 
+def chest_both_texts(doc):
+    node = chest_part(doc, "empty_shop")["bindings"][2]
+    node["source_property_name"] = node["source_property_name"].split(" and ")[0][1:] 
+
+
+def chest_no_own_hint(doc):
+    node = chest_part(doc, "empty_shop")["bindings"][2]
+    node["source_property_name"] = node["source_property_name"].replace("\u00a7r\u00a75\u00a7r", "\u00a7r\u00a7x\u00a7r")
+
+
 page_variant("ch-hand-listing", chest_hand_listing_only)
 page_variant("ch-hand-over", chest_hand_over)
 page_variant("ch-hand-any", chest_hand_any)
@@ -2780,6 +2800,8 @@ page_variant("ch-box-bare", chest_box_bare)
 page_variant("ch-hint-row2", chest_hint_row_two)
 page_variant("ch-hint-low", chest_hint_low)
 page_variant("ch-hint-high", chest_hint_high)
+page_variant("ch-hint-both", chest_both_texts)
+page_variant("ch-hint-none", chest_no_own_hint)
 
 def box_blocker_open(doc):
     doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
@@ -3220,7 +3242,7 @@ for spec in "map-width.json|lib's field P is 13 bytes from 185|a field table who
     *) fail "the map check refused $what without saying '$want': $out" ;;
   esac
 done
-jq '.shop_heads[1].body |= (split("\n")[:2] | join("\n")) + "\n" + ("a stack to sell " * 12)' "$SAMPLES_JSON" > "$fix/chest-hint-long.json"
+jq '.shop_heads[1].body |= (split("\n")[:2] | join("\n")) + "\n" + ("a stack to sell " * 30)' "$SAMPLES_JSON" > "$fix/chest-hint-long.json"
 jq '.chest_price_heads[1].body |= . + " Every one of these words is another row of the hint that the box cannot hold."' "$SAMPLES_JSON" > "$fix/chest-price-long.json"
 jq '.hand_here |= sub("\u00a7r\u00a7g\u00a7r"; "")' "$SAMPLES_JSON" > "$fix/chest-hand-mark.json"
 jq '.shop_heads[0].body |= . + "\nA buyer is told this."' "$SAMPLES_JSON" > "$fix/chest-buyer-hint.json"
@@ -3230,7 +3252,9 @@ for spec in "ch-hand-listing.mcpack||the stack in the hand is not drawn on a sho
             "ch-box-bare.mcpack||is not riftal_box, which holds the blocker under the stack in the hand|a shop chest box with no blocker over the stack in the hand" \
             "ch-hint-row2.mcpack||a buyer shop chest page draws its row 2, '1,234', as a hint|a hint that draws a buyer's balance" \
             "ch-hint-low.mcpack||and overlaps the button place, which starts at 178|a hint that reaches down into the button place" \
-            "ch-hint-high.mcpack||and overlaps the page's hint above it, which ends at 100|a hint that starts over the page's own hint" \
+            "ch-hint-high.mcpack||the shop chest's hint stands at 90, not in the place of the page's own hint, at 70|an owner's hint that stands beside the page's own hint and not in its place" \
+            "ch-hint-both.mcpack||the page's own hint is drawn with the owner's on the hold shop chest page|a page's own hint shown over the owner's hint, so the box says two texts" \
+            "ch-hint-none.mcpack||a buyer's shop chest page does not say the page's own hint|a buyer's page that loses the page's own hint" \
             "|chest-hint-long.json|the hint of the hold shop chest page is|an owner's hint of more rows than the box holds" \
             "|chest-price-long.json|over the box's 70|a price page hint of more rows than its box holds" \
             "|chest-hand-mark.json|the marks of hand_here after its header are|a stack to sell here without mark g" \
