@@ -45,7 +45,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=219
+EXPECTED_ASSERTIONS=227
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -1000,8 +1000,23 @@ check "every line in riftal-game's accounts config.yml but the schema matches th
 check "a shipped database.port the accounts config does not carry is caught" \
   'sed "s/^  port:.*/  port: 3307/" "$ACCOUNTS_SHIPPED" > "$mutated" &&
     [ "$(settings "$mutated")" != "$(settings "$ACCOUNTS_CONFIG")" ]'
-check "every line in riftal-game's economy config.yml but the schema matches the economy config" \
-  '[ -n "$(settings "$ECONOMY_SHIPPED")" ] && [ "$(settings "$ECONOMY_SHIPPED")" = "$(settings "$ECONOMY_CONFIG")" ]'
+# The price page's screen flag in config $1, empty when it has no price-page section.
+price_screen() { sed -n '/^price-page:/,/^[^[:space:]#]/s/^  screen: \(.*\)$/\1/p' "$1"; }
+# Config $1 with the price page's screen switched on, the one line the economy
+# config sets where the plugin ships it off.
+price_screen_on() { sed '/^price-page:/,/^[^[:space:]#]/s/^  screen: false$/  screen: true/' "$1"; }
+check "every line in riftal-game's economy config.yml but the schema and the price page's screen matches the economy config" \
+  '[ -n "$(settings "$ECONOMY_SHIPPED")" ] && [ -n "$(price_screen "$ECONOMY_SHIPPED")" ] &&
+    [ "$(price_screen_on "$ECONOMY_SHIPPED" | settings /dev/stdin)" = "$(settings "$ECONOMY_CONFIG")" ]'
+check "the economy config switches the price page on" \
+  '[ "$(price_screen "$ECONOMY_CONFIG")" = true ]'
+check "an economy config with the price page off is caught" \
+  'sed "/^price-page:/,/^[^[:space:]#]/s/^  screen: true\$/  screen: false/" "$ECONOMY_CONFIG" > "$mutated" &&
+    [ "$(price_screen "$mutated")" = false ]'
+check "a shipped price page value the economy config does not carry is caught" \
+  'sed "s/^  most: .*/  most: 1/" "$ECONOMY_SHIPPED" > "$mutated" &&
+    ! cmp -s "$ECONOMY_SHIPPED" "$mutated" &&
+    [ "$(price_screen_on "$mutated" | settings /dev/stdin)" != "$(settings "$ECONOMY_CONFIG")" ]'
 check "a shipped sell shop price the economy config does not carry is caught" \
   'sed "s/^    \"minecraft:coal\": .*/    \"minecraft:coal\": 6/" "$ECONOMY_SHIPPED" > "$mutated" &&
     [ "$(settings "$mutated")" != "$(settings "$ECONOMY_CONFIG")" ]'
@@ -1018,6 +1033,21 @@ check "a shipped gang level threshold the gangs config does not carry is caught"
 
 check "every line in riftal-game's cells config.yml but the schema matches the cells config" \
   '[ -n "$(settings "$CELLS_SHIPPED")" ] && [ "$(settings "$CELLS_SHIPPED")" = "$(settings "$CELLS_CONFIG")" ]'
+WELCOME_CONFIG="$DIR/RiftalWelcome.config.yml"
+check "the welcome config switches the menu on and holds no key but database beside it" \
+  'grep -qx "menu-screen: true" "$WELCOME_CONFIG" &&
+    [ "$(keys "$WELCOME_CONFIG")" = "$(printf "database:\nmenu-screen:")" ]'
+check "a welcome config with the menu off is caught" \
+  'sed "s/^menu-screen: true\$/menu-screen: false/" "$WELCOME_CONFIG" > "$mutated" &&
+    ! grep -qx "menu-screen: true" "$mutated"'
+check "a welcome config holding another top-level key is caught" \
+  '{ cat "$WELCOME_CONFIG"; printf "menu:\n  title: x\n"; } > "$mutated" &&
+    [ "$(keys "$mutated")" != "$(printf "database:\nmenu-screen:")" ]'
+check "the gangs config keeps the gang page off" \
+  'grep -qx "gang-screen: false" "$GANGS_CONFIG"'
+check "a gangs config with the gang page on is caught" \
+  'sed "s/^gang-screen: false\$/gang-screen: true/" "$GANGS_CONFIG" > "$mutated" &&
+    ! grep -qx "gang-screen: false" "$mutated" && [ "$(settings "$GANGS_SHIPPED")" != "$(settings "$mutated")" ]'
 check "a shipped rank layer the cells config does not carry is caught" \
   'sed "s/^  \"C\": 3/  \"C\": 4/" "$CELLS_SHIPPED" > "$mutated" &&
     ! cmp -s "$CELLS_SHIPPED" "$mutated" && [ "$(settings "$mutated")" != "$(settings "$CELLS_CONFIG")" ]'
