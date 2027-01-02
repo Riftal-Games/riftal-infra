@@ -197,6 +197,7 @@
     "Usual": 27,
     "Higher": 32
   },
+  "map_squares": 25,
   "cut_after_letter": [
     "l",
     "cap1",
@@ -248,6 +249,10 @@
     "b": {
       "title": "Auction house",
       "tag_width": 112
+    },
+    "c": {
+      "title": "Plot",
+      "tag_width": 61
     }
   },
   "title_flags": {
@@ -273,12 +278,12 @@
     "6": "the item number is present",
     "7": "not enough coins or levels; on the gang page cap4 and val4 are drawn in red as the shortfall",
     "8": "the tab in use",
-    "a": "runes: the button says Upgrade rune; on the Prison Menu the row's icon is the auction house's purse",
-    "b": "runes: the button says Refill rune; on the Prison Menu the row's icon is the gang's pennant",
-    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page); on the Prison Menu the row's icon is the plot",
+    "a": "runes: the button says Upgrade rune; on the Prison Menu the row's icon is the auction house's purse; on the plot map a square of the viewer's plot, drawn as a grass block",
+    "b": "runes: the button says Refill rune; on the Prison Menu the row's icon is the gang's pennant; on the plot map a square that can be added, drawn as a Lantern plus",
+    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page); on the Prison Menu the row's icon is the plot; on the plot map the reason is in act",
     "d": "gang page: the button is dark with red words, its words in act; on the Prison Menu the row's icon is the book of help",
-    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4; on the Prison Menu the row's icon is the settings sliders",
-    "f": "My items only: a waiting stack, its foot says Waiting",
+    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4; on the Prison Menu the row's icon is the settings sliders; on the plot map a square not yet open, drawn empty",
+    "f": "My items only: a waiting stack, its foot says Waiting; on the plot map the square the viewer stands on, whose right field says you",
     "g": "the auction's listings only: the stack in the viewer's hand, a gang row drawn in the box while no tile is chosen; its act is Sell this with mark 4, or a reason with mark c"
   },
   "body_lines": {

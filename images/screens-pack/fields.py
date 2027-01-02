@@ -34,7 +34,7 @@ RUNE_HEADER = [
 ]
 
 TITLE_MARKS = {"1": "Prison Menu", "2": "Auction house", "3": "Auction house", "4": "Runes", "5": "Shop chest", "7": "Auction house",
-               "8": "Gang", "9": "Gangs", "a": "Auction house", "b": "Auction house"}
+               "8": "Gang", "9": "Gangs", "a": "Auction house", "b": "Auction house", "c": "Plot"}
 
 # A gang page row is one button whose text is these fields from byte 0, then the
 # button marks. Free text leads with the mark 9 (or 0 for the box text) and is cut
@@ -61,6 +61,9 @@ GANG_ROWS = 27
 GANG_TABS = ["Gang", "Members", "Vault"]
 # The price page (title mark a) is the gang page's rows under these tabs; its count pages (mark b) have none.
 PRICE_TABS = ["Lower", "Usual", "Higher"]
+# The plot map (title mark c) is the gang page's row text for each of exactly MAP_SIDE squared squares, in order, north-west first.
+MAP_SIDE = 5
+MAP_SQUARES = MAP_SIDE * MAP_SIDE
 
 # The buttons of a form come in this order and the layout reads each button at
 # its place in it: at most `tiles_at_most` tiles, then go back when there is a
@@ -84,12 +87,12 @@ BUTTON_MARKS = {
     "6": "the item number is present",
     "7": "not enough coins or levels; on the gang page cap4 and val4 are drawn in red as the shortfall",
     "8": "the tab in use",
-    "a": "runes: the button says Upgrade rune; on the Prison Menu the row's icon is the auction house's purse",
-    "b": "runes: the button says Refill rune; on the Prison Menu the row's icon is the gang's pennant",
-    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page); on the Prison Menu the row's icon is the plot",
+    "a": "runes: the button says Upgrade rune; on the Prison Menu the row's icon is the auction house's purse; on the plot map a square of the viewer's plot, drawn as a grass block",
+    "b": "runes: the button says Refill rune; on the Prison Menu the row's icon is the gang's pennant; on the plot map a square that can be added, drawn as a Lantern plus",
+    "c": "runes and gang page: the thing cannot take the rune or act, and the reason is in why (runes) or act (gang page); on the Prison Menu the row's icon is the plot; on the plot map the reason is in act",
     "d": "gang page: the button is dark with red words, its words in act; on the Prison Menu the row's icon is the book of help",
-    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4; on the Prison Menu the row's icon is the settings sliders",
-    "f": "My items only: a waiting stack, its foot says Waiting",
+    "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4; on the Prison Menu the row's icon is the settings sliders; on the plot map a square not yet open, drawn empty",
+    "f": "My items only: a waiting stack, its foot says Waiting; on the plot map the square the viewer stands on, whose right field says you",
     "g": "the auction's listings only: the stack in the viewer's hand, a gang row drawn in the box while no tile is chosen; its act is Sell this with mark 4, or a reason with mark c",
 }
 BODY_LINES = {"1": "the coin and the balance", "2": "the balance alone", "3": "the sentence for an empty list"}
@@ -153,6 +156,7 @@ def table():
         "gang_rows_at_most": GANG_ROWS,
         "gang_tab_words": {word: text_width(word) for word in GANG_TABS},
         "price_tab_words": {word: text_width(word) for word in PRICE_TABS},
+        "map_squares": MAP_SQUARES,
         "cut_after_letter": AFTER_LETTER,
         "title_marks": {m: {"title": t, "tag_width": tag_width(m)} for m, t in TITLE_MARKS.items()},
         "title_flags": TITLE_FLAGS,

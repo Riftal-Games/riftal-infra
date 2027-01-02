@@ -1351,6 +1351,28 @@ writes them, printed by `menu-samples.php`. The self-test reads each row's icon,
 words back out of them with `visible.py`, which evaluates the pack's own tests and cuts, and
 measures the longest words against a row of 344.
 
+A form whose title starts with `§r§c§r` is the plot map, titled `Plot` with the plot glyph U+E314
+and the balance badge, 61 wide (`images/screens-pack/plot.py`, `docs/design/tap.md` 4.5). The form
+sends exactly 25 buttons, north-west first, row by row, each a gang row's text (fields `i` to the
+box, marks from byte 447) then mark `1`, the button mark (`4`, `7`, `c` or none), one kind mark and,
+on the square the viewer stands on, mark `f`. The grid is 5 by 5 squares of 36 with gaps of 2, 188
+square, at 12, 24 and centred in the room beside the details box, so it ends 12 above the foot of a
+panel 224 high and the smallest window (376 x 250, panel 368 x 224) shows all of it. Square `i` stands
+at column `i % 5`, row `i // 5`. The kind is found by its mark: `a` is the client's own
+`textures/blocks/grass_side_carried`, `b` two Lantern bars crossing into a plus (4 higher where mark
+`f` puts the word on the square's foot), and `e`, which the pack never reads, stays an empty slot. Mark
+`f` draws the words of field `right` on a Pit plate, the badge's texture. Squares are toggles in a
+radio group of their own, `riftal_m<index>`, and tapping the chosen one again leaves none chosen.
+The box is the gang page's, with its box, rule line, gold button, red "Missing" or reason, and its
+hint stands in the box's place while nothing is chosen. The page sends no Go back and no tabs. No
+texture or glyph is new.
+
+`images/screens-pack/map-samples.json` holds lib's field table, the title, the body and the 25 squares
+of `MapSquare::samples()`, printed by `map-samples.php` from a riftal-game checkout, and names the
+commit. The self-test compares the field table with `fields.json` field by field, then reads each
+square's picture, word, box text, button words and reason back out of the pack with `visible.py`
+against the bytes lib wrote.
+
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern
 `#FFC93C` with a `#C98A1B` edge, pictured in `docs/glyphs/trail_step_contact.png`
