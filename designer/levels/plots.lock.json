@@ -24,7 +24,7 @@
     "specs/plots_raise.json": "82a1a34096f3eb5de2f7b3387d4f1ff59480cf6bffd23eb1a014d241885d030c"
   },
   "seed": 53603787391,
-  "size_bytes": 10731385,
-  "toolkit_commit": "f85bbcbe620023ae2faa6fa7b76004ae4f0c69ba",
+  "size_bytes": 10678291,
+  "toolkit_commit": "4ebd1e30eaf2e4926269a3b8a940fce88f3b9f74",
   "zone": "plots"
 }
