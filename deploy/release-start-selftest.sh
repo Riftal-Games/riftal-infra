@@ -102,6 +102,7 @@ park="riftal_smoke_start_$$_park"
 restartc="riftal_smoke_start_$$_restart"
 level_prefix="riftal_smoke_start_$$_level_"
 gen_vol="riftal_smoke_start_$$_gen"
+gen_b_vol="riftal_smoke_start_$$_gen_b"
 empty_vol="riftal_smoke_start_$$_empty"
 tree_vol="riftal_smoke_start_$$_tree"
 ice_vol="riftal_smoke_start_$$_ice"
@@ -119,7 +120,7 @@ cleanup() {
   docker rm -v "$park" >/dev/null 2>&1 || true
   docker stop -t 60 "$restartc" >/dev/null 2>&1 || true
   docker rm -v "$restartc" >/dev/null 2>&1 || true
-  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "$ice_vol" "$restart_vol" "${level_vols[@]}" "${fault_vols[@]}" >/dev/null 2>&1 || true
+  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$gen_b_vol" "$empty_vol" "$tree_vol" "$ice_vol" "$restart_vol" "${level_vols[@]}" "${fault_vols[@]}" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
   docker image rm "riftal_smoke_start/backup:$tag_n" "riftal_smoke_start/backup:$tag_m" \
     "riftal_smoke_start/backup-base:$tag_n" "riftal_smoke_start/backup-base:$tag_m" >/dev/null 2>&1 || true
@@ -223,7 +224,7 @@ cat > "$work/stub.php" <<'PHP'
 <?php
 [, $out, $version] = $argv;
 $files = [
-  'RiftalCustody.phar' => ['RiftalCustody', null],
+  'RiftalCustody.phar' => ['RiftalCustody', 'RiftalContracts'],
   'RiftalAccounts.phar' => ['RiftalAccounts', 'RiftalContracts'],
   'contracts.phar' => ['RiftalContracts', null],
   'RiftalEffects.phar' => ['RiftalEffects', 'RiftalContracts, RiftalAccounts'],
@@ -242,9 +243,15 @@ $files = [
   'RiftalEnchants.phar' => ['RiftalEnchants', 'RiftalContracts, RiftalItems'],
   'RiftalFeedback.phar' => ['RiftalFeedback', 'RiftalContracts, RiftalAccounts'],
 ];
+// The plugins whose plugin.yml in riftal-game says load: STARTUP, which core
+// enables before it prepares any level.
+$startup = ['RiftalCustody', 'RiftalContracts', 'RiftalItems', 'RiftalPlots'];
 foreach ($files as $file => [$name, $depend]) {
   $phar = new Phar("$out/$file");
   $yml = "name: $name\nversion: $version\nmain: Stub\\$name\\Main\napi: 5.0.0\n";
+  if (in_array($name, $startup, true)) {
+    $yml .= "load: STARTUP\n";
+  }
   $phar->addFromString('plugin.yml', $depend === null ? $yml : $yml . "depend: [$depend]\n");
   $phar->addFromString('src/Stub/' . $name . '/Main.php',
     "<?php\nnamespace Stub\\$name;\nclass Main extends \\pocketmine\\plugin\\PluginBase {}\n");
@@ -289,9 +296,14 @@ esac
 for vol in "${level_vols[@]}"; do
   docker volume create "$vol" >/dev/null
 done
-docker run --rm -m 1g --cpus 1 --network none --user root -v "$gen_vol:/gen:ro" \
+# Core prints a level's name out of its level.dat. A level generated under
+# --level-name=<zone> carries the zone as its name, as every shipped level does,
+# so the second zone is generated on its own, not copied from the first.
+docker volume create "$gen_b_vol" >/dev/null
+fixture_generate_level "$gen_b_vol" smoke_b "$work"
+docker run --rm -m 1g --cpus 1 --network none --user root -v "$gen_vol:/gen:ro" -v "$gen_b_vol:/gen_b:ro" \
   -v "${level_vols[0]}:/0" -v "${level_vols[1]}:/1" -v "${level_vols[2]}:/2" -v "${level_vols[3]}:/3" \
-  --entrypoint bash "$CORE_IMAGE" -c 'for d in 0 1 2 3; do cp -R /gen/worlds/smoke_a/. "/$d/"; done'
+  --entrypoint bash "$CORE_IMAGE" -c 'for d in 0 2 3; do cp -R /gen/worlds/smoke_a/. "/$d/"; done; cp -R /gen_b/worlds/smoke_b/. /1/'
 fixture_manifest "${level_vols[0]}" "$content_a"
 fixture_manifest "${level_vols[1]}" "$content_b"
 fixture_manifest "${level_vols[2]}" "$content_other"

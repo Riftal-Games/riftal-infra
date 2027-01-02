@@ -122,7 +122,10 @@ debug_check() {
 # $1 a boot log, $2 the instance's RIFTAL_LEVEL_ZONES. Core logs `Preparing world
 # "<zone>"` each time it loads or generates a level, and `Generating spawn
 # terrain` only while it generates one, so a listed zone read once and no such line
-# show that every level was loaded from its seeded folder.
+# show that every level was loaded from its seeded folder. The name printed is the
+# one in the level's level.dat, not its folder's. designer builds each zone under
+# --level-name=<zone>, which core writes into level.dat, so the two agree for every
+# shipped level; a level given another name would read here as a zone never prepared.
 levels_check() {
   local zone count bad=0
   if [ -z "${2//[[:space:]]/}" ]; then
