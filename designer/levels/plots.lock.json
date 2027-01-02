@@ -17,13 +17,14 @@
   "designbridge_commit": "0566ef877c2e1533a117b5d0bbdb8abb177a2a61",
   "generator": "normal",
   "inputs": {
-    "levels/plots.json": "f294ed176a869c01bd49e79b4727a828d807013bd43b82870354da7b61cde20b",
+    "levels/plots.json": "cab06b18185eef81d78ed6f6df7e1dd961ab20c75178faa205f93edf9260eeab",
     "palette:mine_stone": "30c68b82e89822017f0173446c4f3fbd81ad3d470c9d57c8645cdfb292e33979",
     "specs/plots_bedrock.json": "c1b2390218662a714542a0545e7d8f893f420b9b224ff4026c946c268a365618",
-    "specs/plots_gate.json": "5eb33d043080372efcff7755c44d73467d98c54d2c33e5bee3355ebbe47c0774"
+    "specs/plots_gate.json": "5eb33d043080372efcff7755c44d73467d98c54d2c33e5bee3355ebbe47c0774",
+    "specs/plots_raise.json": "82a1a34096f3eb5de2f7b3387d4f1ff59480cf6bffd23eb1a014d241885d030c"
   },
-  "seed": 20260907,
-  "size_bytes": 13595788,
-  "toolkit_commit": "9790dd242d0397aa62e737b331f25347c7d59e27",
+  "seed": 53603787391,
+  "size_bytes": 10678291,
+  "toolkit_commit": "4ebd1e30eaf2e4926269a3b8a940fce88f3b9f74",
   "zone": "plots"
 }

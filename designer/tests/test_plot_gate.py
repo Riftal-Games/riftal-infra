@@ -93,8 +93,10 @@ def test_the_arch_is_a_registered_builder_and_a_spec_missing_a_field_is_refused(
 
 def test_the_committed_recipe_floors_the_square_then_builds_the_column_above_its_bounds(spec: ArchSpec, index: WorldIndex) -> None:
     recipe = load_recipe("plots")
-    assert (recipe.generator, recipe.seed) == (index.world(WORLD).generator, index.world(WORLD).seed) == ("normal", 20260907)
-    assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [("fill_box", "specs/plots_bedrock.json", None), ("arch", "specs/plots_gate.json", "mine_stone")]
+    assert (recipe.generator, recipe.seed) == (index.world(WORLD).generator, index.world(WORLD).seed) == ("normal", 53603787391)
+    assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [
+        ("fill_box", "specs/plots_bedrock.json", None), ("fill_box", "specs/plots_raise.json", None), ("arch", "specs/plots_gate.json", "mine_stone")
+    ]
     column = spec.column()
     assert recipe.bounds.max[1] < column.min[1]
     assert all(recipe.bounds.min[a] <= column.min[a] and column.max[a] <= recipe.bounds.max[a] for a in (0, 2))
@@ -193,7 +195,7 @@ def test_a_location_outside_the_gate_or_absent_is_refused(index: WorldIndex) -> 
 @pytest.fixture
 def level_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeBridge) -> Path:
     """The committed recipe and specs with the floor cut to eleven chunks a side, since 63 would build slowly on the fake."""
-    for name in ("levels/plots.json", "specs/plots_gate.json", "specs/plots_bedrock.json"):
+    for name in ("levels/plots.json", "specs/plots_gate.json", "specs/plots_bedrock.json", "specs/plots_raise.json"):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         data = _read(name)
         if "bounds" in data:
@@ -201,7 +203,7 @@ def level_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeBridge
         (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
     (tmp_path / "mines.yml").write_text("worlds:\n  mine_x: worlds/mine_x.json\n", encoding="utf-8")
     monkeypatch.setattr(fake_bridge, "ALLOWED_BLOCKS", fake_bridge.ALLOWED_BLOCKS | {FLOOR, "minecraft:stone_bricks", "minecraft:polished_andesite"})
-    fake.worlds[WORLD] = FakeWorld(((-96, -96), (111, 111)))
+    fake.worlds[WORLD] = FakeWorld(((-496, -496), (511, 511)))
     return tmp_path
 
 
@@ -211,8 +213,8 @@ def _build(bridge: Bridge, root: Path, checks_path: Path | None = None) -> Path:
 
 def test_the_plots_level_builds_the_floor_and_the_gate_and_its_lock_names_both_specs(fake: FakeBridge, bridge: Bridge, level_root: Path) -> None:
     lock = json.loads(_build(bridge, level_root).read_text(encoding="utf-8"))
-    assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == (WORLD, "normal", 20260907, CUT)
-    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json", "specs/plots_gate.json", "palette:mine_stone"}
+    assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == (WORLD, "normal", 53603787391, CUT)
+    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json", "specs/plots_raise.json", "specs/plots_gate.json", "palette:mine_stone"}
     assert "scan_items" in [r["op"] for r in fake.requests]
     assert len(lock["content_sha256"]) == 64
     pad = fetch_region(bridge, WORLD, Bounds((56, 63, -12), (72, 63, 6)))

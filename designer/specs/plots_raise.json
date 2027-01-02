@@ -1,0 +1,10 @@
+{
+  "world": "plots",
+  "replace": ["minecraft:air", "minecraft:water", "minecraft:flowing_water"],
+  "fills": [
+    {"bounds": {"min": [336, 58, -448], "max": [351, 62, -433]}, "block": "minecraft:dirt"},
+    {"bounds": {"min": [336, 63, -448], "max": [351, 63, -433]}, "block": "minecraft:grass_block"},
+    {"bounds": {"min": [336, 53, -432], "max": [339, 62, -400]}, "block": "minecraft:dirt"},
+    {"bounds": {"min": [336, 63, -432], "max": [339, 63, -400]}, "block": "minecraft:grass_block"}
+  ]
+}

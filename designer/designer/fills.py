@@ -36,13 +36,22 @@ def boxes(spec: dict[str, Any]) -> list[dict[str, Any]]:
         raise FillError(f"a fill_box spec's fills must each be an object: {exc!r}") from exc
 
 
+def _replaced(names: Any) -> tuple[str, ...]:
+    """The block names a fill's ``replace`` takes: one, or a non-empty list of them."""
+    if isinstance(names, list):
+        if not names:
+            raise FillError("a fill_box fill's replace is an empty list")
+        return tuple(str(name) for name in names)
+    return (str(names),)
+
+
 def box_edits(spec: dict[str, Any]) -> EditList:
     """One ``Fill`` of each box's block over its bounds, or a ``Replace`` of ``replace`` when the spec names one, in order."""
     try:
         ops: list[Fill | Replace] = []
         for one in boxes(spec):
             box, block = Bounds.from_json(one["bounds"]), str(one["block"])
-            ops.append(Fill(box, block) if "replace" not in one else Replace(box, (str(one["replace"]),), block))
+            ops.append(Fill(box, block) if "replace" not in one else Replace(box, _replaced(one["replace"]), block))
         return EditList(str(spec["world"]), list(ops))
     except (KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, FillError):

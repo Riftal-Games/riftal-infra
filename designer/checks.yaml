@@ -907,6 +907,18 @@ checks:
     location: prison_gate
     max_plot_side_chunks: 5
     border_chunks: 2
+  - check: plot_land_valid
+    id: plot_land_valid_plots
+    zone: plots
+    world: plots
+    grid: plots_grid
+    location: prison_gate
+    spec: specs/plots_gate.json
+    max_plot_side_chunks: 5
+    border_chunks: 2
+    dry_plots: 49
+    max_water_percent: 25
+    max_drop: 1
   - check: no_holes
     region: plots_0_0
     floor_y: 65

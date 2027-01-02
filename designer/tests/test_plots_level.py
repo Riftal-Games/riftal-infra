@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -9,10 +10,13 @@ import numpy as np
 import pytest
 
 from designer.bridge import Bridge
-from designer.checks import RunContext, check_world, load_checks, run_one
+from designer.checks import RunContext, check_world, load_checks, plan_heights, run_one
+from designer import fills
 from designer.config import PROJECT_ROOT
-from designer.level import LevelError, Saved, build_level, load_recipe
-from designer.region import Bounds, fetch_region
+from designer.edits import Replace
+from designer.level import LevelError, Saved, build_level, check_line, load_recipe
+from designer.plot_cells import PlotCells
+from designer.region import Bounds, Bounds2D, fetch_region
 from designer.verify import plot_grid_valid
 from designer.world_index import NamedRegion, WorldIndex
 from tests import fake_bridge
@@ -122,9 +126,9 @@ def test_the_zone_check_fails_on_a_misaligned_grid_in_the_index() -> None:
 def test_the_recipe_is_the_index_s_plots_entry_over_the_grid_with_a_bedrock_floor_and_the_gate() -> None:
     recipe, index = load_recipe("plots"), WorldIndex.load()
     entry = index.world("plots")
-    assert (recipe.generator, recipe.seed) == (entry.generator, entry.seed) == ("normal", 20260907)
+    assert (recipe.generator, recipe.seed) == (entry.generator, entry.seed) == ("normal", 53603787391)
     assert [(s.build, s.spec, s.palette) for s in recipe.steps] == [
-        ("fill_box", "specs/plots_bedrock.json", None), ("arch", "specs/plots_gate.json", "mine_stone")
+        ("fill_box", "specs/plots_bedrock.json", None), ("fill_box", "specs/plots_raise.json", None), ("arch", "specs/plots_gate.json", "mine_stone")
     ]
     grid = index.resolve("plots_grid").bounds
     assert (recipe.bounds.min[0], recipe.bounds.min[2], recipe.bounds.max[0], recipe.bounds.max[2]) == (
@@ -137,8 +141,8 @@ def test_the_recipe_is_the_index_s_plots_entry_over_the_grid_with_a_bedrock_floo
 def test_the_committed_lock_names_the_recipe_and_its_inputs() -> None:
     lock = json.loads((PROJECT_ROOT / "levels/plots.lock.json").read_text(encoding="utf-8"))
     recipe = load_recipe("plots")
-    assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == ("plots", "normal", 20260907, recipe.bounds.to_json())
-    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json", "specs/plots_gate.json", "palette:mine_stone"}
+    assert (lock["zone"], lock["generator"], lock["seed"], lock["bounds"]) == ("plots", "normal", 53603787391, recipe.bounds.to_json())
+    assert set(lock["inputs"]) == {"levels/plots.json", "specs/plots_bedrock.json", "specs/plots_raise.json", "specs/plots_gate.json", "palette:mine_stone"}
     assert len(lock["content_sha256"]) == 64
 
 
@@ -149,7 +153,7 @@ def _small_root(root: Path) -> Path:
     """The committed recipe and specs with the square cut to eleven chunks a side, since 63 would build slowly on the fake."""
     for folder in ("levels", "specs"):
         (root / folder).mkdir()
-    for name in ("levels/plots.json", "specs/plots_bedrock.json", "specs/plots_gate.json"):
+    for name in ("levels/plots.json", "specs/plots_bedrock.json", "specs/plots_raise.json", "specs/plots_gate.json"):
         data = json.loads((PROJECT_ROOT / name).read_text(encoding="utf-8"))
         if "bounds" in data:
             data["bounds"] = SMALL
@@ -260,3 +264,135 @@ def test_a_build_refuses_a_grid_the_plugin_could_not_read_and_writes_no_lock(fak
     with pytest.raises(LevelError, match="grid x -79..95 is not chunk-aligned"):
         _build(bridge, root, _small_index((-79, -64, -80)))
     assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_a_build_prints_a_line_for_each_check_it_ran_on_stderr_and_none_for_one_it_did_not(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    lock = _build(bridge, _small_root(tmp_path), _small_index())
+    seen = capsys.readouterr()
+    ran = [s.id for s in load_checks() if s.zone == "plots" and s.kind != "offdisk_clear"]
+    assert "plot_land_valid_plots" in ran
+    assert [line for line in seen.err.splitlines() if line.startswith("check ")] == [f"check {i} PASS" for i in ran]
+    assert "offdisk_clear" not in seen.err and seen.out == "" and lock.is_file()
+
+
+def test_a_failing_check_prints_its_message_on_one_line_and_the_build_still_fails_the_same_way(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _small_root(tmp_path)
+    level = FakeWorld(((-96, -96), (111, 111)))
+    water = level.place("minecraft:water")
+    for x, z in itertools.product(range(16), range(16)):
+        level.edits[(x, 64, z)] = water
+    fake.worlds["plots"] = level
+    with pytest.raises(LevelError, match=r"'plots' failed \['plot_land_valid_plots: plot 0 \(chunk 0, 0\): 256 of 256 columns are water"):
+        _build(bridge, root, _small_index())
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith("check ")]
+    failed = [line for line in lines if " FAIL: " in line]
+    assert len(failed) == 1 and failed[0].startswith("check plot_land_valid_plots FAIL: plot 0 (chunk 0, 0): 256 of 256 columns are water")
+    assert all(line.endswith(" PASS") for line in lines if line not in failed)
+    assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_a_build_refused_before_its_checks_prints_no_check_line(
+    fake: FakeBridge, bridge: Bridge, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _small_root(tmp_path)
+    spec = json.loads((root / "specs/plots_raise.json").read_text(encoding="utf-8"))
+    spec["fills"][0]["block"] = "minecraft:not_a_block"
+    (root / "specs/plots_raise.json").write_text(json.dumps(spec), encoding="utf-8")
+    fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
+    with pytest.raises(LevelError, match=r"step 1 \(fill_box specs/plots_raise.json\) failed"):
+        _build(bridge, root, _small_index())
+    assert "check " not in capsys.readouterr().err
+
+
+def test_a_check_line_is_one_line_that_a_log_cannot_read_as_a_command() -> None:
+    from designer.checks import CheckResult
+
+    line = check_line(CheckResult("c", "k", False, "a\n::error::b\nc", []))
+    assert line == "check c FAIL: a ::error::b c"
+    assert check_line(CheckResult("c", "k", True, "::error::x", [])) == "check c PASS"
+
+
+def test_the_land_check_is_a_zone_check_of_plots_that_reads_the_whole_grid_as_a_heightmap() -> None:
+    spec = next(s for s in load_checks() if s.kind == "plot_land_valid")
+    index = WorldIndex.load()
+    assert (spec.zone, check_world(index, spec)) == ("plots", "plots")
+    assert (spec.args["dry_plots"], spec.args["max_water_percent"], spec.args["max_drop"]) == (49, 25, 1)
+    assert plan_heights([spec], index) == {"plots": Bounds2D((-496, -496), (511, 511))}
+
+
+def test_the_land_check_needs_every_parameter_it_reads(tmp_path: Path) -> None:
+    text = (PROJECT_ROOT / "checks.yaml").read_text(encoding="utf-8").replace("    dry_plots: 49\n", "")
+    (tmp_path / "checks.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"plot_land_valid\) is missing \['dry_plots'\]"):
+        load_checks(tmp_path / "checks.yaml")
+
+
+def test_a_build_whose_first_plot_is_under_water_is_refused_naming_it_and_writes_no_lock(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
+    root = _small_root(tmp_path)
+    level = FakeWorld(((-96, -96), (111, 111)))
+    water = level.place("minecraft:water")
+    for x, z in itertools.product(range(16), range(16)):
+        level.edits[(x, 64, z)] = water
+    fake.worlds["plots"] = level
+    with pytest.raises(LevelError, match=r"plot 0 \(chunk 0, 0\): 256 of 256 columns are water, lava or ice; cut off from prison_gate"):
+        _build(bridge, root, _small_index())
+    assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def _raise_spec() -> dict:
+    return json.loads((PROJECT_ROOT / "specs/plots_raise.json").read_text(encoding="utf-8"))
+
+
+def test_the_raise_is_plot_52_and_a_causeway_level_with_the_gate_floor() -> None:
+    spec = _raise_spec()
+    gate = json.loads((PROJECT_ROOT / "specs/plots_gate.json").read_text(encoding="utf-8"))
+    cells = PlotCells.from_grid(WorldIndex.load().resolve("plots_grid").bounds, 5, 2)
+    cx, cz = cells.chunk(52)
+    body, top, way_body, way_top = (Bounds.from_json(f["bounds"]) for f in spec["fills"])
+    assert spec["world"] == "plots"
+    assert (top.min, top.max) == ((cx * 16, 63, cz * 16), (cx * 16 + 15, 63, cz * 16 + 15))
+    assert (body.min[0], body.min[2], body.max[0], body.max[2]) == (top.min[0], top.min[2], top.max[0], top.max[2])
+    assert (way_body.min[0], way_body.min[2], way_body.max[0], way_body.max[2]) == (way_top.min[0], way_top.min[2], way_top.max[0], way_top.max[2])
+    assert way_top.min[2] == top.max[2] + 1 and top.min[0] <= way_top.min[0] and way_top.max[0] <= top.max[0]
+    assert way_top.max[0] - way_top.min[0] + 1 == 4
+    assert top.min[1] == way_top.min[1] == gate["floor_y"]
+    assert body.max[1] == way_body.max[1] == gate["floor_y"] - 1
+    assert [f["block"] for f in spec["fills"]] == ["minecraft:dirt", "minecraft:grass_block", "minecraft:dirt", "minecraft:grass_block"]
+    assert spec["replace"] == ["minecraft:air", "minecraft:water", "minecraft:flowing_water"]
+    assert all("replace" not in f for f in spec["fills"])
+
+
+def test_the_raise_replaces_air_and_water_and_leaves_a_tree_and_the_bed_alone(fake: FakeBridge, bridge: Bridge) -> None:
+    level = FakeWorld(((320, -460), (360, -390)))
+    water, planks, stone = level.place("minecraft:water"), level.place("minecraft:oak_planks"), level.place("minecraft:stone")
+    for x, z in itertools.product(range(336, 352), range(-448, -432)):
+        level.edits[(x, 58, z)] = stone
+        for y in range(59, 63):
+            level.edits[(x, y, z)] = water
+    level.edits[(340, 63, -440)] = planks
+    level.edits[(341, 62, -440)] = planks
+    fake.worlds["plots"] = level
+    assert fills.box_edits(_raise_spec()).apply(bridge).ok
+    seen = fetch_region(bridge, "plots", Bounds((336, 58, -448), (351, 63, -433)))
+
+    def name(x: int, y: int, z: int) -> str:
+        return seen.palette[int(seen.blocks[seen.bounds.local((x, y, z))])]
+
+    assert name(338, 58, -445) == "minecraft:stone"
+    assert [name(338, y, -445) for y in range(59, 64)] == ["minecraft:dirt"] * 4 + ["minecraft:grass_block"]
+    assert name(340, 63, -440) == "minecraft:oak_planks" and name(341, 62, -440) == "minecraft:oak_planks"
+
+
+def test_a_fill_replaces_a_list_of_names_and_refuses_an_empty_list() -> None:
+    edits = fills.box_edits({"world": "w", "replace": ["minecraft:air", "minecraft:water"], "fills": [
+        {"bounds": {"min": [0, 0, 0], "max": [1, 1, 1]}, "block": "minecraft:dirt"},
+        {"bounds": {"min": [0, 2, 0], "max": [1, 2, 1]}, "block": "minecraft:stone", "replace": "minecraft:air"},
+    ]})
+    assert [op.from_block for op in edits.ops if isinstance(op, Replace)] == [("minecraft:air", "minecraft:water"), ("minecraft:air",)]
+    with pytest.raises(fills.FillError, match="empty list"):
+        fills.box_edits({"world": "w", "bounds": {"min": [0, 0, 0], "max": [1, 1, 1]}, "block": "minecraft:dirt", "replace": []})

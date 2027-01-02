@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -465,10 +466,23 @@ def _zone_checks(recipe: Recipe, index: WorldIndex, all_specs: list[checks_mod.C
     return specs
 
 
+def check_line(result: checks_mod.CheckResult) -> str:
+    """One line for the build's log: the check's id and PASS, or FAIL and its detail on the same line.
+
+    The line starts with ``check`` so that a detail holding ``::`` cannot begin a CI workflow command, and it goes to
+    stderr because stdout carries the lock path and content hash the caller reads.
+    """
+    if result.ok:
+        return f"check {result.id} PASS"
+    return f"check {result.id} FAIL: {' '.join(result.detail.split())}"
+
+
 def _run_checks(bridge: Bridge, recipe: Recipe, index: WorldIndex, specs: list[checks_mod.CheckSpec], region: Region) -> dict[str, Any]:
     """Run ``specs`` over ``region``, the whole recipe box, and answer the counts of those that report any."""
     # scan() refuses every finding, a stricter test than offdisk_clear, so running it here would only scan the zone twice.
     report = checks_mod.run_checks(bridge, index, [s for s in specs if s.kind != "offdisk_clear"], loaded={recipe.zone: region})
+    for result in report.results:
+        print(check_line(result), file=sys.stderr, flush=True)
     if report.failed:
         raise LevelError(f"{recipe.zone!r} failed {[f'{r.id}: {r.detail}' for r in report.failed]}")
     return {r.id: r.counts for r in report.results if r.counts}
