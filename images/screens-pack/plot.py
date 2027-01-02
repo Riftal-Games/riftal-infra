@@ -21,7 +21,7 @@ A 26th button, after the squares and carrying mark g, is the gold "Make a shop c
 or, in its place, the reason it cannot be made. It is drawn in the box's button place
 under the hint's rows, as the auction page draws "Sell this" but with no picture or
 text of its own, and it stands under the boxes, which cover it and take its taps while a square is
-chosen. A map that sends no such button draws as it would without this control.
+chosen. A map that sends no such button shows the 25 squares and the hint, with nothing drawn in the button place.
 """
 import fields
 import gang

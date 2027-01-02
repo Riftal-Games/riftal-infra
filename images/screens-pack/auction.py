@@ -319,10 +319,17 @@ def controls(doc):
                         "bindings": [kit.TITLE, view(both(lacks("#title_text", EMPTY), lacks("#title_text", SHOP)))]}},
             {"shop_window": {**kit.scroller((12, 24, "100% - 170px", "100% - 36px"), "server_form.riftal_shop_list"),
                              "bindings": [kit.TITLE, view(has("#title_text", SHOP))]}},
-            {"sentence": line_of((16, 128, "100% - 178px", 30), 3, ASH, "center", 5)},
+            {"sentence": line_of((16, 128, "100% - 178px", 30), 3, ASH, "center", 5,
+                                 bindings=[kit.TITLE, view(lacks("#title_text", SHOP))])},
             {"empty_edge": image("textures/ui/riftal_edge", 2, ("100% - 152px", 24, 140, "100% - 36px"))},
             {"empty_listing": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
-                                    [kit.TITLE, view(both(kit.marked("#title_text", [LISTING, SHOP]), lacks("#title_text", EMPTY)))], size=[124, "default"])},
+                                    [kit.TITLE, view(both(has("#title_text", LISTING), lacks("#title_text", EMPTY)))], size=[124, "default"])},
+            # The page's own hint for a shop chest is not drawn where the body has a third line, which says the
+            # owner's hint in its place. Every hint the plugin writes is a sentence, so a period in the body is what
+            # tells the third line from the two of a buyer's page, whose balances hold commas only.
+            {"empty_shop": label(HINT, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
+                                 [kit.TITLE, {"binding_name": "#form_text"},
+                                  view(both(has("#title_text", SHOP), lacks("#form_text", ".")))], size=[124, "default"])},
             {"empty_orders": label(HINT_ORDERS, ("100% - 144px", 70, 124, 10), 2, ASH, "center",
                                    [kit.TITLE, view(both(has("#title_text", ORDERS), lacks("#title_text", EMPTY)))], size=[124, "default"])},
             {"empty_mine": label(HINT_MINE, ("100% - 144px", 70, 124, 10), 2, ASH, "center",

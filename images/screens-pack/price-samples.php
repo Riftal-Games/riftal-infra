@@ -1,7 +1,7 @@
 <?php
 /**
  * Prints price-samples.json: the titles, bodies and button texts riftal-game's lib and economy
- * write for the price page, the count pages and the stack in the hand, which the pack self-test
+ * write for the price page, the count pages, the stack in the hand and a shop chest's page, which the pack self-test
  * draws through the pack's own visibility tests.
  *
  * Usage: php price-samples.php <riftal-game checkout>/lib <its commit> > price-samples.json
@@ -24,6 +24,7 @@ use RiftalGames\Lib\Screen\PageRow;
 use RiftalGames\Lib\Screen\RowButton;
 use RiftalGames\Lib\Screen\ScreenButton;
 use RiftalGames\Lib\Screen\ScreenLayout;
+use RiftalGames\Lib\Screen\Tile;
 
 function row(string $name, RowButton $b, string $small, string $right, ?int $item = null, array $lines = [], array $about = []) : PageRow{
 	return new PageRow($name, $b, $small, $right, $lines, null, $about, $item);
@@ -42,7 +43,9 @@ $out["tab_in_use"] = ScreenButton::tab("t", "Usual", true)->text;
 $out["hand_sell"] = ScreenButton::hand("h", row("64 Cobblestone", RowButton::gold("Sell this"), "In your hand", "", 4 * 65536, [], ["Sell it to other players for coins."]))->text;
 $out["hand_cannot"] = ScreenButton::hand("h", row("64 Cobblestone", RowButton::cannot("This item can't be sold"), "In your hand", "", 4 * 65536, [], ["Sell it to other players for coins."]))->text;
 $out["hand_bare"] = ScreenButton::hand("h", row("Stone Sword", RowButton::gold("Sell this"), "In your hand", "", null, [], ["Sell it to other players for coins."]))->text;
-$out["tile_gang"] = ScreenButton::pageRow("g", row("Marrow", RowButton::none(), "member", "online"))->text;
+$out["hand_here"] = ScreenButton::hand("h", row("64 Cobblestone", RowButton::gold("Sell this here"), "In your hand", "", 4 * 65536, [], ["Sell it to other players for coins."]))->text;
+$out["hand_full"] = ScreenButton::hand("h", row("64 Cobblestone", RowButton::cannot("This chest is full."), "In your hand", "", 4 * 65536, [], ["Sell it to other players for coins."]))->text;
+$out["tile_gang"] =ScreenButton::pageRow("g", row("Marrow", RowButton::none(), "member", "online"))->text;
 
 $cases = [
 	[ScreenLayout::Price, false, "", "Pick a price. You can take it back until it sells."],
@@ -58,4 +61,26 @@ foreach($cases as [$l, $empty, $when, $hint]){
 	$heads[] = ["layout" => $l->name, "empty" => $empty, "title" => $title, "body" => $body];
 }
 $out["heads"] = $heads;
+
+// A shop chest's page for a buyer has no hint and no stack in the hand. Its owner's has a hint, in the
+// place of the stack in the hand, where there is none to show.
+$shop = [];
+foreach([["buyer", ""], ["hold", "Hold a stack and tap the chest to sell it here."], ["full", "This chest is full."]] as [$who, $hint]){
+	[$title, $body] = ScreenLayout::Shop->head(1234, false, null, "", $hint);
+	$shop[] = ["who" => $who, "title" => $title, "body" => $body];
+}
+$out["shop_heads"] = $shop;
+$out["shop_tiles"] = [
+	ScreenButton::tile("t", Tile::listing("Cobblestone", ["Mined in the pit."], "you", 50, 64, 5000, 4 * 65536, null, 100))->text,
+	ScreenButton::tile("t", Tile::listing("Iron Ingot", ["Mined in the pit."], "Marrow", 400, 12, 5000, null, "textures/items/iron_ingot"))->text,
+];
+
+// The price page's hint where it is opened from a shop chest, in both forms.
+$chest = [];
+foreach(["Pick a price. Sold from this chest and in the auction house.",
+	"Nobody sells this yet. Pick your price. Sold from this chest and in the auction house."] as $hint){
+	[$title, $body] = ScreenLayout::Price->head(1234, false, null, "", $hint);
+	$chest[] = ["title" => $title, "body" => $body];
+}
+$out["chest_price_heads"] = $chest;
 echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
