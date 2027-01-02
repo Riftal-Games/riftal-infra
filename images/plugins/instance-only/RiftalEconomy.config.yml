@@ -2,11 +2,12 @@
 # on every boot, so this file stays authoritative; PluginBase::saveDefaultConfig()
 # never overwrites a file that already exists there.
 #
-# Everything below except the schema is the plugin's own shipped default
-# (images/riftal-game-snapshot/economy/resources/config.yml), sell shop
-# prices included. selftest.sh compares every line to that file but comments,
-# blanks and the schema, which it checks against the one compose creates,
-# riftal_dev. The password stays empty: RiftalGames\Lib\Database\DatabaseSettings reads the
+# Everything below except the schema and price-page.screen is the plugin's own
+# shipped default (images/riftal-game-snapshot/economy/resources/config.yml),
+# sell shop prices included. The plugin ships the price page off and this file
+# turns it on. selftest.sh compares every line to that file but comments,
+# blanks, the schema, which it checks against the one compose creates,
+# riftal_dev, and that one line, which it requires to be true here. The password stays empty: RiftalGames\Lib\Database\DatabaseSettings reads the
 # economy login's password from RIFTAL_DB_PASSWORD_ECONOMY in the instance's
 # environment, and throws if this file holds one too (ADR 008 item 5).
 database:
@@ -20,6 +21,17 @@ database:
 hud-lease-seconds: 86400
 auction-screen: true
 
+price-page:
+  screen: true
+  usual: [1.1, 1.2, 1.35, 1.5, 1.75, 2, 2.5, 3]
+  higher: [3.5, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100]
+  lower-rows: 12
+  usual-fixed: [100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000]
+  lower-fixed: [1, 2, 3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80]
+  higher-fixed: [12000, 15000, 20000, 25000, 30000, 40000, 50000, 60000, 80000, 100000, 120000, 150000, 200000, 250000, 300000, 400000, 500000, 600000, 800000, 1000000]
+  most: 999999999
+  unlisted-markup-percent: 25
+
 sell-spot:
   across: 1
   up: 3
@@ -27,6 +39,8 @@ sell-spot:
 sell-shop:
   form-reopen-seconds: 5
   hold-repeat-seconds: 0.4
+  bag-offer-seconds: 4
+  bag-confirm-after-seconds: 0.5
   pay-window-fee-percent: 10
   prices:
     "minecraft:cobblestone": 4

@@ -3,9 +3,11 @@
 # authoritative; PluginBase::saveDefaultConfig() never overwrites a file that
 # already exists there.
 #
-# riftal-game's welcome/resources/config.yml holds more than `database`, and the
-# plugin fills every top-level key absent here from the copy in its phar, so the
-# beats, the goal texts and the timings come from the build. The schema is the
+# riftal-game's welcome/resources/config.yml holds more than `database` and
+# `menu-screen`, and the plugin fills every top-level key absent here from the
+# copy in its phar, so the beats, the goal texts, the menu rows and the timings
+# come from the build. The plugin ships menu-screen off; selftest.sh requires it
+# true here and requires no other key beside `database`. The schema is the
 # one compose creates, riftal_dev. The password stays empty:
 # RiftalGames\Lib\Database\DatabaseSettings reads the welcome login's password
 # from RIFTAL_DB_PASSWORD_WELCOME in the instance's environment, and throws if
@@ -17,3 +19,5 @@ database:
   password: ""
   port: 3306
   worker-limit: 1
+
+menu-screen: true

@@ -28,6 +28,24 @@ hud-lease-seconds: 86400
 # and one warning is logged at enable.
 auction-screen: true
 
+# The price page, riftal-pm docs/design/tap.md 4.1. screen: true draws it with
+# the items pack's layouts (title marks a and b), used only while packs are
+# forced on join; false sends it as a plain list a client without them draws.
+# usual and higher are the going price's steps, lower-rows the most rows under
+# it, and the fixed lists each tab's prices while nothing sets a going price.
+# most caps every row and the going price. unlisted-markup-percent is what the
+# going price adds over the best ask or office price while none like it is listed.
+price-page:
+  screen: false
+  usual: [1.1, 1.2, 1.35, 1.5, 1.75, 2, 2.5, 3]
+  higher: [3.5, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100]
+  lower-rows: 12
+  usual-fixed: [100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000]
+  lower-fixed: [1, 2, 3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80]
+  higher-fixed: [12000, 15000, 20000, 25000, 30000, 40000, 50000, 60000, 80000, 100000, 120000, 150000, 200000, 250000, 300000, 400000, 500000, 600000, 800000, 1000000]
+  most: 999999999
+  unlisted-markup-percent: 25
+
 # The blocks round each sell-tagged location that sell on a use: across
 # blocks to each side on both floor axes, and from the marked block up blocks
 # over it (economy/docs/tuning-numbers.md). Whole numbers of blocks, 0 or more.
@@ -58,7 +76,14 @@ sell-spot:
 #
 # hold-repeat-seconds: uses closer together than this are one held button,
 # which sells or refuses once, so changing slot, item or stance during it
-# sells nothing more. Every use after a longer gap is new. Seconds, above 0.
+# sells nothing more. Every use after a longer gap is new, unless the client
+# marks it a held button's repeat after marking a new press once this
+# session. Seconds, above 0.
+#
+# bag-offer-seconds: how long the offer to sell the bag, made to a standing use
+# holding nothing the office buys, stands for a second use to take it up.
+# bag-confirm-after-seconds: how soon after the offer a use may take it up; one
+# sooner does nothing. Seconds, above 0, the second below the first.
 #
 # pay-window-fee-percent: the share of a sale's total kept at a sell spot also
 # tagged pay_window, rounded down once on the whole sale. Every other spot pays
@@ -66,6 +91,8 @@ sell-spot:
 sell-shop:
   form-reopen-seconds: 5
   hold-repeat-seconds: 0.4
+  bag-offer-seconds: 4
+  bag-confirm-after-seconds: 0.5
   pay-window-fee-percent: 10
   prices:
     "minecraft:cobblestone": 4

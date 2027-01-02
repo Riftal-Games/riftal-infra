@@ -45,7 +45,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=219
+EXPECTED_ASSERTIONS=229
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -448,6 +448,19 @@ check "without RiftalEffects.phar, no effects config lands and no effects passwo
   'boot "$me" && [ ! -e "$effects_on_volume" ] && ! grep -q RiftalEffects "$b/roster"'
 
 printf '\n== RiftalRiots, RiftalRares and RiftalWelcome load on `instance` alone, each as its own login (riftal-infra#1662, #1714)\n'
+# Whether config $1 holds the database section of login $2, with the compose
+# mysql, its schema, an empty password and only the six keys the plugins read,
+# and exactly the top-level lines in $3 besides.
+pit_config_ok() {
+  [ "$(grep -E "^[^[:space:]#]" "$1")" = "$3" ] &&
+    [ "$(db host "$1")" = mysql ] && [ "$(db username "$1")" = "$2" ] &&
+    [ "$(db schema "$1")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
+    grep -qx '  password: ""' "$1" &&
+    [ "$(sed -n '/^database:/,/^[^[:space:]#]/{/^[[:space:]]/p;}' "$1" | sed 's/^ *\([a-z-]*\):.*/\1/' | tr '\n' ' ')" = "host schema username password port worker-limit " ]
+}
+WELCOME_CONFIG="$DIR/RiftalWelcome.config.yml"
+# welcome's one setting beside database; the plugin's own copy supplies the rest.
+welcome_top="$(printf 'database:\nmenu-screen: true')"
 for pit_plugin in Riots:RIOTS Rares:RARES Welcome:WELCOME; do
   name="Riftal${pit_plugin%%:*}"
   flag="${pit_plugin#*:}"
@@ -455,11 +468,10 @@ for pit_plugin in Riots:RIOTS Rares:RARES Welcome:WELCOME; do
   password="${flag}_PW"
   config="$DIR/$name.config.yml"
   on_volume="$b/data/plugin_data/$name/config.yml"
-  check "the $login config is a database section alone, naming the compose mysql, its schema and the $login login, with no password" \
-    '[ "$(grep -E "^[^[:space:]#]" "$config")" = "database:" ] &&
-      [ "$(db host "$config")" = mysql ] && [ "$(db username "$config")" = "$login" ] &&
-      [ "$(db schema "$config")" = "$(jq -r .services.mysql.environment.MYSQL_DATABASE <<<"$real")" ] &&
-      grep -qx "  password: \"\"" "$config"'
+  top=database:
+  [ "$name" = RiftalWelcome ] && top="$welcome_top"
+  check "the $login config is a database section naming the compose mysql, its schema and the $login login, with no password, and no other top-level line than $(printf '%s' "$top" | tr '\n' ' ')" \
+    'pit_config_ok "$config" "$login" "$top"'
   check "instance gets RIFTAL_DB_PASSWORD_$flag from images/.env and instance-b gets none" \
     'jq -e ".services | .instance.environment.RIFTAL_DB_PASSWORD_$flag == \"${!password}\"
       and .[\"instance-b\"].environment.RIFTAL_DB_PASSWORD_$flag == null" <<<"$real" >/dev/null'
@@ -471,6 +483,20 @@ for pit_plugin in Riots:RIOTS Rares:RARES Welcome:WELCOME; do
   check "without $name.phar, no $login config lands and no $login password is needed" \
     'boot "$me" && [ ! -e "$on_volume" ] && ! grep -q "$name" "$b/roster"'
 done
+
+welcome_mutated="$work/welcome-mutated.yml"
+check "a welcome config holding a password is caught" \
+  'sed "s/^  password: \"\"\$/  password: \"x\"/" "$WELCOME_CONFIG" > "$welcome_mutated" &&
+    pit_config_ok "$WELCOME_CONFIG" welcome "$welcome_top" && ! pit_config_ok "$welcome_mutated" welcome "$welcome_top"'
+check "a welcome config naming another host is caught" \
+  'sed "s/^  host: \"mysql\"\$/  host: \"elsewhere\"/" "$WELCOME_CONFIG" > "$welcome_mutated" &&
+    ! pit_config_ok "$welcome_mutated" welcome "$welcome_top"'
+check "a welcome config holding another top-level key, or another database key, is caught" \
+  '{ cat "$WELCOME_CONFIG"; printf "menu:\n  title: x\n"; } > "$welcome_mutated" &&
+    ! pit_config_ok "$welcome_mutated" welcome "$welcome_top" &&
+    awk "{ print } /^  port: 3306\$/ { print \"  extra: 1\" }" "$WELCOME_CONFIG" > "$welcome_mutated" &&
+    ! cmp -s "$WELCOME_CONFIG" "$welcome_mutated" &&
+    ! pit_config_ok "$welcome_mutated" welcome "$welcome_top"'
 
 printf '\n== RiftalEnchants joins the roster when built, with no login (riftal-infra#1665)\n'
 check "with RiftalEnchants.phar built it joins the roster and needs no password" \
@@ -1000,8 +1026,23 @@ check "every line in riftal-game's accounts config.yml but the schema matches th
 check "a shipped database.port the accounts config does not carry is caught" \
   'sed "s/^  port:.*/  port: 3307/" "$ACCOUNTS_SHIPPED" > "$mutated" &&
     [ "$(settings "$mutated")" != "$(settings "$ACCOUNTS_CONFIG")" ]'
-check "every line in riftal-game's economy config.yml but the schema matches the economy config" \
-  '[ -n "$(settings "$ECONOMY_SHIPPED")" ] && [ "$(settings "$ECONOMY_SHIPPED")" = "$(settings "$ECONOMY_CONFIG")" ]'
+# The price page's screen flag in config $1, empty when it has no price-page section.
+price_screen() { sed -n '/^price-page:/,/^[^[:space:]#]/s/^  screen: \(.*\)$/\1/p' "$1"; }
+# Config $1 with the price page's screen switched on, the one line the economy
+# config sets where the plugin ships it off.
+price_screen_on() { sed '/^price-page:/,/^[^[:space:]#]/s/^  screen: false$/  screen: true/' "$1"; }
+check "every line in riftal-game's economy config.yml but the schema and the price page's screen matches the economy config" \
+  '[ -n "$(settings "$ECONOMY_SHIPPED")" ] && [ -n "$(price_screen "$ECONOMY_SHIPPED")" ] &&
+    [ "$(price_screen_on "$ECONOMY_SHIPPED" | settings /dev/stdin)" = "$(settings "$ECONOMY_CONFIG")" ]'
+check "the economy config switches the price page on" \
+  '[ "$(price_screen "$ECONOMY_CONFIG")" = true ]'
+check "an economy config with the price page off is caught" \
+  'sed "/^price-page:/,/^[^[:space:]#]/s/^  screen: true\$/  screen: false/" "$ECONOMY_CONFIG" > "$mutated" &&
+    [ "$(price_screen "$mutated")" = false ]'
+check "a shipped price page value the economy config does not carry is caught" \
+  'sed "s/^  most: .*/  most: 1/" "$ECONOMY_SHIPPED" > "$mutated" &&
+    ! cmp -s "$ECONOMY_SHIPPED" "$mutated" &&
+    [ "$(price_screen_on "$mutated" | settings /dev/stdin)" != "$(settings "$ECONOMY_CONFIG")" ]'
 check "a shipped sell shop price the economy config does not carry is caught" \
   'sed "s/^    \"minecraft:coal\": .*/    \"minecraft:coal\": 6/" "$ECONOMY_SHIPPED" > "$mutated" &&
     [ "$(settings "$mutated")" != "$(settings "$ECONOMY_CONFIG")" ]'
@@ -1018,6 +1059,16 @@ check "a shipped gang level threshold the gangs config does not carry is caught"
 
 check "every line in riftal-game's cells config.yml but the schema matches the cells config" \
   '[ -n "$(settings "$CELLS_SHIPPED")" ] && [ "$(settings "$CELLS_SHIPPED")" = "$(settings "$CELLS_CONFIG")" ]'
+check "the welcome config switches the menu on" \
+  'grep -qx "menu-screen: true" "$WELCOME_CONFIG"'
+check "a welcome config with the menu off is caught" \
+  'sed "s/^menu-screen: true\$/menu-screen: false/" "$WELCOME_CONFIG" > "$mutated" &&
+    ! grep -qx "menu-screen: true" "$mutated"'
+check "the gangs config keeps the gang page off" \
+  'grep -qx "gang-screen: false" "$GANGS_CONFIG"'
+check "a gangs config with the gang page on is caught" \
+  'sed "s/^gang-screen: false\$/gang-screen: true/" "$GANGS_CONFIG" > "$mutated" &&
+    ! grep -qx "gang-screen: false" "$mutated" && [ "$(settings "$GANGS_SHIPPED")" != "$(settings "$mutated")" ]'
 check "a shipped rank layer the cells config does not carry is caught" \
   'sed "s/^  \"C\": 3/  \"C\": 4/" "$CELLS_SHIPPED" > "$mutated" &&
     ! cmp -s "$CELLS_SHIPPED" "$mutated" && [ "$(settings "$mutated")" != "$(settings "$CELLS_CONFIG")" ]'
