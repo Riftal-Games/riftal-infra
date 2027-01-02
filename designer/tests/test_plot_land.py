@@ -233,3 +233,64 @@ def test_a_level_with_no_top_blocks_is_refused() -> None:
     hm.top = None
     with pytest.raises(ValueError, match="no top blocks"):
         _check(hm)
+
+
+def _with_block(hm: Heightmap, where: tuple[slice, slice], name: str) -> Heightmap:
+    hm.palette.append(name)
+    return _paint(hm, where, len(hm.palette) - 1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "minecraft:waterlily", "minecraft:lily_pad", "minecraft:frog_spawn", "minecraft:mangrove_roots",
+        "minecraft:muddy_mangrove_roots", "minecraft:sea_pickle", "minecraft:tube_coral", "minecraft:brain_coral_fan",
+        "minecraft:dead_fire_coral_wall_fan", "minecraft:coral_fan_dead",
+    ],
+)
+def test_a_block_that_lies_on_water_counts_as_wet(name: str) -> None:
+    ok, detail = _check(_with_block(_flat(), _at(8, 8, 8, 8), name))
+    assert not ok and detail == "plot 0 (chunk 0, 0): 1 of 256 columns are water, lava or ice"
+
+
+def test_a_lily_pad_on_a_lake_in_a_starter_plot_fails_and_cuts_it_off() -> None:
+    hm = _paint(_flat(), _plot(3), WATER)
+    ok, detail = _check(_with_block(hm, _at(40, 8, 40, 8), "minecraft:waterlily"))
+    assert not ok
+    assert detail == "plot 3 (chunk 2, 0): 256 of 256 columns are water, lava or ice; cut off from prison_gate, 0 of 0 ground columns reached"
+
+
+def test_a_lily_pad_on_the_gate_ring_fails_the_gate() -> None:
+    ok, detail = _check(_with_block(_flat(), _at(18, -30, 18, -30), "minecraft:lily_pad"))
+    assert not ok and detail == "gate: 1 of 144 columns within 3 of the pad are water, lava or ice, first at (18, -30)"
+
+
+@pytest.mark.parametrize("name", ["minecraft:coral_block", "minecraft:tube_coral_block", "minecraft:dead_brain_coral_block", "minecraft:mud"])
+def test_a_solid_block_of_the_shallows_is_still_ground(name: str) -> None:
+    assert _check(_with_block(_flat(), _at(8, 8, 8, 8), name))[0]
+
+
+def _cut(hm: Heightmap, max_x: int, max_z: int) -> Heightmap:
+    """``hm`` without the columns east of ``max_x`` and south of ``max_z``."""
+    nz, nx = max_z - hm.bounds.min[1] + 1, max_x - hm.bounds.min[0] + 1
+    return Heightmap("plots", Bounds2D(hm.bounds.min, (max_x, max_z)), hm.heights[:nz, :nx], hm.top[:nz, :nx], hm.palette)
+
+
+def test_a_level_that_stops_inside_the_gate_s_ring_is_refused() -> None:
+    ok, detail = _check(_cut(_flat(), 47, -19))
+    assert not ok
+    assert "the gate's pad and the 3 columns round it, x 17..31 z -31..-17, are not all in the level" in detail
+
+
+def test_a_gate_outside_the_level_is_refused() -> None:
+    found = plot_land_valid(_flat(), _under(), GATE, (200, LEVEL + 1, 200), CELLS, dry_plots=DRY_PLOTS, max_water_percent=25)
+    assert not found.ok
+    assert "prison_gate (200, 64, 200) is outside the level" in found.detail
+
+
+def test_a_plot_the_level_does_not_reach_is_named() -> None:
+    ok, detail = _check(_cut(_flat(), 31, 47))
+    assert not ok
+    assert [part for part in detail.split("; ") if "not in the level" in part] == [
+        "plot 2 (chunk 2, -2): not in the level", "plot 3 (chunk 2, 0): not in the level", "plot 4 (chunk 2, 2): not in the level",
+    ]

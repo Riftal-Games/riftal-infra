@@ -3,13 +3,14 @@
 Terrain the generator populates differs between two builds of one seed, so this reads the level that was built, as the
 heightmap the bridge reports for the whole grid, and never a prediction from the seed.
 
-A column is judged by its top block alone. Water, lava and ice are wet. A leaf, log or wood block, and a block that hurts
-(cactus, fire, magma), is in the way and is not ground, because the top of a tree says nothing of the ground under it. Every
-other block is ground, and a player's feet rest at its top: one above a full block, level with a plant, half a block up
-rounded up on a slab. A two-high plant is read one lower, since its top is the upper half. A step to a neighbouring column is
-open when the feet rise by at most ``max_up`` (a jump is one) or fall by at most ``max_drop``, in the four directions. The
-wilderness is closed to breaking and placing at launch, so a player who drops more than one cannot climb back, which is why
-``max_drop`` is one in ``checks.yaml``.
+A column is judged by its top block alone. Water, lava and ice are wet, and so is a block that only ever lies on water or
+holds it, since the water under it never reaches the heightmap: a lily pad, frog spawn, mangrove roots, a sea pickle and a
+coral. A leaf, log or wood block, and a block that hurts (cactus, fire, magma), is in the way and is not ground, because the
+top of a tree says nothing of the ground under it. Every other block is ground, and a player's feet rest at its top: one above
+a full block, level with a plant, half a block up rounded up on a slab. A two-high plant is read one lower, since its top is
+the upper half. A step to a neighbouring column is open when the feet rise by at most ``max_up`` (a jump is one) or fall by at
+most ``max_drop``, in the four directions. The wilderness is closed to breaking and placing at launch, so a player who drops
+more than one cannot climb back, which is why ``max_drop`` is one in ``checks.yaml``.
 """
 
 from __future__ import annotations
@@ -26,11 +27,19 @@ from designer.verify import Check, Pos
 
 # Lava is a hazard class of its own and ice, which a player who breaks it drops into water, is no ground to build a plot on.
 WET_EXTRA = frozenset({"lava", "flowing_lava", "ice", "frosted_ice"})
+# The bridge reads a chunk's main block layer only, so water under a lily pad, or in a waterlogged block, never arrives and the
+# block's own name is all there is to read.
+WATER_BORNE = frozenset({"waterlily", "lily_pad", "frog_spawn", "frogspawn", "mangrove_roots", "muddy_mangrove_roots", "sea_pickle"})
 DOUBLE_PLANTS = frozenset({"tall_grass", "tall_dry_grass", "large_fern", "sunflower", "lilac", "rose_bush", "peony"})
 
 
+def _is_coral(base: str) -> bool:
+    return "coral" in base and not base.endswith("coral_block")
+
+
 def is_wet(name: str) -> bool:
-    return classify(name) == BlockClass.LIQUID or base_name(name) in WET_EXTRA
+    base = base_name(name)
+    return classify(name) == BlockClass.LIQUID or base in WET_EXTRA or base in WATER_BORNE or _is_coral(base)
 
 
 def _kinds(palette: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
