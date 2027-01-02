@@ -175,5 +175,10 @@ auction-house:
 # world: the world folder whose chests can be shop chests,
 # docs/specs/017-plots-protection-chest-shops.md. RiftalPlots' plots world,
 # the same name on every instance.
+#
+# wait-seconds: how long /shopchest and the land map's "Make a shop chest"
+# wait for the chest to tap, long enough to walk from the land clerk to one's
+# plot (economy/docs/tuning-numbers.md). Seconds, above 0.
 shop-chests:
   world: "plots"
+  wait-seconds: 180

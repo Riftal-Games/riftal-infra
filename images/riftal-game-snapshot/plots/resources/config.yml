@@ -39,6 +39,16 @@ regrow-writes-per-tick: 64
 # refusal. A message rate, not a design-plan tuning number.
 refusal-tip-seconds: 3
 
+# map-screen: true shows an owner the land map (riftal-pm docs/design/tap.md
+# 4.5) on the plot page. false sends an owner off the Plots the form that
+# counts their squares, and one on the Plots the chat line naming their plot.
+# true needs max-plot-side-chunks 5, and is used only while packs are forced
+# on join, since a client without the items pack draws the map as plain
+# buttons; with packs not forced the page is sent as with false, and one
+# warning is logged at enable. The map's gold press buys through /plot expand,
+# which is typed either way.
+map-screen: false
+
 # The metres a plot line shows to a plot, rounded to this many and never under
 # it, as RiftalWelcome's goal_metres_step rounds the goal bar's. At least 1. Not
 # a design-plan tuning number.

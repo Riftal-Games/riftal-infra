@@ -456,7 +456,9 @@ tracked `RiftalPlots.config.yml` to `/data/plugin_data/RiftalPlots/config.yml`
 on every boot, and stops the boot naming `RIFTAL_DB_PASSWORD_PLOTS` when it is
 unset. The plugin opens its database on enable and the shipped config names
 the schema `riftal`, which this stack does not have, so the override sets
-`riftal_dev` as it does for `RiftalEconomy`. The password comes only from the
+`riftal_dev` as it does for `RiftalEconomy`. No other line differs from the
+shipped one, and `map-screen` is `false` there as in the plugin, which
+`selftest.sh` requires. The password comes only from the
 environment. The migration runner provisions `plots` with
 `riftal_role_plots`, which `grants.sql` must create, with SELECT on `plots`
 and `plot_chunks` and EXECUTE on `plots_claim`. Run the runner with

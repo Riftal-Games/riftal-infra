@@ -94,3 +94,4 @@ auction-house:
 
 shop-chests:
   world: "plots"
+  wait-seconds: 180
