@@ -76,6 +76,15 @@
 # has none. Every other value is kept; comments are not. A file that cannot be
 # rewritten that way stops the boot.
 #
+# The same file's worlds section is written here and nowhere else: one entry for
+# each zone in RIFTAL_LEVEL_ZONES but the instance's --level-name, which core
+# loads as its default level. Core prepares every entry before any plugin that
+# loads after the worlds enables, and generates a level for an entry whose folder
+# holds none, so once seed-levels.sh has run, a zone whose /data/worlds folder is
+# not a readable level carrying the manifest seed-levels.sh copies in stops the
+# boot. An entry from an earlier file is not kept, and an instance that lists one
+# zone gets an empty section.
+#
 # The resource packs in /opt/riftal/resource_packs are staged into
 # /data/resource_packs on every boot, with the resource_packs.yml that forces
 # them, so every joining client is sent the packs the image holds and a client
@@ -113,6 +122,26 @@ content_sha256() {
 	sed -n 's/^ *"content_sha256": *"\([0-9a-f]\{64\}\)",\{0,1\} *$/\1/p' "$1" 2>/dev/null || true
 }
 
+# $1 a zone core is told to load. Prints what makes /data/worlds/$1 something core
+# would generate over or cannot read, and returns 1, or prints nothing for a
+# seeded level. Core generates a level when a folder holds no level it can
+# match, and stops on one it matches and cannot read.
+level_fault() {
+	local dir=/data/worlds/$1
+	if [ ! -d "$dir" ]; then
+		echo "$dir is not a folder"
+	elif [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
+		echo "$dir cannot be read by this user"
+	elif [ ! -f "$dir/level.dat" ] || [ ! -r "$dir/level.dat" ]; then
+		echo "$dir holds no readable level.dat"
+	elif [ -z "$(content_sha256 "$dir/level-manifest.json")" ]; then
+		echo "$dir holds no level-manifest.json with a content_sha256, so seed-levels.sh did not put it there"
+	else
+		return 0
+	fi
+	return 1
+}
+
 # $1 a plugin with a database login. Prints the file its config is rendered from.
 config_source() {
 	if [ "$1" = RiftalMines ] && [ -n "${RIFTAL_MINES_CONFIG+x}" ]; then
@@ -131,11 +160,12 @@ prune_log_archive() {
 }
 
 # $1 the file to read, $2 the file to write, $3 ice-udp-mux, $4 and $5 the ends of
-# port-range, $6 the advertised address. Prints why on a failure.
+# port-range, $6 the advertised address, $7 the zones core loads beside its default
+# level, separated by spaces. Prints why on a failure.
 render_pocketmine_yml() {
 	php -- "$@" <<'PHP'
 <?php
-[, $source, $out, $mux, $low, $high, $address] = $argv;
+[, $source, $out, $mux, $low, $high, $address, $levels] = $argv;
 set_error_handler(static function(int $severity, string $message) : bool{
 	throw new RuntimeException($message);
 });
@@ -164,6 +194,13 @@ try{
 	$nethernet["advertise-addresses"] = [$address];
 	$transport["nethernet"] = $nethernet;
 	$config["transport"] = $transport;
+	$config["worlds"] = array_fill_keys($levels === "" ? [] : explode(" ", $levels), []);
+	foreach(array_keys($config["worlds"]) as $name){
+		// Core skips an entry whose key is not a string, and PHP makes a key of digits an integer.
+		if(!is_string($name)){
+			throw new RuntimeException("the level name $name is all digits, which core reads as a number and never loads");
+		}
+	}
 	$text = yaml_emit($config, YAML_UTF8_ENCODING);
 	if($read($text) !== [$config]){
 		throw new RuntimeException("writing it back would change another value");
@@ -386,6 +423,19 @@ if ! [[ $log_prune =~ ^[1-9][0-9]*$ ]]; then
 	refuse "RIFTAL_LOG_PRUNE_SECONDS is '$log_prune', not a number of seconds above 0"
 fi
 
+default_level=
+for arg in "${pm_args[@]}"; do
+	case "$arg" in
+	--level-name=*) default_level=${arg#--level-name=} ;;
+	esac
+done
+load_zones=()
+for zone in "${zones[@]}"; do
+	if [ "$zone" != "$default_level" ]; then
+		load_zones+=("$zone")
+	fi
+done
+
 # Rendered outside /data, so a file that cannot be rewritten stops the boot
 # before /data is written.
 pm_yml_source=$PM_YML_DEFAULT
@@ -396,7 +446,7 @@ if [ -e "$PM_YML" ] || [ -L "$PM_YML" ]; then
 	pm_yml_source=$PM_YML
 fi
 pm_yml_new="$(mktemp)"
-if ! out="$(render_pocketmine_yml "$pm_yml_source" "$pm_yml_new" "$ice_mux" "${ice_ports%-*}" "${ice_ports#*-}" "$advertise" 2>&1)"; then
+if ! out="$(render_pocketmine_yml "$pm_yml_source" "$pm_yml_new" "$ice_mux" "${ice_ports%-*}" "${ice_ports#*-}" "$advertise" "${load_zones[*]}" 2>&1)"; then
 	refuse "$pm_yml_source cannot take the NetherNet settings: $out"
 fi
 
@@ -445,6 +495,13 @@ done
 
 "$BOOT/deliver-world-index.sh" || refuse "deliver-world-index.sh failed"
 "$BOOT/seed-levels.sh" || refuse "seed-levels.sh failed"
+
+# Before the rename below, so a refused boot leaves the file as it was.
+for zone in "${load_zones[@]}"; do
+	if ! fault="$(level_fault "$zone")"; then
+		refuse "core would generate zone $zone, which the worlds section names: $fault"
+	fi
+done
 
 # The rename replaces the file in one step, so a killed boot never leaves part of
 # it, and a file that was there keeps its mode.

@@ -60,6 +60,15 @@
 # values, and a boot with the other ICE pair must change only those in an edited
 # one. Every bad ICE or advertise value, and a pocketmine.yml that cannot be
 # rewritten, must stop the start command.
+# The same file's worlds section must name every listed zone but the --level-name
+# one and nothing from an earlier file. The function that renders it is read out of
+# the image's start command and run on zone lists of its own, including one that
+# leaves no entry and one no entry can be made from. Each zone the section names
+# must be a seeded level when core starts: a folder that is empty, holds no
+# manifest, holds no level.dat, is a file or cannot be read stops the boot before
+# the file is written. The first boot's log must prepare both zones, generate none,
+# and pass images/loads-check.sh, which reads RiftalCustody enabled before the
+# first level is prepared.
 # A booted instance must give its counts in the RakNet pong and in the NetherNet
 # answer the server list reads, and must not answer a query, which the plain core
 # image does. A boot over twelve archived server logs must keep the newest ten by
@@ -76,7 +85,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=156
+EXPECTED_ASSERTIONS=167
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -98,6 +107,8 @@ tree_vol="riftal_smoke_start_$$_tree"
 ice_vol="riftal_smoke_start_$$_ice"
 restart_vol="riftal_smoke_start_$$_restartdata"
 level_vols=("${level_prefix}smoke_a" "${level_prefix}smoke_b" "${level_prefix}tamper" "${level_prefix}badtree")
+fault_prefix="riftal_smoke_start_$$_fault_"
+fault_vols=("${fault_prefix}empty" "${fault_prefix}nomanifest" "${fault_prefix}nodat" "${fault_prefix}file" "${fault_prefix}unreadable")
 work="$(mktemp -d)"
 chmod 0777 "$work"
 cleanup() {
@@ -108,7 +119,7 @@ cleanup() {
   docker rm -v "$park" >/dev/null 2>&1 || true
   docker stop -t 60 "$restartc" >/dev/null 2>&1 || true
   docker rm -v "$restartc" >/dev/null 2>&1 || true
-  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "$ice_vol" "$restart_vol" "${level_vols[@]}" >/dev/null 2>&1 || true
+  docker volume rm "$data_vol" "$plugins_vol" "$gen_vol" "$empty_vol" "$tree_vol" "$ice_vol" "$restart_vol" "${level_vols[@]}" "${fault_vols[@]}" >/dev/null 2>&1 || true
   docker image rm "$image:$tag_n" "$image:$tag_m" >/dev/null 2>&1 || true
   docker image rm "riftal_smoke_start/backup:$tag_n" "riftal_smoke_start/backup:$tag_m" \
     "riftal_smoke_start/backup-base:$tag_n" "riftal_smoke_start/backup-base:$tag_m" >/dev/null 2>&1 || true
@@ -511,6 +522,70 @@ docker volume create "$ice_vol" >/dev/null
 pm_yml_refusal "an unparsable pocketmine.yml" 'transport: [unclosed'
 pm_yml_refusal "a pocketmine.yml whose transport.nethernet is a scalar" 'transport: {nethernet: scalar}'
 
+# The function that writes the worlds section, taken from the start command the
+# image carries and run on its own, since the images hold two zones and a boot
+# cannot name more.
+cat >"$work/render-case.sh" <<'RENDER'
+#!/bin/bash
+# $1 the zones core loads beside its default level. /source.yml, when mounted, is
+# the file the section is written over.
+set -euo pipefail
+eval "$({ sed -n '/^render_pocketmine_yml() {/,/^PHP$/p' /opt/riftal/start-release.sh; echo '}'; })"
+source=phar:///opt/pocketmine/PocketMine-MP.phar/resources/pocketmine.yml
+[ ! -f /source.yml ] || source=/source.yml
+render_pocketmine_yml "$source" /tmp/out.yml false 19140 19160 127.0.0.1 "$1"
+php -r 'echo json_encode(yaml_parse_file("/tmp/out.yml")["worlds"]), "\n";'
+RENDER
+
+# $1 the case, $2 the zones, $3 what the command prints, and $4 the content of the
+# file the section is written over, core's default when empty.
+expect_worlds() {
+  local got source=()
+  if [ -n "${4-}" ]; then
+    printf '%s\n' "$4" >"$work/source.yml"
+    source=(-v "$work/source.yml:/source.yml:ro")
+  fi
+  got="$(docker run --rm -m 1g --cpus 1 --network none "${source[@]}" -v "$work/render-case.sh:/render-case.sh:ro" \
+    --entrypoint bash "$image:$tag_n" /render-case.sh "$2" 2>&1 || true)"
+  if [ "$got" = "$3" ]; then
+    pass "$1"
+  else
+    fail "$1 printed: $got"
+  fi
+}
+expect_worlds "the worlds section names each zone beside the default level, in the order given" \
+  "lumber quarry plots" '{"lumber":[],"quarry":[],"plots":[]}'
+expect_worlds "an instance with no zone beside its default level gets an empty worlds section" "" '[]'
+expect_worlds "a worlds section from an earlier file is replaced, not merged" "lumber" '{"lumber":[]}' \
+  $'worlds:\n  old:\n    seed: 1\n  lumber:\n    generator: flat'
+expect_worlds "a zone of digits alone, which core skips as a number, stops the render" "plots 2024" \
+  'the level name 2024 is all digits, which core reads as a number and never loads'
+
+# $1 a volume, $2 the commands that leave /data/worlds/smoke_b as the case needs
+# it. seed-levels.sh leaves a folder that is already there alone.
+fault_volume() {
+  docker volume create "$1" >/dev/null
+  docker run --rm -m 1g --cpus 1 --network none -v "$1:/data" -e "CONTENT=$content_b" --entrypoint sh "$image:$tag_n" \
+    -c "mkdir -p /data/worlds && $2"
+}
+manifest_of_b='printf "{\n  \"content_sha256\": \"%s\"\n}\n" "$CONTENT" >/data/worlds/smoke_b/level-manifest.json'
+fault_volume "${fault_prefix}empty" 'mkdir /data/worlds/smoke_b'
+fault_volume "${fault_prefix}nomanifest" 'mkdir /data/worlds/smoke_b && echo level >/data/worlds/smoke_b/level.dat'
+fault_volume "${fault_prefix}nodat" "mkdir /data/worlds/smoke_b && $manifest_of_b"
+fault_volume "${fault_prefix}file" 'touch /data/worlds/smoke_b'
+fault_volume "${fault_prefix}unreadable" "mkdir /data/worlds/smoke_b && echo level >/data/worlds/smoke_b/level.dat && $manifest_of_b && chmod 000 /data/worlds/smoke_b"
+refused_unseeded="core would generate zone smoke_b, which the worlds section names: /data/worlds/smoke_b"
+REFUSAL_DATA="${fault_prefix}empty" REFUSAL_ABSENT=/data/pocketmine.yml expect_level_refusal \
+  "a zone folder that is empty" "$refused_unseeded holds no readable level.dat"
+REFUSAL_DATA="${fault_prefix}nomanifest" REFUSAL_ABSENT=/data/pocketmine.yml expect_level_refusal \
+  "a zone folder core generated, with a level.dat and no manifest" "$refused_unseeded holds no level-manifest.json with a content_sha256"
+REFUSAL_DATA="${fault_prefix}nodat" REFUSAL_ABSENT=/data/pocketmine.yml expect_level_refusal \
+  "a zone folder with a manifest and no level.dat" "$refused_unseeded holds no readable level.dat"
+REFUSAL_DATA="${fault_prefix}file" REFUSAL_ABSENT=/data/pocketmine.yml expect_level_refusal \
+  "a zone path that is a file" "$refused_unseeded is not a folder"
+REFUSAL_DATA="${fault_prefix}unreadable" REFUSAL_ABSENT=/data/pocketmine.yml expect_level_refusal \
+  "a seeded zone folder the server's user cannot read" "$refused_unseeded cannot be read by this user"
+
 # The policy of the instance in the production compose file, never a copy of it.
 instance_restart="$(awk '/^  [a-z]+:$/ { in_instance = ($1 == "instance:") } in_instance && /^    restart:/ { print $2 }' "$DIR/production/compose.yaml")"
 if [ -n "$instance_restart" ] && [ "$(wc -l <<<"$instance_restart")" -eq 1 ]; then
@@ -696,6 +771,17 @@ if [ "$(cat "$work/answers")" = "pong 0/20 nethernet 0/20 query none" ]; then
 else
   fail "the booted instance answers: $(cat "$work/answers")"
 fi
+if [ "$(grep -cF ']: Preparing world "smoke_a"' "$log_n")" -eq 1 ] && [ "$(grep -cF ']: Preparing world "smoke_b"' "$log_n")" -eq 1 ] \
+  && ! grep -qF 'Generating spawn terrain' "$log_n"; then
+  pass "the first boot prepared the default level and the zone its worlds section names, each once, and generated none"
+else
+  fail "the first boot's levels: $(grep -E 'Preparing world|Generating spawn' "$log_n")"
+fi
+if loads="$(bash "$DIR/../images/loads-check.sh" "$log_n")"; then
+  pass "the first boot reads LOADS with RiftalCustody enabled before the first level: $loads"
+else
+  fail "the first boot does not read LOADS: $loads"
+fi
 missing=""
 for entry in ${levels_label//,/ }; do
   zone="${entry%%=*}"
@@ -756,8 +842,8 @@ for plugin in RiftalMines RiftalRanks RiftalCells RiftalEffects RiftalRares Rift
 done
 # $1 ice-udp-mux, $2 the last port, $3 the advertised address, $4 a copy of the
 # file the volume held before the boot, or nothing for core's default. Compares
-# the parsed /data/pocketmine.yml with that file carrying the three values and no
-# other difference.
+# the parsed /data/pocketmine.yml with that file carrying the three values, a
+# worlds section that names smoke_b alone, and no other difference.
 pm_yml_is() {
   local before=() source=phar:///opt/pocketmine/PocketMine-MP.phar/resources/pocketmine.yml
   if [ -n "${4:-}" ]; then
@@ -770,12 +856,13 @@ pm_yml_is() {
     $want["transport"]["nethernet"]["ice-udp-mux"] = $mux === "true";
     $want["transport"]["nethernet"]["port-range"] = [19140, (int) $high];
     $want["transport"]["nethernet"]["advertise-addresses"] = [$address];
+    $want["worlds"] = ["smoke_b" => []];
     $got = yaml_parse(file_get_contents("/data/pocketmine.yml"));
     if ($got !== $want) { var_export($got); exit(1); }
   ' -- "$source" "$1" "$2" "$3"
 }
 if out="$(pm_yml_is false 19160 127.0.0.1 2>&1)"; then
-  pass "an empty /data got core's default pocketmine.yml with the mux-off range and 127.0.0.1 advertised"
+  pass "an empty /data got core's default pocketmine.yml with the mux-off range, 127.0.0.1 advertised and smoke_b the only zone in its worlds section"
 else
   fail "the first boot's pocketmine.yml is: $out"
 fi
@@ -784,6 +871,7 @@ docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data" --entrypoint 
   $c["settings"]["shutdown-message"] = "kept by the start command";
   $c["transport"]["nethernet"]["mtu"] = 1180;
   $c["operator-key"] = ["on" => "off", "list" => [1, "2", null]];
+  $c["worlds"] = ["stale" => ["seed" => 1], "smoke_b" => ["generator" => "flat"]];
   file_put_contents("/data/pocketmine.yml", yaml_emit($c, YAML_UTF8_ENCODING));'
 docker run --rm -m 1g --cpus 1 --network none -v "$data_vol:/data:ro" --entrypoint cat "$image:$tag_n" \
   /data/pocketmine.yml >"$work/pm-before.yml"
@@ -807,7 +895,7 @@ boot "$tag_n" "" "$log_mux" -e RIFTAL_NETHERNET_ICE_PORTS=19140-19140 -e RIFTAL_
   -e RIFTAL_NETHERNET_ADVERTISE=203.0.113.10
 if out="$(pm_yml_is true 19140 203.0.113.10 "$work/pm-before.yml" 2>&1)" && grep -q 'Stopping other threads' "$log_mux" \
   && ! grep -Eq 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_mux"; then
-  pass "a boot with the mux pair changed the three values of an edited pocketmine.yml and no other"
+  pass "a boot with the mux pair changed the three values and the worlds section of an edited pocketmine.yml, and no other, leaving no stale entry"
 else
   fail "after the mux boot: $out $(grep -E 'CRITICAL|ERROR|EMERGENCY|Exception' "$log_mux"; tail -5 "$log_mux")"
 fi

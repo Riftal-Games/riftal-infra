@@ -119,6 +119,30 @@ debug_check() {
   fi
 }
 
+# $1 a boot log, $2 the instance's RIFTAL_LEVEL_ZONES. Core logs `Preparing world
+# "<zone>"` each time it loads or generates a level, and `Generating spawn
+# terrain` only while it generates one, so a listed zone read once and no such line
+# show that every level was loaded from its seeded folder.
+levels_check() {
+  local zone count bad=0
+  if [ -z "${2//[[:space:]]/}" ]; then
+    printf '::error::the instance names no zone, so no level can be read as prepared\n'
+    return 1
+  fi
+  for zone in $2; do
+    count="$(grep -cF "]: Preparing world \"$zone\"" "$1" || true)"
+    if [ "$count" != 1 ]; then
+      printf '::error::the boot log prepares level "%s" %s time(s), not once\n' "$zone" "$count"
+      bad=1
+    fi
+  done
+  if grep -qF 'Generating spawn terrain' "$1"; then
+    printf '::error::the boot log holds a Generating spawn terrain line, so core generated a level\n'
+    bad=1
+  fi
+  return "$bad"
+}
+
 # $1 the instance's UDP socket table. With mux on, the WebRTC media of every
 # NetherNet connection shares port 19140, and the socket exists only while a
 # connection is open, so an idle instance holds none. At most one on 19140,
@@ -224,6 +248,8 @@ golive_reads() {
   check "step 7: the pong reads the definition's player limit" pong_check "$pong"
   check "step 7: core wrote a debug line on this boot, so --debug.level=2 reached it" debug_check "$log"
   check "step 7: the start command was given the hourly archive prune" prune_check "$log"
+  check "step 7: core prepared every zone of the definition from its folder and generated none" \
+    levels_check "$log" "$(sed -n 's/^RIFTAL_LEVEL_ZONES=//p' <<<"$(env_of "$instance")")"
   udp="$(docker exec "$instance" cat /proc/net/udp)" || die "the UDP socket table cannot be read in the instance"
   check "step 7: no UDP socket past 19140 in the published range, and none losing datagrams on it" udp_check "$udp"
 
