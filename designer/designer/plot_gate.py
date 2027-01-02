@@ -9,12 +9,12 @@ its region may share no block with a reserved square, a PvP zone or the outside 
 from __future__ import annotations
 
 from designer.builders.arch import REGION_TAG as GATE_TAG
+from designer.plot_cells import PlotCells
 from designer.region import Bounds
 from designer.verify import Check
 from designer.world_index import Location, NamedRegion, WorldIndex
 
 GRID_TAG, EDGE_TAG, PVP_TAG = "plot_grid", "world_edge", "pvp_zone"
-CHUNK = 16
 
 
 def _tagged(index: WorldIndex, world: str, tag: str) -> list[NamedRegion]:
@@ -35,19 +35,14 @@ def plot_gate_valid(index: WorldIndex, world: str, location: str, max_plot_side_
     if bad := [f"{len(found[tag])} regions tagged {tag!r} in {world!r}, not one" for tag in found if len(found[tag]) != 1]:
         return Check(False, "; ".join(bad))
     (grid,), (edge,), (gate,) = found[GRID_TAG], found[EDGE_TAG], found[GATE_TAG]
-    g, e, w = _footprint(grid.bounds), _footprint(edge.bounds), _footprint(gate.bounds)
+    e, w = _footprint(edge.bounds), _footprint(gate.bounds)
     problems: list[str] = []
-    half = (g[2] + 1 - g[0]) // CHUNK // 2
-    centre = (g[0] // CHUNK + half, g[1] // CHUNK + half)
-    reach, spacing = (max_plot_side_chunks - 1) // 2, max_plot_side_chunks + border_chunks
-    if half >= reach:
-        rings = (half - reach) // spacing
-        for i in range(-rings, rings + 1):
-            for j in range(-rings, rings + 1):
-                (cx, cz) = (centre[0] + spacing * i, centre[1] + spacing * j)
-                square = (CHUNK * (cx - reach), CHUNK * (cz - reach), CHUNK * (cx + reach + 1) - 1, CHUNK * (cz + reach + 1) - 1)
-                if _meet(w, square):
-                    problems.append(f"{gate.name!r} meets the reserved square of the cell at offset ({i}, {j}), blocks x {square[0]}..{square[2]} and z {square[1]}..{square[3]}")
+    cells = PlotCells.from_grid(grid.bounds, max_plot_side_chunks, border_chunks)
+    for i in range(-cells.rings, cells.rings + 1):
+        for j in range(-cells.rings, cells.rings + 1):
+            square = cells.square(i, j)
+            if _meet(w, square):
+                problems.append(f"{gate.name!r} meets the reserved square of the cell at offset ({i}, {j}), blocks x {square[0]}..{square[2]} and z {square[1]}..{square[3]}")
     if not (e[0] <= w[0] and e[1] <= w[1] and w[2] <= e[2] and w[3] <= e[3]):
         problems.append(f"{gate.name!r} is not inside {edge.name!r}")
     for zone in index.regions:

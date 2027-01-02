@@ -20,8 +20,11 @@ from designer.config import PROJECT_ROOT, REPORTS_DIR
 from designer.coords import int_coord, whole_int
 from designer.custody import offdisk_clear
 from designer.pit_handoff import Handoff, build_box, pit_matches_handoff, source_cells
+from designer.builders.arch import ArchSpec
+from designer.plot_cells import PlotCells
 from designer.plot_gate import plot_gate_valid
-from designer.region import Bounds, LightRegion, Region, fetch_light, fetch_region
+from designer.plot_land import plot_land_valid
+from designer.region import Bounds, Bounds2D, Heightmap, LightRegion, Region, fetch_heightmap, fetch_light, fetch_region
 from designer.structure import StructureSpec
 from designer.verify import MARGIN_Y, WALK_SPEED, Check, Pos, entity_clear, light_ok, mine_valid, no_holes, path_exists
 from designer.verify import plot_grid_valid, region_inside, travel_time, warp_safe
@@ -48,6 +51,9 @@ KINDS: dict[str, tuple[tuple[str, ...], dict[str, str], tuple[str, ...]]] = {
     "offdisk_clear": (("world",), {}, ()),
     "pit_matches_handoff": (("world", "spec"), {}, ("deviations", "additions", "removals")),
     "plot_gate_valid": (("world", "location", "max_plot_side_chunks", "border_chunks"), {}, ()),
+    "plot_land_valid": (
+        ("world", "grid", "location", "spec", "max_plot_side_chunks", "border_chunks", "dry_plots", "max_water_percent"), {}, ("max_drop",),
+    ),
 }
 TOP_LEVEL = ("version", "defaults", "checks")
 DEFAULT_KEYS = sorted({source for _, optional, _ in KINDS.values() for source in optional.values()})
@@ -186,6 +192,19 @@ def _accepted(args: dict[str, Any]) -> dict[str, list[str]]:
     return {name: list(texts) for name, texts in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
+def _gate_spec(args: dict[str, Any]) -> ArchSpec:
+    path = PROJECT_ROOT / str(args["spec"])
+    if not path.is_file():
+        raise ValueError(f"gate spec {path} does not exist")
+    return ArchSpec.from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _under_pad(spec: ArchSpec) -> Bounds:
+    """The layer the pad's fill rests on, the first row under it that the arch builder leaves as the terrain made it."""
+    y = spec.floor_y - spec.fill_depth
+    return Bounds((spec.floor_x[0], y, spec.floor_z[0]), (spec.floor_x[1], y, spec.floor_z[1]))
+
+
 def _needs(index: WorldIndex, spec: CheckSpec) -> tuple[str, Bounds, bool] | None:
     """The world, the blocks and whether light is wanted for one check; ``None`` when it reads no blocks."""
     if spec.kind in ("path_exists", "travel_time"):
@@ -198,6 +217,8 @@ def _needs(index: WorldIndex, spec: CheckSpec) -> tuple[str, Bounds, bool] | Non
         return None
     if spec.kind == "pit_matches_handoff":
         return index.world(str(spec.args["world"])).name, build_box(_pit_spec(spec.args), PROJECT_ROOT), False
+    if spec.kind == "plot_land_valid":
+        return index.world(str(spec.args["world"])).name, _under_pad(_gate_spec(spec.args)), False
     named = _region(index, spec.args["region"])
     if spec.kind == "mine_valid":
         geo = _mine_spec(spec.args).geometry()
@@ -233,6 +254,21 @@ def plan_fetches(checks: Iterable[CheckSpec], index: WorldIndex) -> dict[str, Fe
     return plan
 
 
+def plan_heights(checks: Iterable[CheckSpec], index: WorldIndex) -> dict[str, Bounds2D]:
+    """One column box per level covering every grid a ``plot_land_valid`` names; a name that does not resolve fails at run time."""
+    plan: dict[str, Bounds2D] = {}
+    for spec in checks:
+        if spec.kind != "plot_land_valid":
+            continue
+        try:
+            grid = _region(index, spec.args["grid"])
+        except (KeyError, ValueError):
+            continue
+        box = Bounds2D((grid.bounds.min[0], grid.bounds.min[2]), (grid.bounds.max[0], grid.bounds.max[2]))
+        plan[grid.world] = box if grid.world not in plan else plan[grid.world].union(box)
+    return plan
+
+
 def plan_scans(checks: Iterable[CheckSpec], index: WorldIndex) -> set[str]:
     """Each indexed world an ``offdisk_clear`` names, scanned once however many read it; an unindexed one fails at run time."""
     worlds = (check_world(index, spec) for spec in checks if spec.kind == "offdisk_clear")
@@ -247,10 +283,18 @@ class RunContext:
     lights: dict[str, LightRegion] = field(default_factory=dict)
     scans: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     scan_errors: dict[str, str] = field(default_factory=dict)
+    heights: dict[str, Heightmap] = field(default_factory=dict)
 
     @classmethod
-    def fetch(cls, bridge: Bridge, plan: dict[str, Fetch], scans: Iterable[str] = (), loaded: dict[str, Region] | None = None) -> RunContext:
-        """``loaded`` holds regions already read, which stand in for a fetch of any box they cover."""
+    def fetch(
+        cls, bridge: Bridge, plan: dict[str, Fetch], scans: Iterable[str] = (), loaded: dict[str, Region] | None = None,
+        columns: dict[str, Bounds2D] | None = None,
+    ) -> RunContext:
+        """``loaded`` holds regions already read, which stand in for a fetch of any box they cover.
+
+        ``columns`` is the box per level to read as a heightmap with its top blocks, which a whole level can afford
+        where a region of it could not.
+        """
         held = loaded or {}
         regions = {
             world: held[world] if world in held and held[world].bounds.intersect(f.bounds) == f.bounds else fetch_region(bridge, world, f.bounds)
@@ -266,7 +310,13 @@ class RunContext:
                 findings[world] = bridge.call_job("scan_items", world=world)["result"]["findings"]
             except (BridgeOpError, JobError) as exc:
                 errors[world] = str(exc)
-        return cls(regions, lights, findings, errors)
+        heights = {world: fetch_heightmap(bridge, world, box, need_top=True) for world, box in (columns or {}).items()}
+        return cls(regions, lights, findings, errors, heights)
+
+    def heightmap(self, world: str) -> Heightmap:
+        if world not in self.heights:
+            raise ValueError(f"no heightmap was fetched from world {world!r}")
+        return self.heights[world]
 
     def findings(self, world: str) -> list[dict[str, Any]]:
         """``world``'s findings, or ``ValueError`` when it has none: an unscanned world cannot be shown clear, so it fails."""
@@ -396,11 +446,28 @@ def _run_gate(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check
     return plot_gate_valid(index, index.world(str(args["world"])).name, str(args["location"]), *sides)
 
 
+def _run_land(ctx: RunContext, index: WorldIndex, args: dict[str, Any]) -> Check:
+    world = index.world(str(args["world"])).name
+    grid = _region(index, args["grid"])
+    if grid.world != world:
+        raise ValueError(f"grid {grid.name!r} is in {grid.world!r}, not {world!r}")
+    gate = _gate_spec(args)
+    _, start = _at(index, args["location"], world)
+    side, border, dry, water = (
+        whole_int(args[k], f"{k} must be an integer") for k in ("max_plot_side_chunks", "border_chunks", "dry_plots", "max_water_percent")
+    )
+    return plot_land_valid(
+        ctx.heightmap(world), ctx.region(world, _under_pad(gate)), gate, start, PlotCells.from_grid(grid.bounds, side, border),
+        dry_plots=dry, max_water_percent=water, max_drop=_max_drop(args), start_name=str(args["location"]),
+    )
+
+
 CHECK_RUNNERS: dict[str, Callable[[RunContext, WorldIndex, dict[str, Any]], Check]] = {
     "path_exists": _run_path, "travel_time": _run_travel, "warp_safe": _run_safety(warp_safe),
     "entity_clear": _run_safety(entity_clear), "region_inside": _run_inside, "plot_grid_valid": _run_plot_grid, "light_ok": _run_light,
     "no_holes": _run_holes, "mine_valid": _run_mine, "offdisk_clear": _run_offdisk,
     "pit_matches_handoff": _run_pit, "plot_gate_valid": _run_gate,
+    "plot_land_valid": _run_land,
 }
 
 
@@ -429,7 +496,7 @@ def run_checks(
             raise ValueError(f"no such check {sorted(unknown)}")
         checks = [c for c in checks if c.id in wanted]
     started = datetime.now(UTC)
-    ctx = RunContext.fetch(bridge, plan_fetches(checks, index), plan_scans(checks, index), loaded)
+    ctx = RunContext.fetch(bridge, plan_fetches(checks, index), plan_scans(checks, index), loaded, plan_heights(checks, index))
     return Report([run_one(ctx, index, spec) for spec in checks], started)
 
 

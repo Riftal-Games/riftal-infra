@@ -1221,3 +1221,24 @@ are the same. `pins.json`, `census.json` and `levels/pit.lock.json` follow from 
 pit checks and their counts are the ones the lock already held. The recipe keeps its bounds, up to y 318, and the content hash
 covers them. The hand-off's own structure is the file at the commit
 before this one. A host that already runs the pit takes the new level only by `deploy/LEVEL-REPLACE.md`.
+
+## 2027-01-02 `plot_land_valid` reads the built plots level for dry land, and the starter plots must be walked to (riftal-infra#1961)
+
+The seed 20260907 puts a lake at the middle of the plots level: the gate stands in it and 18 of the 81 starter chunks are more
+than a quarter water. The terrain the generator populates differs between two builds of one seed, so the check reads the built
+level, as one `get_heightmap` over the whole grid with its top blocks, sixty-four jobs of 128 columns, and never the seed.
+
+The gate is judged by the columns round its pad, within `margin`, and the row of blocks the pad's fill rests on, since the
+pad's own blocks replace the terrain under it. Plots 0 to 48 must have no water, lava or ice on top of their starter chunk and a
+walk from `prison_gate` must reach one of its ground columns; plots 49 to 80 may be a quarter wet. The reserve squares may
+hold water, which section 10 item 4 of the design plan values as geography.
+
+`path_exists` does not fit at this size. It searches one pair over a fetched 3D region, inside the two ends grown by `margin`
+and y by 8, and stops at 200,000 nodes, so 81 walks would be 81 fetches and searches, and a route round a lake wider than the
+margin would read as no route. The check floods the heightmap once instead, 1,016,064 columns in under a tenth of a second.
+A column is ground unless its top is a leaf, log, wood, cactus, fire or magma, because the top of a tree says nothing of the
+ground under it; a step rises by one or falls by `max_drop`, one in `checks.yaml`, since breaking and placing are closed at
+launch and a fall of two could not be climbed back.
+
+The order and the starter chunk of each plot are `designer/plot_cells.py`, a port of `PlotGrid::offset` held to the vectors of
+its `PlotGridTest`; `plot_gate_valid` takes its spacing and its reserved squares from the same class.

@@ -201,7 +201,7 @@ def level_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeBridge
         (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
     (tmp_path / "mines.yml").write_text("worlds:\n  mine_x: worlds/mine_x.json\n", encoding="utf-8")
     monkeypatch.setattr(fake_bridge, "ALLOWED_BLOCKS", fake_bridge.ALLOWED_BLOCKS | {FLOOR, "minecraft:stone_bricks", "minecraft:polished_andesite"})
-    fake.worlds[WORLD] = FakeWorld(((-96, -96), (111, 111)))
+    fake.worlds[WORLD] = FakeWorld(((-496, -496), (511, 511)))
     return tmp_path
 
 

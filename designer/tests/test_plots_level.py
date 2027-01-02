@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -9,10 +10,10 @@ import numpy as np
 import pytest
 
 from designer.bridge import Bridge
-from designer.checks import RunContext, check_world, load_checks, run_one
+from designer.checks import RunContext, check_world, load_checks, plan_heights, run_one
 from designer.config import PROJECT_ROOT
 from designer.level import LevelError, Saved, build_level, load_recipe
-from designer.region import Bounds, fetch_region
+from designer.region import Bounds, Bounds2D, fetch_region
 from designer.verify import plot_grid_valid
 from designer.world_index import NamedRegion, WorldIndex
 from tests import fake_bridge
@@ -259,4 +260,31 @@ def test_a_build_refuses_a_grid_the_plugin_could_not_read_and_writes_no_lock(fak
     fake.worlds["plots"] = FakeWorld(((-96, -96), (111, 111)))
     with pytest.raises(LevelError, match="grid x -79..95 is not chunk-aligned"):
         _build(bridge, root, _small_index((-79, -64, -80)))
+    assert not (root / "levels" / "plots.lock.json").exists()
+
+
+def test_the_land_check_is_a_zone_check_of_plots_that_reads_the_whole_grid_as_a_heightmap() -> None:
+    spec = next(s for s in load_checks() if s.kind == "plot_land_valid")
+    index = WorldIndex.load()
+    assert (spec.zone, check_world(index, spec)) == ("plots", "plots")
+    assert (spec.args["dry_plots"], spec.args["max_water_percent"], spec.args["max_drop"]) == (49, 25, 1)
+    assert plan_heights([spec], index) == {"plots": Bounds2D((-496, -496), (511, 511))}
+
+
+def test_the_land_check_needs_every_parameter_it_reads(tmp_path: Path) -> None:
+    text = (PROJECT_ROOT / "checks.yaml").read_text(encoding="utf-8").replace("    dry_plots: 49\n", "")
+    (tmp_path / "checks.yaml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"plot_land_valid\) is missing \['dry_plots'\]"):
+        load_checks(tmp_path / "checks.yaml")
+
+
+def test_a_build_whose_first_plot_is_under_water_is_refused_naming_it_and_writes_no_lock(fake: FakeBridge, bridge: Bridge, tmp_path: Path) -> None:
+    root = _small_root(tmp_path)
+    level = FakeWorld(((-96, -96), (111, 111)))
+    water = level.place("minecraft:water")
+    for x, z in itertools.product(range(16), range(16)):
+        level.edits[(x, 64, z)] = water
+    fake.worlds["plots"] = level
+    with pytest.raises(LevelError, match=r"plot 0 \(chunk 0, 0\): 256 of 256 columns are water, lava or ice; cut off from prison_gate"):
+        _build(bridge, root, _small_index())
     assert not (root / "levels" / "plots.lock.json").exists()
