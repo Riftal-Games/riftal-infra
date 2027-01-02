@@ -27,6 +27,9 @@ regrow-writes-per-tick: 64
 
 refusal-tip-seconds: 3
 
+# Off on every instance; selftest.sh requires false.
+map-screen: false
+
 direction-metres-step: 5
 
 database:

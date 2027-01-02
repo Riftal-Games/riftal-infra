@@ -45,7 +45,7 @@ printf 'MYSQL_ROOT_PASSWORD=x\nINSTANCE_ID=a\nINSTANCE_B_ID=b\nDESIGNBRIDGE_TOKE
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=229
+EXPECTED_ASSERTIONS=232
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
@@ -1051,6 +1051,15 @@ check "every line in riftal-game's plots config.yml but the schema matches the p
 check "a shipped plots-world the plots config does not carry is caught" \
   'sed "s/^plots-world:.*/plots-world: \"elsewhere\"/" "$PLOTS_SHIPPED" > "$mutated" &&
     [ "$(settings "$mutated")" != "$(settings "$PLOTS_CONFIG")" ]'
+check "the plots config keeps the land map off" \
+  'grep -qx "map-screen: false" "$PLOTS_CONFIG"'
+check "a plots config with the land map on is caught" \
+  'sed "s/^map-screen: false\$/map-screen: true/" "$PLOTS_CONFIG" > "$mutated" &&
+    ! grep -qx "map-screen: false" "$mutated" && [ "$(settings "$PLOTS_SHIPPED")" != "$(settings "$mutated")" ]'
+check "a shipped shop chest wait the economy config does not carry is caught" \
+  'sed "s/^  wait-seconds: .*/  wait-seconds: 1/" "$ECONOMY_SHIPPED" > "$mutated" &&
+    ! cmp -s "$ECONOMY_SHIPPED" "$mutated" &&
+    [ "$(price_screen_on "$mutated" | settings /dev/stdin)" != "$(settings "$ECONOMY_CONFIG")" ]'
 check "every line in riftal-game's gangs config.yml but the schema matches the gangs config" \
   '[ -n "$(settings "$GANGS_SHIPPED")" ] && [ "$(settings "$GANGS_SHIPPED")" = "$(settings "$GANGS_CONFIG")" ]'
 check "a shipped gang level threshold the gangs config does not carry is caught" \
