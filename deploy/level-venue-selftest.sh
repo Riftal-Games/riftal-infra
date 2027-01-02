@@ -409,7 +409,7 @@ for ref in refs/heads/infra/1-x refs/heads/main2 refs/heads/level-venue refs/hea
   branch_group="${branch_format//\{0\}/$ref}"
   [ -n "$main_group" ] && [ -n "$branch_group" ] && [ "$branch_group" != "$main_group" ] && pass "$ref is not in main's group" || fail "$ref is in main's group '$main_group'"
 done
-grep -q 'cancel-in-progress: false' "$WORKFLOW" && pass "a queued run is never cancelled by a newer one starting" || fail "cancel-in-progress is not false"
+grep -q 'cancel-in-progress: false' "$WORKFLOW" && pass "a run in progress is never cancelled by a newer one" || fail "cancel-in-progress is not false"
 
 rm -rf "$TMP/zlevels"
 mkdir "$TMP/zlevels"
