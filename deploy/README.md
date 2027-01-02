@@ -1179,6 +1179,37 @@ member, so a layout or a texture is never edited by hand. The client keeps a pac
 by uuid and version, so a changed pack always takes a new version. A pack
 built only to be looked at in a client takes a 9.x version, which no release
 will use, so a client that cached it never mistakes it for a release.
+
+**The chat Prison Menu key.** `images/screens-pack/chatmenu.py` draws one 77 x 30 key
+with the words "Prison Menu" and no icon on the client's chat screen, top right under
+the header, that opens the menu in two taps at one place. The first tap presses the
+client's own command button (`button.menu_navigation`, `#button_navigation` 7), which
+writes `/weather ` in the chat box with no keyboard. A second key lies under it at all
+times, so the pointer has hovered it before the first tap and a click with a still
+pointer reaches it. It reads "Tap again" in the lit look and sends (`button.send`), and
+while the client's weather list is open (`#host_weather_visible`) it takes focus and the
+first key, on top, hides. The first key lies well above everything the lower key draws, its
+word included, and its plate is opaque, so the lower word does not show through at rest.
+The first key takes the first tap alone. `riftal-game`'s welcome plugin takes a
+typed `/weather`, with or without words after it, as the Prison Menu; it is not in the
+command list. The pack files are the key's two textures, `ui/chat_screen.json`, which
+only adds the key to the end of the client's own `chat_screen_content`, and
+`ui/host_options_screen.json`, which empties the client's weather list so that it
+neither draws nor takes focus and the second key is the only thing to focus. The client's
+other command lists are untouched. It sits behind one switch,
+`--chat-key` of `build.py`, which is off in the shipped pack: without it the build
+is byte for byte the shipped pack, so its version, `.sha256` and release stay as
+they are. `build.py <pack> <version> --chat-key --out <path>` builds a second pack
+to `<path>`, with its `.sha256` beside it and the committed pack untouched; give it
+a 9.x version above the shipped one, so a client fetches it and never mistakes it
+for a release, and set it as the stack's pack by hand for a private test. The pack
+grows by at most 2048 bytes. `images/resource-pack-selftest.sh` holds the shipped pack
+to the switch's position (`CHAT_KEY`, `off`), builds the switched-on pack and checks
+its layout, textures, growth and version, shows each refusal on a generated pack, and
+checks that building the switched-on pack again without the flag gives the
+switched-off pack. Shipping the key is a new pack version built with `--chat-key`
+in place and `CHAT_KEY=on` in the self-test, once a real touch phone has opened
+the menu with it and the welcome plugin takes `/weather`.
 A form whose title starts with the invisible mark `§r§2§r` is the auction house
 page (listings), and one that starts with `§r§3§r` is the buy orders page; both
 are drawn by `images/screens-pack/auction.py` in one layout, with the captions
