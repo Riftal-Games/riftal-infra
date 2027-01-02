@@ -1381,8 +1381,8 @@ texture or glyph is new.
 A viewer who may make a shop chest gets a 26th button after the squares, a gang row carrying mark
 `g` and then `4` for the gold "Make a shop chest", or `c` for the reason in its place. The pack draws
 it in the details box's button place, under the hint's rows and under the boxes, so it shows while no
-square is chosen and a chosen square's own box covers it. A map that sends no such button draws
-exactly as before. The label is 93 wide by the pack's font model, inside the button's 112.
+square is chosen and a chosen square's own box covers it. A map that sends no such button shows the
+25 squares and the hint, with nothing drawn in the button place. The label is 93 wide by the pack's font model, inside the button's 112.
 
 `images/screens-pack/map-samples.json` holds lib's field table, the title, the body, the 25 squares
 of `MapSquare::samples()` and the two forms of the 26th button, printed by `map-samples.php` from a
