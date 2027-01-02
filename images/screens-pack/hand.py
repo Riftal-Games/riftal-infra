@@ -10,8 +10,9 @@ drawn in the box's place, above the hint and below a chosen tile's box, which al
 takes the taps of what lies beneath it, so it shows while no tile is chosen. With
 no button carrying mark g the listings page instead says how to sell, in words of
 the pack's, and a shop chest's page says what the plugin sends as the third line of
-its body, if it sends one, in the place of the pack's own hint. A buyer's shop chest page sends neither a button nor a
-third line, and draws as it always did.
+its body, if it sends one, in the place of the pack's own hint. A buyer's shop chest page
+sends neither a button nor a third line, and its box says the pack's own hint until a
+tile is chosen.
 """
 import auction
 import fields

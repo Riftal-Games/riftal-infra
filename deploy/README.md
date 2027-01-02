@@ -1328,8 +1328,8 @@ or the reason, under the same boxes. Where the owner has no stack to show, body 
 hint in the box, drawn from 70 down in up to ten rows of 124, in the place of the page's own
 hint, which is then not drawn, and clear of the button place below. The pack tells a third line
 from a buyer's two by a period in the body, since every hint the plugin writes is a sentence and
-a balance holds commas only. A buyer's page sends no such button and no third line, and
-draws as it always did. The auction's own sentence, which also reads line 3, is not drawn for a
+a balance holds commas only. A buyer's page sends no such button and no third line, and its box
+says the page's own hint until a tile is chosen. The auction's own sentence, which also reads line 3, is not drawn for a
 shop chest. The price page's hint where it is opened from a chest, "Pick a price. Sold from this
 chest and in the auction house." and the form that begins "Nobody sells this yet.", is four rows
 at most in the hint's box of 124 by 70.

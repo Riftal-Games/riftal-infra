@@ -1638,8 +1638,8 @@ PY
 
 
 # A shop chest's page for its owner holds the stack in the hand, or a hint in the body's third line where there is
-# none to show; a buyer's page sends neither and draws as it did. $1 the pack, $2 the price samples. Prints ok, or the
-# faults found.
+# none to show; a buyer's page sends neither and its box says the page's own hint. $1 the pack, $2 the price samples.
+# Prints ok, or the faults found.
 chest_check() {
 "$py" -I - "$1" "${2:-$SAMPLES_JSON}" "$FIELDS_JSON" "$VISIBLE_PY" <<'PY' 2>&1 || true
 import importlib.util, json, re, sys, zipfile
@@ -1739,7 +1739,7 @@ try:
             bad.append("the stack in the hand is drawn for %s" % label)
 
     # The third line of the body is the owner's hint. It starts at row 3, so a buyer's two rows draw nothing, and it
-    # stands below the page's own hint and clear of the button place.
+    # stands in the place of the page's own hint and clear of the button place.
     node = auction["shop_hint"][1]
     inner = node["controls"][0]["line"]
     first = int(-inner["offset"][1] / 10) + 1
@@ -1818,7 +1818,7 @@ esac
 
 chest="$(chest_check "$SRC/riftal_items_RP.mcpack")"
 case "$chest" in
-  "ok "*) pass "a shop chest's page draws the stack in the hand and the owner's hint from the texts riftal-game writes, and a buyer's page draws as it did (${chest#ok })" ;;
+  "ok "*) pass "a shop chest's page draws the stack in the hand and the owner's hint from the texts riftal-game writes, and a buyer's page keeps the page's own hint (${chest#ok })" ;;
   *) fail "riftal_items_RP.mcpack shop chest page: $chest" ;;
 esac
 
