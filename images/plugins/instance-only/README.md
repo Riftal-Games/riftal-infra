@@ -278,7 +278,8 @@ gets it past pharynx. It declares `depend: [RiftalContracts]` and
 Everything said of `ranks` above holds with `economy` in its place:
 `start-instance.sh` copies `RiftalEconomy.config.yml` to
 `/data/plugin_data/RiftalEconomy/config.yml` on every boot, the file differs
-from the shipped one only in its schema, the password comes from
+from the shipped one only in its schema and in `price-page.screen`, which is
+`true` here and `false` in the plugin, the password comes from
 `RIFTAL_DB_PASSWORD_ECONOMY` on either instance, the boot stops naming it
 when it is unset, and
 the migration runner provisions `economy` with `riftal_role_economy`. Its
@@ -375,8 +376,8 @@ place of the `mines` pair. `RiftalRares` declares
 
 `start-instance.sh` copies `RiftalRares.config.yml` and
 `RiftalWelcome.config.yml` into each plugin's data folder on every boot. Each
-holds the `database` section alone, so every other key is the one the phar
-ships. `deliver-pit-index.sh` puts `pit_index.json` and the position sets in the
+holds the `database` section, and `RiftalWelcome.config.yml` also `menu-screen: true`,
+which the phar ships off, so every other key is the one the phar ships. `deliver-pit-index.sh` puts `pit_index.json` and the position sets in the
 same folders. The passwords come from `RIFTAL_DB_PASSWORD_RARES` and
 `RIFTAL_DB_PASSWORD_WELCOME`, which compose passes `instance` alone, and the
 boot stops naming the one that is unset. The migration runner provisions `rares`
