@@ -93,7 +93,7 @@ BUTTON_MARKS = {
     "d": "gang page: the button is dark with red words, its words in act; on the Prison Menu the row's icon is the book of help",
     "e": "My items only: an order of yours, its foot says Buying, or Ended without mark 4; on the Prison Menu the row's icon is the settings sliders; on the plot map a square not yet open, drawn empty",
     "f": "My items only: a waiting stack, its foot says Waiting; on the plot map the square the viewer stands on, whose right field says you",
-    "g": "the auction's listings only: the stack in the viewer's hand, a gang row drawn in the box while no tile is chosen; its act is Sell this with mark 4, or a reason with mark c",
+    "g": "the auction's listings and the plot map, one gang row drawn in the box's place while no tile is chosen: on the listings the stack in the viewer's hand, its act Sell this, and on the map, sent after the 25 squares, its act Make a shop chest with no picture or text of its own; either act is mark 4, or a reason with mark c",
 }
 BODY_LINES = {"1": "the coin and the balance", "2": "the balance alone", "3": "the sentence for an empty list"}
 RUNE_BODY_LINES = {"1": "the level count in words, not drawn", "2": "the number for You have", "3": "the first sentence of an empty list",

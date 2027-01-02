@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((184 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((192 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -1032,6 +1032,22 @@ for line in sys.argv[3:]:
                 bad.append("the map's boxes do not follow its toggles one to one as riftal_m<index>")
             if placed(plot["details"]) != (270, 24, 140, 188) or placed(plot["hint"]) != (278, 70, 124, 70):
                 bad.append("the map's details box is at %s and its hint at %s, not the gang page's places" % (placed(plot["details"]), placed(plot["hint"])))
+            # The Make a shop chest button stands in the details box's button place, under the hint's box and under the
+            # boxes, which cover it while a square is chosen.
+            if "make" not in plot:
+                bad.append("the map has no control for the Make a shop chest button")
+            else:
+                make = plot["make"]
+                act_at = num(doc["riftal_make"]["controls"][0]["act@server_form.riftal_gang_act_button"]["offset"][1], placed(make)[3])
+                hint_end = placed(plot["hint"])[1] + placed(plot["hint"])[3]
+                if placed(make)[1] + act_at < hint_end + 4:
+                    bad.append("the map's Make a shop chest button starts at %.0f and overlaps the hint, which ends at %d" % (placed(make)[1] + act_at, hint_end))
+                if placed(make) != placed(plot["details"]):
+                    bad.append("the map's Make a shop chest button is at %s, not in the details box's place %s" % (placed(make), placed(plot["details"])))
+                if make.get("layer", 0) >= plot["details"].get("layer", 0):
+                    bad.append("the map's Make a shop chest button is not under the boxes, so it is shown while a square is chosen")
+                if make["factory"]["control_ids"]["button"] != "server_form.riftal_make" or make.get("collection_name") != "form_buttons":
+                    bad.append("the map's Make a shop chest button is not made from the form's buttons")
         except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
             bad.append("the plot map cannot be read from the layout")
 
@@ -1533,6 +1549,7 @@ try:
     act_words = named(named(doc["riftal_gang_act_content"])["row"][1])["word"][1]
     reason_words = body["reason"][1]["controls"][0]["words"]
     box_text = named(body["text_bare"][1])["lines"][1]
+    make = named(doc["riftal_make"]) if "riftal_make" in doc else None
     tail_re = re.compile(re.escape(MARK % "1") + "(" + "|".join(re.escape(MARK % m) for m in "47c") + ")?("
                          + "|".join(re.escape(MARK % m) for m in "abe") + ")(" + re.escape(MARK % "f") + ")?")
     seen = {"kinds": set(), "buttons": set(), "here": 0}
@@ -1557,6 +1574,8 @@ try:
         seen["here"] += here
         if not shows("riftal_map_pick@common.toggle", doc["riftal_map_pick@common.toggle"], env):
             bad.append("square %d is not drawn as a toggle" % i)
+        if make is not None and shows("riftal_make", doc["riftal_make"], env):
+            bad.append("the make button is drawn for square %d" % i)
         want = {"grass": kind == "a", "plus": kind == "b" and not here, "plus_here": kind == "b" and here, "you": here}
         got = {n: shows(*content[n], env) for n in want}
         if got != want:
@@ -1578,6 +1597,27 @@ try:
             amount = read(bound(body["short_row"][1]["controls"][2]["amount"], "#v"), env)
             if (caption, amount) != (after_letter(text, "cap4"), after_letter(text, "val4")):
                 bad.append("the shortfall of square %d reads %r and %r, not %r and %r" % (i, caption, amount, after_letter(text, "cap4"), after_letter(text, "val4")))
+    # The 26th button follows the squares when the viewer may make a shop chest: its row text, mark g, then 4 for the gold
+    # button or c for the reason in its place. Its words are read back whole, as the pack draws them in 112.
+    if make is None or "make" not in named(doc["riftal_map"]):
+        bad.append("the map draws no Make a shop chest button")
+    else:
+        for key, gold, words in (("make", True, samples["make_label"]), ("make_refused", False, samples["make_reason"])):
+            text = samples[key]
+            env = {"#form_button_text": text}
+            tail = text.encode()[fields["gang_header_bytes"]:].decode()
+            if tail != (MARK % "g") + (MARK % ("4" if gold else "c")):
+                bad.append("the marks of the %s button after its header are %r, not g and %s" % (key, tail, "4" if gold else "c"))
+            got = {"button": shows("riftal_make", doc["riftal_make"], env), "act": shows(*make["act"], env), "reason": shows(*make["reason"], env)}
+            want = {"button": True, "act": gold, "reason": not gold}
+            if got != want:
+                bad.append("the %s button draws %s, not %s" % (key, sorted(n for n, on in got.items() if on), sorted(n for n, on in want.items() if on)))
+            reads = read(bound(act_words if gold else reason_words, "#w" if gold else "#why"), env)
+            if reads != said(text, "act", "9") or reads.replace("\n", " ") != "\u00a7r" + words:
+                bad.append("the %s button reads %r, not the whole %r" % (key, reads, words))
+        wide = sum(NARROW.get(c, 6) for c in samples["make_label"])
+        if wide > 112:
+            bad.append("the words %r are %d wide, over the button's 112" % (samples["make_label"], wide))
     # A can-add square the viewer stands on is not among lib's samples, so it is made from one: the same text and mark f.
     plain = next((t for t in squares if MARK % "b" in t and MARK % "f" not in t), None)
     if plain is not None:
@@ -2483,6 +2523,26 @@ def plot_unguarded(doc):
     doc["riftal_map_pick@common.toggle"]["bindings"] = []
 
 
+def plot_make_never(doc):
+    doc["riftal_make"]["bindings"][2]["source_property_name"] = doc["riftal_make"]["bindings"][2]["source_property_name"].replace("\u00a7g", "\u00a7x")
+
+
+def plot_make_for_squares(doc):
+    doc["riftal_make"]["bindings"][2]["source_property_name"] = doc["riftal_map_pick@common.toggle"]["bindings"][2]["source_property_name"]
+
+
+def plot_make_gone(doc):
+    doc["riftal_map"]["controls"] = [c for c in doc["riftal_map"]["controls"] if "make" not in c]
+
+
+def plot_make_over(doc):
+    plot_part(doc, "make")["layer"] = 9
+
+
+def plot_make_high(doc):
+    plot_part(doc, "make")["size"][1] = "100% - 120px"
+
+
 page_variant("mp-claim", plot_unclaimed)
 page_variant("mp-grass", plot_grass_other)
 page_variant("mp-plus", plot_plus_stays)
@@ -2493,6 +2553,12 @@ page_variant("ui-map-grouped", plot_grouped)
 page_variant("ui-map-stuck", plot_stuck)
 page_variant("ui-map-untagged", plot_untagged)
 page_variant("ui-map-unguarded", plot_unguarded)
+page_variant("mp-make-never", plot_make_never)
+page_variant("mp-make-squares", plot_make_for_squares)
+page_variant("mp-make-gone", plot_make_gone)
+page_variant("ui-map-make-gone", plot_make_gone)
+page_variant("ui-map-make-over", plot_make_over)
+page_variant("ui-map-make-high", plot_make_high)
 
 def box_blocker_open(doc):
     doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
@@ -2590,7 +2656,9 @@ for name, old, new in (
         ("ui-price-index", b'"arow3@server_form.riftal_gang_cell":{"collection_index":3', b'"arow3@server_form.riftal_gang_cell":{"collection_index":4'),
         ("ph-no-hand-mark", b"\\u00a7r\\u00a7g\\u00a7r", b"\\u00a7r\\u00a7z\\u00a7r")):
     assert old in raw, old
-    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
+    # Mark g is also the plot map's button; the stack in the hand is the first use of it at or after its own definition.
+    at = raw.index(old, raw.index(b'"riftal_hand":')) if name == "ph-no-hand-mark" else raw.index(old)
+    variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw[:at] + new + raw[at + len(old):]})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
         {"textures/ui/riftal_btn_dark.png": items.read("textures/ui/riftal_btn_gold.png")})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/dim-shade.mcpack",
@@ -2781,7 +2849,10 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-map-grouped.mcpack|the row toggles of the gang and price pages share a radio group|a map toggle in the gang page's radio group" \
             "ui-map-stuck.mcpack|keeps its choice, not 36 x 36 and free to be chosen again|a map square that cannot be chosen again to leave none chosen" \
             "ui-map-untagged.mcpack|no tag is shown for the title mark c|a map page without its tag" \
-            "ui-map-unguarded.mcpack|a map square toggle is not guarded by the row mark|a map square that no row mark guards"; do
+            "ui-map-unguarded.mcpack|a map square toggle is not guarded by the row mark|a map square that no row mark guards" \
+            "ui-map-make-gone.mcpack|the map has no control for the Make a shop chest button|a map that has nowhere to draw its Make a shop chest button" \
+            "ui-map-make-over.mcpack|is not under the boxes, so it is shown while a square is chosen|a Make a shop chest button drawn over a chosen square's box" \
+            "ui-map-make-high.mcpack|and overlaps the hint, which ends at 140|a Make a shop chest button that reaches up into the hint"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file" "$SHIPPED_UI_EXTRA")"
   case "$out" in
@@ -2890,7 +2961,10 @@ esac
 for spec in "mp-claim.mcpack|is claimed by [], not riftal_map|a map title that no screen claims" \
             "mp-grass.mcpack|square 12 draws ['you'], not ['grass', 'you']|a grass block that waits for the can-add mark" \
             "mp-plus.mcpack|a can-add square with the stood mark draws|a plus that stays in place under the word you" \
-            "mp-word.mcpack|square 12 reads its word as|a word you cut from the small line's field"; do
+            "mp-word.mcpack|square 12 reads its word as|a word you cut from the small line's field" \
+            "mp-make-never.mcpack|the make button draws ['act'], not ['act', 'button']|a Make a shop chest button that waits for a mark the form never sends" \
+            "mp-make-squares.mcpack|the make button is drawn for square 0|a Make a shop chest button that is also drawn for a square" \
+            "mp-make-gone.mcpack|the map draws no Make a shop chest button|a map that holds no Make a shop chest button"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(map_check "$fix/$file")"
   case "$out" in
@@ -2901,12 +2975,16 @@ for spec in "mp-claim.mcpack|is claimed by [], not riftal_map|a map title that n
 done
 jq '.fields |= sub("P 185 12"; "P 185 13")' "$MAP_SAMPLES_JSON" > "$fix/map-width.json"
 jq 'del(.squares[24])' "$MAP_SAMPLES_JSON" > "$fix/map-short.json"
+jq '.make |= sub("\u00a7r\u00a7g\u00a7r"; "")' "$MAP_SAMPLES_JSON" > "$fix/map-make-mark.json"
+jq '.make_label = "Make a shop chest for me"' "$MAP_SAMPLES_JSON" > "$fix/map-make-cut.json"
 jq '.squares[0] |= sub("\u00a7r\u00a7e\u00a7r"; "")' "$MAP_SAMPLES_JSON" > "$fix/map-kind.json"
 jq '.body |= (split("\n")[:3] | join("\n")) + "\nThis row is over twenty letters"' "$MAP_SAMPLES_JSON" > "$fix/map-hint-long.json"
 jq '.body |= (split("\n")[:3] | join("\n")) + "\na\nb\nc\nd\ne"' "$MAP_SAMPLES_JSON" > "$fix/map-hint-rows.json"
 jq '.body |= (split("\n")[:3] | join("\n")) + "\n@@@@@@@@@@@@@@@@@@@@"' "$MAP_SAMPLES_JSON" > "$fix/map-hint-wide.json"
 for spec in "map-width.json|lib's field P is 13 bytes from 185|a field table whose P is a byte wider than the pack's" \
             "map-short.json|lib writes 24 squares, not 25|a map of 24 squares" \
+            "map-make-mark.json|the marks of the make button after its header are|a Make a shop chest button without its mark g" \
+            "map-make-cut.json|the make button reads|a Make a shop chest label the pack cuts short" \
             "map-kind.json|the marks of square 0 after its header are|a square with no kind mark" \
             "map-hint-long.json|is 31 letters and|a hint row of more than 20 letters" \
             "map-hint-rows.json|not the coin and balance, two empty lines and one to four hint rows|a hint of five rows" \

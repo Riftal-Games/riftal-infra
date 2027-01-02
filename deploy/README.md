@@ -1367,11 +1367,19 @@ The box is the gang page's, with its box, rule line, gold button, red "Missing" 
 hint stands in the box's place while nothing is chosen. The page sends no Go back and no tabs. No
 texture or glyph is new.
 
-`images/screens-pack/map-samples.json` holds lib's field table, the title, the body and the 25 squares
-of `MapSquare::samples()`, printed by `map-samples.php` from a riftal-game checkout, and names the
-commit. The self-test compares the field table with `fields.json` field by field, then reads each
-square's picture, word, box text, button words and reason back out of the pack with `visible.py`
-against the bytes lib wrote.
+A viewer who may make a shop chest gets a 26th button after the squares, a gang row carrying mark
+`g` and then `4` for the gold "Make a shop chest", or `c` for the reason in its place. The pack draws
+it in the details box's button place, under the hint's rows and under the boxes, so it shows while no
+square is chosen and a chosen square's own box covers it. A map that sends no such button draws
+exactly as before. The label is 93 wide by the pack's font model, inside the button's 112.
+
+`images/screens-pack/map-samples.json` holds lib's field table, the title, the body, the 25 squares
+of `MapSquare::samples()` and the two forms of the 26th button, printed by `map-samples.php` from a
+riftal-game checkout, and names the commit. The self-test compares the field table with
+`fields.json` field by field, then reads each square's picture, word, box text, button words and
+reason back out of the pack with `visible.py` against the bytes lib wrote. It refuses a map that
+draws no make button, one drawn for a square's text, one drawn over a chosen square's box, one that
+reaches up into the hint, and a label the pack cuts.
 
 **The guide trail.** The dot of the guide trail,
 `textures/particle/riftal/trail_step.png` in the effects pack, is Lantern

@@ -16,10 +16,17 @@ Squares are radio toggles of a group of their own and tapping the chosen one aga
 leaves none chosen; a box follows its toggle and the box's text, button and reason
 are the gang page's. Nothing is chosen when the page opens, and the hint stands in
 the box's place. The page sends no Go back and no tabs.
+
+A 26th button, after the squares and carrying mark g, is the gold "Make a shop chest"
+or, in its place, the reason it cannot be made. It is drawn in the box's button place
+under the hint's rows, as the auction page draws "Sell this" but with no picture or
+text of its own, and it stands under the boxes, which cover it while a square is
+chosen. A map that sends no such button draws as it would without this control.
 """
 import fields
 import gang
 import kit
+import runes
 from kit import LANTERN, TOP, WHITE
 from kit import both, box, has, image, label, lacks, view
 
@@ -28,7 +35,7 @@ CLAIM = ("marked", ["c"])
 
 M = fields.mark
 MAP = M("c")
-ROW, YOURS, ADD, HERE = (M(c) for c in "1abf")
+ROW, YOURS, ADD, HERE, MAKE = (M(c) for c in "1abfg")
 BTN, BTEXT, DETAILS = kit.BTN, kit.BUTTON_TEXT, kit.BUTTON_DETAILS
 
 SIDE = fields.MAP_SIDE
@@ -85,6 +92,12 @@ def toggles(doc):
     doc["riftal_map_cell"] = {"type": "panel", "size": [SQUARE, SQUARE], **TOP}
 
 
+def make_button(doc):
+    doc["riftal_make"] = {"type": "panel", "size": ["100%", "100%"], "bindings": [DETAILS, BTEXT, view(has(BTN, MAKE))], "controls": [
+        {"act@server_form.riftal_gang_act_button": gang.ACT},
+        {"reason": runes.in_button_place([BTEXT, view(has(BTN, gang.CANNOT))], {"text": "#why", "bindings": [BTEXT, view(gang.ACT_T, "#why")]})}]}
+
+
 def squares_and_boxes():
     """The 25 squares by place and the boxes that follow their toggles, all written out by index."""
     cells, boxes = [], []
@@ -100,6 +113,7 @@ def squares_and_boxes():
 
 def controls(doc):
     toggles(doc)
+    make_button(doc)
     cells, boxes = squares_and_boxes()
     doc[NAME] = {
         "type": "panel", "size": ["100% - 8px", "100% - 24px"], "max_size": gang.PANEL_MAX,
@@ -111,6 +125,10 @@ def controls(doc):
                           "anchor_from": "top_middle", "anchor_to": "top_middle", "controls": cells}}]}},
             {"hint_edge": image("textures/ui/riftal_edge", 2, ("100% - 152px", 24, 140, "100% - 36px"))},
             {"hint": kit.line_of(("100% - 144px", 70, 124, 70), 4, kit.ASH, "center", 2)},
+            {"make": {"type": "stack_panel", "orientation": "vertical", "layer": 6, **box("100% - 152px", 24, 140, "100% - 36px"),
+                      "factory": {"name": "buttons", "control_ids": {"button": "server_form.riftal_make"}},
+                      "collection_name": kit.FORM,
+                      "bindings": [{"binding_name": "#form_button_contents", "binding_name_override": "#collection_length"}]}},
             {"details": {"type": "collection_panel", "collection_name": kit.FORM, "layer": 8,
                          **box("100% - 152px", 24, 140, "100% - 36px"), "controls": boxes}},
         ]}
