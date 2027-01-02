@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((194 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((206 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -1250,8 +1250,8 @@ try:
                 key, node = auction[name]
                 if shows(key, node, env) != bool(on):
                     bad.append("on a listings page%s the control %s is %s" % (" with no tile" if head["empty"] else "", name, "hidden" if on else "shown"))
-    # The stack in the hand is drawn on the listings page alone.
-    for code in sorted(set(TITLE_OF) - {"2"}):
+    # The stack in the hand is drawn on the listings page and on a shop chest's page alone.
+    for code in sorted(set(TITLE_OF) - {"2", "5"}):
         key, node = auction["hand"]
         if shows(key, node, {"#title_text": MARK % code + fields["title_marks"][code]["title"]}):
             bad.append("the stack in the hand is drawn under the title mark %s" % code)
@@ -1637,6 +1637,163 @@ PY
 }
 
 
+# A shop chest's page for its owner holds the stack in the hand, or a hint in the body's third line where there is
+# none to show; a buyer's page sends neither and draws as it did. $1 the pack, $2 the price samples. Prints ok, or the
+# faults found.
+chest_check() {
+"$py" -I - "$1" "${2:-$SAMPLES_JSON}" "$FIELDS_JSON" "$VISIBLE_PY" <<'PY' 2>&1 || true
+import importlib.util, json, re, sys, zipfile
+sys.dont_write_bytecode = True
+doc = json.loads(zipfile.ZipFile(sys.argv[1]).read("ui/server_form.json"))
+samples = json.load(open(sys.argv[2]))
+fields = json.load(open(sys.argv[3]))
+spec = importlib.util.spec_from_file_location("visible", sys.argv[4])
+vis = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vis)
+read, shows = vis.make(doc)
+bad = []
+MARK = "\u00a7r\u00a7%s\u00a7r"
+NARROW = {**{c: 2 for c in "i!.,:;|"}, **{c: 3 for c in "'l`"}, **{c: 4 for c in " tI[](){}*"}, **{c: 5 for c in '"fk<>'}, "@": 7, "~": 7}
+
+def named(node):
+    return {k.split("@")[0]: (k, v) for c in node["controls"] for k, v in c.items()}
+
+def bound(node, target):
+    return next(b["source_property_name"] for b in node["bindings"] if b.get("target_property_name") == target)
+
+def num(expr, whole):
+    if isinstance(expr, (int, float)):
+        return float(expr)
+    total, sign = 0.0, 1
+    for term in re.findall(r"[+-]|[0-9.]+%|[0-9.]+", expr):
+        if term in "+-":
+            sign = 1 if term == "+" else -1
+        else:
+            total += sign * (float(term[:-1]) * whole / 100 if term.endswith("%") else float(term))
+    return total
+
+def width(text):
+    return sum(NARROW.get(c, 6) for c in text)
+
+def rows_of(text, wide):
+    out, line = [], ""
+    for word in text.split(" "):
+        trial = word if not line else line + " " + word
+        if line and width(trial) > wide:
+            out.append(line)
+            line = word
+        else:
+            line = trial
+    return out + [line]
+
+try:
+    auction = named(doc["riftal_auction"])
+    price = named(doc["riftal_price"])
+    body = named(doc["riftal_hand_body"])
+    shop = {h["who"]: h for h in samples["shop_heads"]}
+    if set(shop) != {"buyer", "hold", "full"}:
+        bad.append("the samples hold the shop chest pages %s, not a buyer's, a hold and a full" % sorted(shop))
+
+    # The stack in the hand is drawn under the shop chest's title, under the boxes, which take the taps of what lies beneath.
+    for who, head in sorted(shop.items()):
+        if not shows(*auction["hand"], {"#title_text": head["title"]}):
+            bad.append("the stack in the hand is not drawn on a shop chest page")
+            break
+    hand, boxes = auction["hand"][1], auction["shop_details"][1]
+    if hand.get("layer", 0) >= boxes.get("layer", 0):
+        bad.append("the stack in the hand is not under the boxes of a shop chest page, so it is shown while a tile is chosen")
+    for key, entry in ((k, e) for c in boxes["controls"] for k, e in c.items()):
+        if not key.endswith("@server_form.riftal_box"):
+            bad.append("the shop chest box %s is not riftal_box, which holds the blocker under the stack in the hand" % key.split("@")[0])
+            break
+    if [k for e in doc["riftal_box"]["controls"] for k in e][:1] != ["blocker"]:
+        bad.append("the box of a shop chest's tile holds no blocker under its body")
+
+    # The hand's own texts: the gold button or the reason, read back whole, and nothing else draws the hand.
+    act_words = named(named(doc["riftal_gang_act_content"])["row"][1])["word"][1]
+    reason_words = body["reason"][1]["controls"][0]["words"]
+    header = fields["gang_header_bytes"]
+    span = {f["name"]: (f["start"], f["end"]) for f in fields["gang_fields"]}
+    for key, gold, words in (("hand_here", True, "Sell this here"), ("hand_full", False, "This chest is full.")):
+        text = samples[key]
+        env = {"#form_button_text": text}
+        tail = text.encode()[header:].decode()
+        if not re.fullmatch(re.escape(MARK % "g") + "(" + re.escape(MARK % "6") + ")?" + re.escape(MARK % ("4" if gold else "c")), tail):
+            bad.append("the marks of %s after its header are %r, not the hand mark, the item mark and %s" % (key, tail, "the gold mark" if gold else "the reason mark"))
+        if not shows("riftal_hand", doc["riftal_hand"], env):
+            bad.append("%s is not drawn as the stack in the hand" % key)
+        got = {n: shows(*body[n], env) for n in ("act", "reason", "text_item")}
+        want = {"act": gold, "reason": not gold, "text_item": True}
+        if got != want:
+            bad.append("%s draws %s, not %s" % (key, sorted(n for n, on in got.items() if on), sorted(n for n, on in want.items() if on)))
+        a, b = span["act"]
+        said = "\u00a7r" + text.encode()[a:b].decode().replace("~", "").replace(MARK % "9", "")
+        reads = read(bound(act_words if gold else reason_words, "#w" if gold else "#why"), env)
+        if reads != said or reads != "\u00a7r" + words:
+            bad.append("%s reads %r, not the whole %r" % (key, reads, words))
+    if width("Sell this here") > 112:
+        bad.append("\"Sell this here\" is wider than the button's 112")
+    for label, text in [("a shop chest tile", t) for t in samples["shop_tiles"]] + [("a price row", samples["price_rows"][0]), ("a gang row", samples["tile_gang"]),
+                                                                              ("Go back", samples["back"]), ("a tab", samples["tab"])]:
+        if shows("riftal_hand", doc["riftal_hand"], {"#form_button_text": text}):
+            bad.append("the stack in the hand is drawn for %s" % label)
+
+    # The third line of the body is the owner's hint. It starts at row 3, so a buyer's two rows draw nothing, and it
+    # stands below the page's own hint and clear of the button place.
+    node = auction["shop_hint"][1]
+    inner = node["controls"][0]["line"]
+    first = int(-inner["offset"][1] / 10) + 1
+    for who, head in sorted(shop.items()):
+        if not shows("line", inner, {"#title_text": head["title"]}):
+            bad.append("the hint is not drawn on a shop chest page")
+            break
+    for title in ("\u00a7r\u00a72\u00a7rAuction house", "\u00a7r\u00a73\u00a7rAuction house", "\u00a7r\u00a77\u00a7rAuction house"):
+        if shows("line", inner, {"#title_text": title}):
+            bad.append("the shop chest's hint is drawn on a page that is not a shop chest's")
+    top, high = num(node["offset"][1], 224), num(node["size"][1], 224)
+    above = num(auction["empty_listing"][1]["offset"][1], 224) + 30
+    act = body["act"][1]
+    act_top = num(hand["offset"][1], 224) + num(act["offset"][1], num(hand["size"][1], 224))
+    if top < above + 4:
+        bad.append("the shop chest's hint starts at %d and overlaps the page's hint above it, which ends at %d" % (top, above))
+    if top + high > act_top - 4:
+        bad.append("the shop chest's hint ends at %d and overlaps the button place, which starts at %d" % (top + high, act_top))
+    for who, head in sorted(shop.items()):
+        lines = head["body"].split("\n")
+        if len(lines) < 2 or not all(width(l) <= 124 for l in lines[:2]):
+            bad.append("the body of the %s shop chest page does not start with two rows of its own" % who)
+            continue
+        drawn = [l for l in lines[first - 1:] if l]
+        if first <= 2 and len(lines) >= first:
+            bad.append("a %s shop chest page draws its row %d, %r, as a hint" % (who, first, lines[first - 1]))
+            continue
+        if who == "buyer":
+            if drawn:
+                bad.append("a buyer's shop chest page draws %r as a hint" % drawn)
+            continue
+        rows = sum(len(rows_of(l, 124)) for l in drawn)
+        if not drawn or rows * 10 > high:
+            bad.append("the hint of the %s shop chest page is %d rows, %d high, over the box's %d" % (who, rows, rows * 10, high))
+
+    # The price page's hint where it is opened from a shop chest: each row within the box's 124, all of it within its 70.
+    hint = price["hint"][1]["controls"][0]["line"]
+    start = int(-hint["offset"][1] / 10) + 1
+    room = num(price["hint"][1]["size"][1], 224)
+    for head in samples["chest_price_heads"]:
+        if not shows("riftal_price", doc["riftal_price"], {"#title_text": head["title"]}):
+            bad.append("a price page opened from a shop chest is not drawn as the price page")
+        lines = head["body"].split("\n")
+        text = " ".join(lines[start - 1:])
+        rows = rows_of(text, 124)
+        if any(width(r) > 124 for r in rows) or len(rows) * 10 > room:
+            bad.append("the price page's hint %r is %d rows, %d high, over the box's %d" % (text, len(rows), len(rows) * 10, room))
+except (KeyError, StopIteration, IndexError, ValueError, TypeError) as err:
+    bad.append("the shop chest page cannot be drawn from the pack: %s %s" % (type(err).__name__, err))
+print("; ".join(bad) if bad else "ok %d texts" % (len(samples["shop_heads"]) + len(samples["shop_tiles"]) + len(samples["chest_price_heads"]) + 2))
+PY
+}
+
+
 ui="$(ui_check "$SRC/riftal_items_RP.mcpack" "$SHIPPED_UI_EXTRA")"
 case "$ui" in
   "ok "*) pass "the ui overrides of riftal_items_RP.mcpack are the listed files, hide the score column and resolve every riftal texture (${ui#ok })" ;;
@@ -1647,6 +1804,12 @@ price="$(price_check "$SRC/riftal_items_RP.mcpack")"
 case "$price" in
   "ok "*) pass "the price page, the count pages and the stack in the hand draw from the texts riftal-game writes, and each title mark is claimed by one screen (${price#ok })" ;;
   *) fail "riftal_items_RP.mcpack price page: $price" ;;
+esac
+
+chest="$(chest_check "$SRC/riftal_items_RP.mcpack")"
+case "$chest" in
+  "ok "*) pass "a shop chest's page draws the stack in the hand and the owner's hint from the texts riftal-game writes, and a buyer's page draws as it did (${chest#ok })" ;;
+  *) fail "riftal_items_RP.mcpack shop chest page: $chest" ;;
 esac
 
 click="$(click_check "$SRC/riftal_items_RP.mcpack")"
@@ -2575,6 +2738,49 @@ page_variant("ui-map-make-high", plot_make_high)
 page_variant("ui-map-box-open", plot_box_open)
 page_variant("ui-map-box-unguarded", plot_box_unguarded)
 
+
+def chest_part(doc, key):
+    return next(c[key] for c in doc["riftal_auction"]["controls"] if key in c)
+
+
+def chest_hand_listing_only(doc):
+    chest_part(doc, "hand")["bindings"][2]["source_property_name"] = "(not ((#title_text - '\u00a7r\u00a72\u00a7r') = #title_text))"
+
+
+def chest_hand_over(doc):
+    chest_part(doc, "hand")["layer"] = 9
+
+
+def chest_hand_any(doc):
+    doc["riftal_hand"]["bindings"] = doc["riftal_hand"]["bindings"][:2]
+
+
+def chest_box_bare(doc):
+    boxes = chest_part(doc, "shop_details")["controls"]
+    (key, node), = boxes[0].items()
+    boxes[0] = {key.replace("riftal_box", "riftal_gang_box"): node}
+
+
+def chest_hint_row_two(doc):
+    chest_part(doc, "shop_hint")["controls"][0]["line"]["offset"][1] = -10
+
+
+def chest_hint_low(doc):
+    chest_part(doc, "shop_hint")["offset"][1] = 150
+
+
+def chest_hint_high(doc):
+    chest_part(doc, "shop_hint")["offset"][1] = 90
+
+
+page_variant("ch-hand-listing", chest_hand_listing_only)
+page_variant("ch-hand-over", chest_hand_over)
+page_variant("ch-hand-any", chest_hand_any)
+page_variant("ch-box-bare", chest_box_bare)
+page_variant("ch-hint-row2", chest_hint_row_two)
+page_variant("ch-hint-low", chest_hint_low)
+page_variant("ch-hint-high", chest_hint_high)
+
 def box_blocker_open(doc):
     doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
 
@@ -3012,6 +3218,33 @@ for spec in "map-width.json|lib's field P is 13 bytes from 185|a field table who
     "ok "*) fail "the map check passed $what" ;;
     *"$want"*) pass "the map check refuses $what, saying '$want'" ;;
     *) fail "the map check refused $what without saying '$want': $out" ;;
+  esac
+done
+jq '.shop_heads[1].body |= (split("\n")[:2] | join("\n")) + "\n" + ("a stack to sell " * 12)' "$SAMPLES_JSON" > "$fix/chest-hint-long.json"
+jq '.chest_price_heads[1].body |= . + " Every one of these words is another row of the hint that the box cannot hold."' "$SAMPLES_JSON" > "$fix/chest-price-long.json"
+jq '.hand_here |= sub("\u00a7r\u00a7g\u00a7r"; "")' "$SAMPLES_JSON" > "$fix/chest-hand-mark.json"
+jq '.shop_heads[0].body |= . + "\nA buyer is told this."' "$SAMPLES_JSON" > "$fix/chest-buyer-hint.json"
+for spec in "ch-hand-listing.mcpack||the stack in the hand is not drawn on a shop chest page|a stack in the hand that waits for the listings page's mark" \
+            "ch-hand-over.mcpack||is not under the boxes of a shop chest page, so it is shown while a tile is chosen|a stack in the hand drawn over a chosen tile's box" \
+            "ch-hand-any.mcpack||the stack in the hand is drawn for a shop chest tile|a stack in the hand drawn for a buyer's tiles" \
+            "ch-box-bare.mcpack||is not riftal_box, which holds the blocker under the stack in the hand|a shop chest box with no blocker over the stack in the hand" \
+            "ch-hint-row2.mcpack||a buyer shop chest page draws its row 2, '1,234', as a hint|a hint that draws a buyer's balance" \
+            "ch-hint-low.mcpack||and overlaps the button place, which starts at 178|a hint that reaches down into the button place" \
+            "ch-hint-high.mcpack||and overlaps the page's hint above it, which ends at 100|a hint that starts over the page's own hint" \
+            "|chest-hint-long.json|the hint of the hold shop chest page is|an owner's hint of more rows than the box holds" \
+            "|chest-price-long.json|over the box's 70|a price page hint of more rows than its box holds" \
+            "|chest-hand-mark.json|the marks of hand_here after its header are|a stack to sell here without mark g" \
+            "|chest-buyer-hint.json|a buyer's shop chest page draws|a buyer's page that is sent a hint"; do
+  IFS="|" read -r file samples want what <<<"$spec"
+  if [ -n "$file" ]; then
+    out="$(chest_check "$fix/$file")"
+  else
+    out="$(chest_check "$SRC/riftal_items_RP.mcpack" "$fix/$samples")"
+  fi
+  case "$out" in
+    "ok "*) fail "the shop chest check passed $what" ;;
+    *"$want"*) pass "the shop chest check refuses $what, saying '$want'" ;;
+    *) fail "the shop chest check refused $what without saying '$want': $out" ;;
   esac
 done
 out="$(glyph_check "$fix/no-plot.mcpack")"
