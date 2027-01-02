@@ -2,9 +2,11 @@ name: Level venue
 
 # Rebuilds every zone's level on a core image the runner's sidecar already
 # holds. relock prints the new lock files in the log for a pull request to
-# commit. release refuses any zone whose level differs from its committed lock,
-# then builds the release and ops images, builds the rollback tag N-1 from
-# previous_game_commit and rehearses GO-LIVE.md's real-image steps on the two
+# commit; with zone set it builds and prints that one level, and it is the only
+# run that may leave main, and it never takes the release runner: off main the
+# job runs on the riftal runners whatever runner_label says. release refuses any
+# zone whose level differs from its committed lock, then builds the release and
+# ops images, builds the rollback tag N-1 from previous_game_commit and rehearses GO-LIVE.md's real-image steps on the two
 # (deploy/release-rehearsal.sh). The only pull of the rehearsal is MySQL by the
 # compose's digest, nothing is uploaded as an artifact, and the release and ops
 # images stay on the sidecar of the runner the log names.
@@ -65,6 +67,10 @@ on:
         type: choice
         options: [reuse, rebuild]
         default: reuse
+      zone:
+        description: relock only, the one zone to build and print, a name with a lock in designer/levels; the only way to relock from a branch
+        type: string
+        required: false
       runner_label:
         description: A label the job needs in place of riftal, so a runner held back from the main runs can take it
         type: string
@@ -73,16 +79,20 @@ on:
 permissions:
   contents: read
 
-# One run at a time, and a run is never replaced: the sidecar's volumes and
-# images are what it works on.
+# One run at a time per ref, and a run is never replaced: the sidecar's volumes
+# and images are what it works on. GitHub keeps one pending run per group and
+# cancels the older one, so a branch relock in main's group could cancel a
+# queued release; main's group is its own and each branch gets one of its own.
+# Two runs never share a daemon, since a runner takes one job at a time on the
+# daemon of its own sidecar.
 concurrency:
-  group: level-venue
+  group: ${{ github.ref == 'refs/heads/main' && 'level-venue' || format('level-venue-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   venue:
     name: level venue
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', inputs.runner_label || 'riftal')) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', github.ref == 'refs/heads/main' && inputs.runner_label || 'riftal')) }}
     timeout-minutes: 240
     outputs:
       RELEASE_REF: ${{ steps.images.outputs.RELEASE_REF }}
@@ -90,12 +100,24 @@ jobs:
       OPS_REF: ${{ steps.images.outputs.OPS_REF }}
       OPS_ID: ${{ steps.images.outputs.OPS_ID }}
     steps:
+      # Runs before anything reads the repository or a secret. A branch may
+      # relock one level and do nothing else. Whether the zone is a committed
+      # one needs the checkout, so "The zone has a committed lock" reads it
+      # before any step that holds a key.
       - name: Only main builds levels
         env:
           REF: ${{ github.ref }}
+          MODE: ${{ inputs.mode }}
+          ZONE: ${{ inputs.zone }}
+          LABEL: ${{ inputs.runner_label }}
         run: |
           set -euo pipefail
-          [ "$REF" = refs/heads/main ] || { printf '::error::this workflow runs on main, not %s\n' "$REF"; exit 1; }
+          [ -z "$ZONE" ] || [ "$MODE" = relock ] || { printf '::error::a zone is for a relock, and this run is %s\n' "$MODE"; exit 1; }
+          [ "$REF" != refs/heads/main ] || exit 0
+          [ "$MODE" = relock ] || { printf '::error::%s runs on main, not %s\n' "$MODE" "$REF"; exit 1; }
+          [ -z "$LABEL" ] || { printf '::error::a runner_label is for main; a run on %s takes the riftal runners\n' "$REF"; exit 1; }
+          [ -n "$ZONE" ] || { printf '::error::a relock off main needs a zone, and this run is on %s\n' "$REF"; exit 1; }
+          [[ "$ZONE" =~ ^[a-z0-9_]{1,32}$ ]] || { printf '::error::the zone input is not a zone name\n'; exit 1; }
 
       # actions/checkout v4.4.0, pinned by commit so a tag move cannot change
       # what runs with this job's token.
@@ -109,6 +131,12 @@ jobs:
           for tool in docker git curl sed ssh; do
             command -v "$tool" >/dev/null || { printf '::error::the runner has no %s\n' "$tool"; exit 1; }
           done
+
+      - name: The zone has a committed lock
+        if: inputs.zone != ''
+        env:
+          ZONE: ${{ inputs.zone }}
+        run: bash deploy/level-venue.sh check-zone "$ZONE"
 
       # The inputs are checked here, before any step uses one, and reach the
       # script as environment values, never inside a command line.
@@ -378,6 +406,7 @@ jobs:
           CORE_IMAGE_ID: ${{ inputs.core_image_id }}
           GAME_MAIN_COMMIT: ${{ inputs.game_main_commit }}
           LEVELS_MODE: ${{ inputs.levels }}
+          ZONE: ${{ inputs.zone }}
         run: bash deploy/level-venue.sh "$MODE" "$CORE_PIN" "$CORE_IMAGE_ID"
 
       # The compose pass list takes under 20 minutes in ci.yml's database job
@@ -403,7 +432,7 @@ jobs:
     name: push to the private registry
     needs: venue
     if: inputs.mode == 'release' && vars.RIFTAL_REGISTRY_PUSH == 'on'
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', inputs.runner_label || 'riftal')) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","{0}"]', github.ref == 'refs/heads/main' && inputs.runner_label || 'riftal')) }}
     continue-on-error: true
     timeout-minutes: 30
     permissions:

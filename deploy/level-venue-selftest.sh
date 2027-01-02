@@ -336,6 +336,113 @@ for label in 'a b' 'a","b' 'x]' "$(printf 'a%.0s' $(seq 65))" 'a${{ b }}'; do
   bash "$SCRIPT" check-label "$label" >/dev/null 2>&1 && fail "runner label '$label' was accepted" || pass "runner label '$label' is refused"
 done
 
+# A relock may leave main for one committed zone and for nothing else.
+# Prints the shell text of the workflow's first step.
+first_step_body() {
+  awk '
+    /- name: Only main builds levels/ { found = 1; next }
+    found && /^        run: \|/ { body = 1; next }
+    body && /^          / { sub(/^          /, ""); print; next }
+    body { exit }
+  ' "$WORKFLOW"
+}
+FIRST_STEP="$(first_step_body)"
+[ -n "$FIRST_STEP" ] && pass "the first step's script is read out of the workflow" || fail "the first step's script is empty"
+# $1 the ref, $2 the mode, $3 the zone, $4 the runner_label. Sets STATUS and leaves the output in $TMP/out.
+first_step() {
+  STATUS=0
+  REF="$1" MODE="$2" ZONE="$3" LABEL="${4:-}" bash -c "$FIRST_STEP" > "$TMP/out" 2>&1 || STATUS=$?
+}
+first_step refs/heads/main relock ""
+[ "$STATUS" -eq 0 ] && pass "a relock on main without a zone is accepted" || fail "a relock on main was refused: $(cat "$TMP/out")"
+first_step refs/heads/main release ""
+[ "$STATUS" -eq 0 ] && pass "a release on main is accepted" || fail "a release on main was refused: $(cat "$TMP/out")"
+first_step refs/heads/main relock plots
+[ "$STATUS" -eq 0 ] && pass "a relock of one zone on main is accepted" || fail "a relock of a zone on main was refused: $(cat "$TMP/out")"
+first_step refs/heads/main release plots
+[ "$STATUS" -eq 1 ] && grep -q 'a zone is for a relock' "$TMP/out" && pass "a release with a zone is refused, on main too" || fail "a release with a zone was accepted"
+first_step refs/heads/infra/1-x release ""
+[ "$STATUS" -eq 1 ] && grep -q 'release runs on main' "$TMP/out" && pass "a release on a branch is refused" || fail "a release on a branch was accepted: $(cat "$TMP/out")"
+first_step refs/heads/infra/1-x relock ""
+[ "$STATUS" -eq 1 ] && grep -q 'needs a zone' "$TMP/out" && pass "a relock on a branch without a zone is refused" || fail "a relock on a branch without a zone was accepted: $(cat "$TMP/out")"
+first_step refs/tags/v1 relock ""
+[ "$STATUS" -eq 1 ] && pass "a relock on a tag without a zone is refused" || fail "a relock on a tag was accepted"
+first_step refs/heads/main relock "" riftal-infra_6
+[ "$STATUS" -eq 0 ] && pass "a runner_label on main is accepted" || fail "a runner_label on main was refused: $(cat "$TMP/out")"
+first_step refs/heads/infra/1-x relock plots riftal-infra_6
+[ "$STATUS" -eq 1 ] && grep -q 'a runner_label is for main' "$TMP/out" && pass "a runner_label on a branch is refused, so the dispatcher is told" || fail "a runner_label on a branch was accepted: $(cat "$TMP/out")"
+first_step refs/heads/infra/1-x relock plots
+[ "$STATUS" -eq 0 ] && pass "a relock of one zone on a branch is accepted" || fail "a relock of a zone on a branch was refused: $(cat "$TMP/out")"
+for bad in 'Plots' 'a b' 'plots;id' '$(id)' '../plots' 'plots/x' '*' "$(printf 'a%.0s' $(seq 33))"; do
+  first_step refs/heads/infra/1-x relock "$bad"
+  [ "$STATUS" -eq 1 ] && grep -q 'the zone input is not a zone name' "$TMP/out" && pass "zone '$bad' is refused on a branch" || fail "zone '$bad' was accepted on a branch"
+done
+# A refused value is never written to the log, where a line of its own that starts with :: is a workflow command.
+first_step refs/heads/infra/1-x relock $'x\n::warning::injected'
+[ "$STATUS" -eq 1 ] && ! grep -q 'injected' "$TMP/out" && pass "a refused zone is not echoed by the first step" || fail "the first step echoed a refused zone: $(cat "$TMP/out")"
+
+# The first step is the first of the venue job and comes before every step that
+# holds the riftal-game read key, which only the venue job's checkouts use.
+CODE_EARLY="$(grep -v '^ *#' "$WORKFLOW")"
+PUSH_JOB_EARLY="$(sed -n '/^  push:/,$p' <<<"$CODE_EARLY")"
+first_line="$(grep -n '^      - ' <<<"$CODE_EARLY" | head -1)"
+[[ "$first_line" == *'name: Only main builds levels' ]] && pass "refusing a branch is the first step of the venue job" || fail "the first step of the venue job is: $first_line"
+grep -q 'REF: \${{ github.ref }}' "$WORKFLOW" && grep -q 'MODE: \${{ inputs.mode }}' "$WORKFLOW" && grep -q 'ZONE: \${{ inputs.zone }}' "$WORKFLOW" && pass "the first step reads the ref, the mode and the zone as environment values" || fail "the first step does not read the ref, the mode and the zone"
+first_step_line="$(grep -n 'name: Only main builds levels' "$WORKFLOW" | cut -d: -f1 || true)"
+zone_step_line="$(grep -n 'name: The zone has a committed lock' "$WORKFLOW" | cut -d: -f1 || true)"
+first_key_line="$(grep -n 'secrets\.RIFTAL_GAME_READ_KEY' "$WORKFLOW" | head -1 | cut -d: -f1 || true)"
+[ -n "$first_step_line" ] && [ -n "$zone_step_line" ] && [ -n "$first_key_line" ] && [ "$first_step_line" -lt "$zone_step_line" ] && [ "$zone_step_line" -lt "$first_key_line" ] \
+  && pass "the committed-zone check comes before the first use of the read key" || fail "the zone check does not precede the first use of the read key"
+sed -n '/name: The zone has a committed lock/,/run:/p' "$WORKFLOW" | grep -q "if: inputs.zone != ''" && grep -q 'run: bash deploy/level-venue.sh check-zone "\$ZONE"' "$WORKFLOW" && pass "a given zone is checked against the committed locks" || fail "the zone check step is missing"
+[ "$(grep -c 'secrets\.' "$WORKFLOW")" -eq "$(grep -c 'secrets\.RIFTAL_GAME_READ_KEY' "$WORKFLOW")" ] && [ "$(grep -c 'secrets\.' <<<"$PUSH_JOB_EARLY")" -eq 0 ] \
+  && pass "the read key is the only secret and the push job names none" || fail "the workflow names a secret other than the read key, or the push job names one"
+grep -q '^    needs: venue$' <<<"$PUSH_JOB_EARLY" && ! grep -q 'zone' <<<"$PUSH_JOB_EARLY" && pass "the push job waits for the venue job, whose first step refuses a branch, and takes no zone" || fail "the push job does not wait for the venue job, or reads a zone"
+[ "$(sed -n '1,/^jobs:/p' <<<"$CODE_EARLY" | grep -c 'permissions:')" -eq 1 ] && sed -n '/^permissions:/,/^$/p' <<<"$CODE_EARLY" | grep -q '^  contents: read$' && ! sed -n '/^permissions:/,/^$/p' <<<"$CODE_EARLY" | grep -q 'write' && pass "the workflow's permissions stay contents: read" || fail "the workflow's permissions are not contents: read alone"
+
+[ "$(grep -c "runs-on: \${{ fromJSON(format('\[\"self-hosted\",\"linux\",\"{0}\"\]', github.ref == 'refs/heads/main' && inputs.runner_label || 'riftal')) }}" "$WORKFLOW")" -eq 2 ] && [ "$(grep -c 'runs-on:' "$WORKFLOW")" -eq 2 ] && pass "both jobs run on the riftal runners, and a runner_label counts only on main" || fail "a job's runs-on honours runner_label off main"
+group_line="$(grep '^  group: ' "$WORKFLOW")"
+[ "$(grep -c '^  group: ' "$WORKFLOW")" -eq 1 ] && [ "$group_line" = "  group: \${{ github.ref == 'refs/heads/main' && 'level-venue' || format('level-venue-{0}', github.ref) }}" ] && pass "main has the group level-venue and every other ref a group of its own" || fail "the concurrency group is not keyed by ref: $group_line"
+# The group the expression gives a ref, read from the workflow's own literals: the one after && for main, the format's for the rest.
+main_group="$(sed -n "s/.*refs\/heads\/main' && '\([^']*\)' || format.*/\1/p" <<<"$group_line")"
+branch_format="$(sed -n "s/.*|| format('\([^']*\)', github.ref.*/\1/p" <<<"$group_line")"
+for ref in refs/heads/infra/1-x refs/heads/main2 refs/heads/level-venue refs/heads/ refs/tags/main; do
+  branch_group="${branch_format//\{0\}/$ref}"
+  [ -n "$main_group" ] && [ -n "$branch_group" ] && [ "$branch_group" != "$main_group" ] && pass "$ref is not in main's group" || fail "$ref is in main's group '$main_group'"
+done
+grep -q 'cancel-in-progress: false' "$WORKFLOW" && pass "a run in progress is never cancelled by a newer one" || fail "cancel-in-progress is not false"
+
+rm -rf "$TMP/zlevels"
+mkdir "$TMP/zlevels"
+for zone in lumber pit; do
+  printf '{}\n' > "$TMP/zlevels/$zone.lock.json"
+done
+# $1 the zone input. Sets STATUS.
+check_zone_run() {
+  STATUS=0
+  LEVELS_DIR="$TMP/zlevels" bash "$SCRIPT" check-zone "$1" > "$TMP/out" 2>&1 || STATUS=$?
+}
+check_zone_run pit
+[ "$STATUS" -eq 0 ] && pass "a zone with a committed lock is accepted" || fail "a committed zone was refused: $(cat "$TMP/out")"
+check_zone_run plots
+[ "$STATUS" -eq 1 ] && grep -q 'zone "plots" has no lock' "$TMP/out" && pass "a zone with no committed lock is refused" || fail "an unknown zone was accepted: $(cat "$TMP/out")"
+for bad in "" '*' 'pit ' 'pi' 'lumber.lock' 'pit;lumber' '../zlevels/pit'; do
+  check_zone_run "$bad"
+  [ "$STATUS" -eq 1 ] && pass "zone '$bad' is refused by the script" || fail "zone '$bad' was accepted by the script"
+done
+check_zone_run $'x\n::warning::injected'
+[ "$STATUS" -eq 1 ] && ! grep -q 'injected' "$TMP/out" && pass "a refused zone is not echoed by the script" || fail "the script echoed a refused zone: $(cat "$TMP/out")"
+ZONE=pit run_venue x relock "$PIN" "$ID"
+expect "a relock with a zone builds that zone and prints its lock" 0 "designer/levels/pit.lock.json"
+logged "^build pit " && ! logged "^build lumber" && ! grep -q 'designer/levels/lumber.lock.json' "$TMP/out" && pass "only the named zone is built and printed" || fail "a zone other than the named one was built or printed"
+logged "volume rm -f riftal_smoke_level_pit" && ! logged "riftal_smoke_level_lumber" && pass "only the named zone's volumes are removed" || fail "cleanup names a zone that was not built"
+[ "$(sed -n 's/.*"content_sha256": "\(.*\)",/\1/p' "$TMP/levels/pit.lock.json")" = "$OLD" ] && pass "the committed lock is put back after a zone relock" || fail "a zone relock left its lock rewritten"
+ZONE=plots run_venue x relock "$PIN" "$ID"
+expect "a relock of an unknown zone is refused" 1 'zone "plots" has no lock'
+logged "^build" && fail "a zone with no lock was built" || pass "no level is built for an unknown zone"
+ZONE=pit run_venue x release "$PIN" "$ID"
+expect "a release with a zone is refused" 1 "a zone is for a relock"
+logged "^build\|^release" && fail "a release with a zone built something" || pass "nothing is built for a release with a zone"
+
 # Copying a level out of the last release image.
 G_DONOR="$(printf 'f%.0s' $(seq 40))"
 I_DONOR="$(printf '9%.0s' $(seq 40))"
@@ -553,8 +660,8 @@ expect "an unknown levels value is refused" 1 'levels "sideways" is neither reus
 logged "^build" && fail "a level was built under an unknown levels value" || pass "nothing is built under an unknown levels value"
 std_donor
 BUILT="$NEW" REUSE_GAME_NOW="$GN" REUSE_GAME_THEN="$GT" REUSE_INFRA_NOW="$IN" REUSE_INFRA_THEN="$IT" run_venue x relock "$PIN" "$ID"
-expect "a relock never copies a level" 0 "zone pit: built, a relock builds every level"
-has "zone lumber: built, a relock builds every level" && logged "^build lumber" && ! has "copied from" && pass "every zone is built in a relock, whatever the image holds" || fail "a relock copied a level"
+expect "a relock never copies a level" 0 "zone pit: built, a relock never copies a level"
+has "zone lumber: built, a relock never copies a level" && logged "^build lumber" && ! has "copied from" && pass "every zone is built in a relock, whatever the image holds" || fail "a relock copied a level"
 
 std_donor
 out="$(PATH="$TMP/bin:$PATH" STUB_LOG="$TMP/log" STUB_IMG="$TMP/img" bash "$SCRIPT" donor "$PIN")"
@@ -782,7 +889,6 @@ grep -q 'bash deploy/level-venue.sh donor "\$CORE_PIN"' "$WORKFLOW" && grep -q '
 sed -n '/name: riftal-game source of the last release image/,/persist-credentials/p' "$WORKFLOW" | grep -q 'continue-on-error: true' \
   && grep -q '/.game-donor/' "$WORKFLOW" && pass "a donor checkout that fails does not fail the run, and its folder is excluded from git status" || fail "the donor checkout can fail the run"
 
-grep -q 'runs-on: \${{ fromJSON(format(.\["self-hosted","linux","{0}"\]., inputs.runner_label || .riftal.)) }}' "$WORKFLOW" && pass "the job runs on the riftal runners unless a runner_label is given" || fail "runs-on does not fall back to the riftal runners"
 grep -q 'ref: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q "if: inputs.game_commit != ''" "$WORKFLOW" && grep -q "if: inputs.game_commit == ''" "$WORKFLOW" && pass "the checkout is the resolved commit when game_commit is set, the pin when it is not" || fail "the game checkout is not tied to game_commit"
 grep -q 'BUILT: \${{ steps.commit.outputs.commit }}' "$WORKFLOW" && grep -q 'commit="\$BUILT"' "$WORKFLOW" && ! grep -q 'deploy/level-venue.sh game-commit' "$WORKFLOW" && pass "GAME_COMMIT, which the locks and the release image carry, is the resolved commit, never re-read from the pin" || fail "the staged commit is not the resolved one"
 grep -q 'bash deploy/level-venue.sh check-snapshot .game-src' "$WORKFLOW" && grep -q 'bash deploy/level-venue.sh check-head "\$BUILT" "\$head"' "$WORKFLOW" && pass "a named commit is checked against main's head and the snapshot" || fail "the checks of a named commit are not in the workflow"
@@ -802,7 +908,6 @@ if sed 's/--network none//g' "$WORKFLOW" "$SCRIPT" | grep -q 'privileged\|--devi
 else
   pass "no forbidden flag, upload or registry in the workflow or script"
 fi
-grep -q 'group: level-venue' "$WORKFLOW" && pass "one concurrency group" || fail "workflow shape"
 [ "$(sed -n '/^jobs:/,$p' "$WORKFLOW" | grep -c '^    runs-on:')" -eq 2 ] && pass "the workflow is two jobs, venue and push" || fail "the workflow is not two jobs"
 CODE="$(grep -v '^ *#' "$WORKFLOW")"
 VENUE_JOB="$(sed -n '/^  venue:/,/^  push:/p' <<<"$CODE")"
