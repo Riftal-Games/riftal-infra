@@ -134,7 +134,7 @@ find_zones() {
 check_zone() {
   local found
   if ! [[ "${1:-}" =~ ^[a-z0-9_]{1,32}$ ]]; then
-    printf '::error::zone "%s" is not a zone name\n' "${1:-}"
+    printf '::error::the zone input is not a zone name\n'
     return 1
   fi
   find_zones || return 1
