@@ -76,7 +76,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((82 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((103 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -508,7 +508,7 @@ for line in sys.argv[3:]:
         def indexed(node, seen):
             if isinstance(node, dict):
                 for k, v in node.items():
-                    m = re.fullmatch(r"(cell|box|bar|end|row|rbox|grow|prow|gbox|pbox)(\d+)@server_form\.[A-Za-z0-9_]+", k)
+                    m = re.fullmatch(r"(cell|box|bar|end|row|rbox|grow|prow|gbox|pbox|arow|brow|abox|bbox)(\d+)@server_form\.[A-Za-z0-9_]+", k)
                     if m and isinstance(v, dict):
                         if v.get("collection_index") != int(m.group(2)):
                             bad.append("%s sits at collection index %s" % (k, v.get("collection_index")))
@@ -521,7 +521,8 @@ for line in sys.argv[3:]:
 
         seen = indexed(doc, {})
         for screen, want in (("riftal_auction", expect), ("riftal_runes", {"row": rune_rows, "rbox": rune_rows}),
-                             ("riftal_gang", {kind: gang_rows for kind in ("grow", "prow", "gbox", "pbox")})):
+                             ("riftal_gang", {kind: gang_rows for kind in ("grow", "prow", "gbox", "pbox")}),
+                             ("riftal_price", {kind: gang_rows for kind in ("arow", "brow", "abox", "bbox")})):
             if screen in doc:
                 for kind, want_at in sorted(want.items()):
                     if seen.get(kind, set()) != want_at:
@@ -544,6 +545,52 @@ for line in sys.argv[3:]:
                                ("a gang row cell", doc["riftal_gang_cell"]), ("the first gang row cell", doc["riftal_gang_cell0"])):
                 if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
                     bad.append("%s is not guarded by the row mark" % what)
+        # The price page draws the gang page's rows, so its own toggles and box carry the same guard.
+        if "riftal_price" in doc:
+            row_guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
+            for what, node in (("a price details box", doc["riftal_price_box"]["controls"][0]["body@server_form.riftal_gang_body"]),
+                               ("a price row toggle", doc["riftal_price_pick@common.toggle"]),
+                               ("a price row toggle without tabs", doc["riftal_price_bare_pick@common.toggle"])):
+                if row_guard not in [b.get("source_property_name") for b in node.get("bindings", [])]:
+                    bad.append("%s is not guarded by the row mark" % what)
+        # A box that takes input stands over the button place and the hover of what it covers, so where it
+        # follows a toggle the form does not send it may not stay visible. The node that carries the follows
+        # binding holds the row guard too, with the follows property in the same test.
+        def boxes_of(node, where, found):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if isinstance(v, dict) and any(b.get("source_property_name") == "#toggle_state" for b in v.get("bindings", []) if isinstance(b, dict)):
+                        found.append((where, k, v))
+                    boxes_of(v, where, found)
+            elif isinstance(node, list):
+                for v in node:
+                    boxes_of(v, where, found)
+            return found
+
+        def taking(controls):
+            for entry in controls:
+                for v in entry.values():
+                    if isinstance(v, dict):
+                        if v.get("type") == "input_panel" or v.get("consume_hover_events"):
+                            yield v
+                        yield from taking(v.get("controls", []))
+
+        by_base = {k.split("@")[0]: v for k, v in doc.items() if isinstance(v, dict)}
+        for screen in ("riftal_auction", "riftal_runes", "riftal_gang", "riftal_price"):
+            for where, key, node in boxes_of(doc.get(screen, {}), screen, []):
+                wrapper = by_base.get(key.split("@server_form.")[-1], {})
+                guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
+                # A control under the wrapper that takes input holds the guard itself.
+                for blocker in taking(wrapper.get("controls", [])):
+                    if not any(guard in b.get("source_property_name", "") for b in blocker.get("bindings", [])):
+                        bad.append("a control of the box %s of %s takes input but does not hold the row guard" % (key.split("@")[0], where))
+                        break
+                if wrapper.get("type") != "input_panel" and not wrapper.get("consume_hover_events"):
+                    continue
+                follow = next(b for b in node["bindings"] if b.get("source_property_name") == "#toggle_state")
+                tests = [b.get("source_property_name", "") for b in node["bindings"] if b.get("target_property_name") == "#visible"]
+                if follow.get("target_property_name") == "#visible" or not any(guard in t and follow.get("target_property_name") in t for t in tests):
+                    bad.append("the box %s of %s takes input but its own node does not hold the row guard with the toggle it follows" % (key.split("@")[0], where))
         # A grid with no template, and a size taken from the children on an axis where
         # a child takes a percent of that same axis, each crash the client in a loop
         # of sizing that never ends: it dies with signal 11 when any form opens.
@@ -647,18 +694,25 @@ for line in sys.argv[3:]:
                             bad.append("at a panel %d wide the %s of a runes row ends %d from the row's end, not 8" % (panel, key, gap))
 
         def gang_widths():
-            for panel in (422, 386, 368):
-                for key, lst in (("window", "riftal_gang_list"), ("bare_window", "riftal_gang_bare_list")):
-                    room = pane(panel, "riftal_gang", key)
-                    cell = num(doc["riftal_gang_cell"]["size"][0], sized(doc[lst], room))
-                    for pick in ("riftal_gang_pick@common.toggle", "riftal_gang_bare_pick@common.toggle"):
-                        row = num(doc[pick]["size"][0], cell)
-                        if row != room - 4:
-                            bad.append("at a panel %d wide a gang row is %d wide, not its pane's %d less 4" % (panel, row, room))
-                lines = {k: v for c in doc["riftal_gang_lines_off"]["controls"] for k, v in c.items()}
-                gap = row - (lines["right"]["offset"][0] + num(lines["right"]["size"][0], row))
-                if gap != 8:
-                    bad.append("at a panel %d wide the right-hand word of a gang row ends %d from the row's end, not 8" % (panel, gap))
+            for screen, label, lists, picks in (
+                    ("riftal_gang", "gang", (("window", "riftal_gang_list"), ("bare_window", "riftal_gang_bare_list")),
+                     ("riftal_gang_pick@common.toggle", "riftal_gang_bare_pick@common.toggle")),
+                    ("riftal_price", "price", (("window", "riftal_price_list"), ("bare_window", "riftal_price_bare_list")),
+                     ("riftal_price_pick@common.toggle", "riftal_price_bare_pick@common.toggle"))):
+                if screen not in doc:
+                    continue
+                for panel in (422, 386, 368):
+                    for key, lst in lists:
+                        room = pane(panel, screen, key)
+                        cell = num(doc["riftal_gang_cell"]["size"][0], sized(doc[lst], room))
+                        for pick in picks:
+                            row = num(doc[pick]["size"][0], cell)
+                            if row != room - 4:
+                                bad.append("at a panel %d wide a %s row is %d wide, not its pane's %d less 4" % (panel, label, row, room))
+                    lines = {k: v for c in doc["riftal_gang_lines_off"]["controls"] for k, v in c.items()}
+                    gap = row - (lines["right"]["offset"][0] + num(lines["right"]["size"][0], row))
+                    if gap != 8:
+                        bad.append("at a panel %d wide the right-hand word of a %s row ends %d from the row's end, not 8" % (panel, label, gap))
 
         try:
             widths()
@@ -685,7 +739,7 @@ for line in sys.argv[3:]:
                 got = placed(parts[key]) if key in parts else None
                 if got != expect_box:
                     bad.append("%s is at %s, not %s as docs/design/screens.md 2.2 and 2.4 say" % (words, got, expect_box))
-            screens = ("riftal_auction", "riftal_runes", "riftal_gang")
+            screens = ("riftal_auction", "riftal_runes", "riftal_gang", "riftal_price")
             tag_bottom = max(t["offset"][1] + t["size"][1] for s in screens for k, t in parts_of(s).items() if k.startswith("tag_"))
             if tag_bottom > want["shop_window"][1][1]:
                 bad.append("the tag ends at %d, past the shop chest list's top at %d" % (tag_bottom, want["shop_window"][1][1]))
@@ -758,6 +812,43 @@ for line in sys.argv[3:]:
         except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
             bad.append("the gang page cannot be read from the layout")
 
+        # The price page and its count pages take the gang page's places, with its Go back in the details box's
+        # button place, and the auction's listings carry the stack in the hand in the details box's place.
+        try:
+            price = parts_of("riftal_price")
+            for key, (words, expect_box) in {
+                    "window": ("the price list under the tabs", (12, 54, 252, 158)), "tabs": ("the price tabs", (10, 20, 246, 32)),
+                    "bare_window": ("the count list without tabs", (12, 24, 252, 188)),
+                    "details": ("the price details box", (270, 24, 140, 188)),
+                    "bare_details": ("the count details box", (270, 24, 140, 188)),
+                    "back": ("the price page's Go back", (278, 178, 124, 30))}.items():
+                got = placed(price[key]) if key in price else None
+                if got != expect_box:
+                    bad.append("%s is at %s, not %s" % (words, got, expect_box))
+            for label, lst, details, toggle in (("price", "riftal_price_list", "details", "riftal_pa"),
+                                                ("count", "riftal_price_bare_list", "bare_details", "riftal_pb")):
+                toggles = [next(iter(c[next(iter(c))]["controls"][0])).split("@")[0] for c in doc[lst]["controls"]]
+                follows = [b["source_control_name"] for c in price[details]["controls"] for e in c.values() for b in e["bindings"] if "source_control_name" in b]
+                if toggles != ["%s%d" % (toggle, i) for i in range(fields["gang_rows_at_most"])] or follows != toggles:
+                    bad.append("the %s list's toggles and the boxes that follow them do not pair up one to one as %s<index>" % (label, toggle))
+            # Each toggle name belongs to one group, so a box never follows a toggle of the gang page.
+            picks = [doc[n]["$toggle_name"] for n in ("riftal_gang_pick@common.toggle", "riftal_gang_bare_pick@common.toggle",
+                                                     "riftal_price_pick@common.toggle", "riftal_price_bare_pick@common.toggle")]
+            if len(set(picks)) != 4:
+                bad.append("the row toggles of the gang and price pages share a radio group: %s" % picks)
+            auction = parts_of("riftal_auction")
+            hand = auction.get("hand")
+            if hand is None or placed(hand) != (270, 24, 140, 188):
+                bad.append("the stack in the hand is not in the auction's details box place")
+            elif hand["factory"]["control_ids"] != {"button": "server_form.riftal_hand"}:
+                bad.append("the stack in the hand is not built from riftal_hand")
+            elif not hand["layer"] < auction["details"]["layer"] or not hand["layer"] < auction["shop_details"]["layer"]:
+                bad.append("the stack in the hand is not under the details boxes, so a box would not cover it")
+            if "sell_hint" not in auction or placed(auction["sell_hint"])[:1] != (278,):
+                bad.append("the auction has no sentence saying how to sell, in the details box")
+        except (StopIteration, KeyError, IndexError, TypeError, AttributeError, ValueError):
+            bad.append("the price page and the stack in the hand cannot be read from the layout")
+
         defined = {k.split("@")[0] for k in doc}
         for ref in sorted(set(re.findall(r"server_form\.(riftal_[A-Za-z0-9_]+)", text)) - defined):
             bad.append("server_form.%s is named but not defined" % ref)
@@ -768,10 +859,233 @@ print("; ".join(bad) if bad else "ok %d override files" % len(want))
 PY
 }
 
+SAMPLES_JSON="$DIR/screens-pack/price-samples.json"
+# Draws the titles, bodies and button texts riftal-game writes for the price page, the count pages and the
+# stack in the hand (screens-pack/price-samples.json) through the pack's own visibility tests, and
+# reads which screen claims each title and which controls show. The tests are the client's small
+# language: a text less a literal, equal to itself or not, joined by and, or and not.
+price_check() {
+"$py" -I - "$1" "$SAMPLES_JSON" "$FIELDS_JSON" <<'PY' 2>&1 || true
+import json, re, sys, zipfile
+doc = json.loads(zipfile.ZipFile(sys.argv[1]).read("ui/server_form.json"))
+samples = json.load(open(sys.argv[2]))
+fields = json.load(open(sys.argv[3]))
+bad = []
+
+def parse(tokens, at):
+    token = tokens[at]
+    if token == "(":
+        at += 1
+        if tokens[at] == "not":
+            inner, at = parse(tokens, at + 1)
+            return ("not", inner), at + 1
+        left, at = parse(tokens, at)
+        while tokens[at] != ")":
+            op = tokens[at]
+            right, at = parse(tokens, at + 1)
+            left = (op, left, right)
+        return left, at + 1
+    return (("lit", token[1:-1]) if token.startswith("'") else ("var", token)), at + 1
+
+def run(node, env):
+    kind = node[0]
+    if kind == "lit":
+        return node[1]
+    if kind == "var":
+        return env[node[1]]
+    if kind == "not":
+        return not run(node[1], env)
+    left, right = run(node[1], env), run(node[2], env)
+    return {"-": lambda: left.replace(right, ""), "=": lambda: left == right,
+            "and": lambda: left and right, "or": lambda: left or right}[kind]()
+
+def holds(expr, env):
+    tokens = re.findall(r"'[^']*'|\(|\)|[^\s()']+", expr)
+    tree, end = parse(tokens, 0)
+    if end != len(tokens):
+        raise ValueError("trailing text in " + expr)
+    return run(tree, env)
+
+defined = {k.split("@")[0]: (k, v) for k, v in doc.items() if isinstance(v, dict)}
+
+def tests(key, node):
+    found = [b["source_property_name"] for b in node.get("bindings", []) if b.get("target_property_name") == "#visible"]
+    if "@server_form." in key:
+        base = key.split("@server_form.")[1]
+        found += tests(*defined[base]) if base in defined else []
+    return found
+
+def shows(key, node, env):
+    return all(holds(t, env) for t in tests(key, node))
+
+def named(screen):
+    return {k.split("@")[0]: (k, v) for c in doc[screen]["controls"] for k, v in c.items()}
+
+def below(node, wanted):
+    """Every control under node called wanted, as (key, control)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k.split("@")[0] == wanted and isinstance(v, dict):
+                yield k, v
+            yield from below(v, wanted)
+    elif isinstance(node, list):
+        for v in node:
+            yield from below(v, wanted)
+
+MARK = "\u00a7r\u00a7%s\u00a7r"
+TITLE_OF = {"2": "auction", "3": "auction", "4": "runes", "5": "auction", "7": "auction", "8": "gang", "9": "gang",
+            "a": "price", "b": "price"}
+try:
+    router = doc["riftal_router"]
+    claimants = {}
+    for control in router["controls"]:
+        for key in control:
+            if key.startswith("screen_"):
+                claimants[key.split("@server_form.")[1]] = doc[key.split("@server_form.")[1]]
+    # A title is claimed by exactly one screen, and a claimed title hides the client's list form.
+    guards = []
+    def walk(node, seen):
+        if isinstance(node, dict):
+            mine = seen + [b["source_property_name"] for b in node.get("bindings", []) if b.get("target_property_name") == "#visible"]
+            if any(k.startswith("vanilla_form@") for k in node):
+                guards.append(mine)
+            for v in node.values():
+                walk(v, mine)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, seen)
+    walk(router, [])
+    for code in sorted(fields["title_marks"]):
+        env = {"#title_text": MARK % code + fields["title_marks"][code]["title"]}
+        who = sorted(n for n, s in claimants.items() if shows(n, s, env))
+        want = "riftal_" + TITLE_OF[code] if code in TITLE_OF else None
+        if who != [want]:
+            bad.append("the title mark %s is claimed by %s, not %s" % (code, who, want))
+        if any(all(holds(e, env) for e in g) for g in guards):
+            bad.append("the client's list form still shows under the title mark %s" % code)
+    env = {"#title_text": "Somebody's list"}
+    if [n for n, s in claimants.items() if shows(n, s, env)] or not any(all(holds(e, env) for e in g) for g in guards):
+        bad.append("an unmarked title does not reach the client's own list form alone")
+
+    # What each page of the price screen and the auction's listings shows for the titles the plugin writes.
+    price, auction = named("riftal_price"), named("riftal_auction")
+    want = {
+        ("Price", False): {"tag_a": 1, "tabs": 1, "window": 1, "bare_window": 0, "sentence": 0, "hint": 1},
+        ("Price", True): {"tag_a": 1, "tabs": 1, "window": 0, "bare_window": 0, "sentence": 1, "hint": 0},
+        ("Count", False): {"tag_b": 1, "tabs": 0, "window": 0, "bare_window": 1, "sentence": 0, "hint": 1},
+        ("Count", True): {"tag_b": 1, "tabs": 0, "window": 0, "bare_window": 1, "sentence": 1, "hint": 0},
+    }
+    for head in samples["heads"]:
+        env = {"#title_text": head["title"]}
+        if head["layout"] in ("Price", "Count"):
+            for name, on in sorted(want[(head["layout"], head["empty"])].items()):
+                key, node = price[name]
+                if name in ("sentence", "hint"):
+                    key, node = "line", node["controls"][0]["line"]
+                if shows(key, node, env) != bool(on):
+                    bad.append("on a %s page%s the control %s is %s" % (head["layout"], " with no row" if head["empty"] else "", name, "hidden" if on else "shown"))
+            if head["body"].count("\n") != 3 or not head["body"].startswith("\ue300 "):
+                bad.append("the body of a %s page is not the coin and balance, a blank line, then two more lines" % head["layout"])
+        elif head["layout"] == "Listings":
+            for name, on in (("hand", 1), ("sell_hint", 0 if head["empty"] else 1)):
+                key, node = auction[name]
+                if shows(key, node, env) != bool(on):
+                    bad.append("on a listings page%s the control %s is %s" % (" with no tile" if head["empty"] else "", name, "hidden" if on else "shown"))
+    # The stack in the hand is drawn on the listings page alone.
+    for code in sorted(set(TITLE_OF) - {"2"}):
+        key, node = auction["hand"]
+        if shows(key, node, {"#title_text": MARK % code + fields["title_marks"][code]["title"]}):
+            bad.append("the stack in the hand is drawn under the title mark %s" % code)
+
+    # Which button controls show for each button text the plugin writes.
+    def controls_for(text):
+        env = {"#form_button_text": text}
+        out = {}
+        for name, (key, node) in (("row cell", ("riftal_gang_cell0", doc["riftal_gang_cell0"])),
+                                  ("price toggle", ("riftal_price_pick@common.toggle", doc["riftal_price_pick@common.toggle"])),
+                                  ("count toggle", ("riftal_price_bare_pick@common.toggle", doc["riftal_price_bare_pick@common.toggle"])),
+                                  ("go back", ("riftal_price_back@server_form.riftal_btn_dark", doc["riftal_price_back@server_form.riftal_btn_dark"])),
+                                  ("tab", ("riftal_tab", doc["riftal_tab"])),
+                                  ("tab off", ("riftal_tab_off_button", doc["riftal_tab_off_button@server_form.riftal_btn_dark"])),
+                                  ("tab on", ("riftal_tab_on_button", doc["riftal_tab_on_button@server_form.riftal_btn_tabon"])),
+                                  ("hand", ("riftal_hand", doc["riftal_hand"]))):
+            out[name] = shows(key, node, env)
+        out["tab off"] = out["tab off"] and out["tab"]
+        out["tab on"] = out["tab on"] and out["tab"]
+        return out
+    rows = ["row cell", "price toggle", "count toggle"]
+    expected = {"price row": (samples["price_rows"], rows), "gang row": ([samples["tile_gang"]], rows),
+                "go back": ([samples["back"]], ["go back"]), "tab": ([samples["tab"]], ["tab", "tab off"]),
+                "tab in use": ([samples["tab_in_use"]], ["tab", "tab on"]),
+                "hand": ([samples["hand_sell"], samples["hand_cannot"], samples["hand_bare"]], ["hand"])}
+    for what, (texts, shown) in sorted(expected.items()):
+        for text in texts:
+            got = controls_for(text)
+            if sorted(n for n, on in got.items() if on) != sorted(shown):
+                bad.append("a %s button shows %s, not %s" % (what, sorted(n for n, on in got.items() if on), sorted(shown)))
+
+    # A tile's box holds a blocker under its body, so a tap in a state of the box that has no button of its own
+    # does not reach the stack in the hand beneath; it is shown for a tile and for no other button.
+    box = doc["riftal_box"]["controls"]
+    if [k for e in box for k in e][:1] != ["blocker"]:
+        bad.append("a tile's box holds no blocker under its body, so a tap on it reaches the stack in the hand")
+    else:
+        blocker = box[0]["blocker"]
+        for label, text, want in (("a price row's text", samples["price_rows"][0], True), ("the stack in the hand", samples["hand_sell"], False),
+                                  ("Go back", samples["back"], False), ("a tab", samples["tab"], False)):
+            if shows("blocker", blocker, {"#form_button_text": text}) != want:
+                bad.append("the blocker of a tile's box is %s for %s" % ("hidden" if want else "shown", label))
+
+    # A box is shown for a chosen row and for no other button, so one that follows a chosen toggle at an
+    # index the form sent a Go back, a tab or the hand for stays hidden.
+    for label, text, chosen, want in (("a chosen price row", samples["price_rows"][0], True, True), ("an unchosen price row", samples["price_rows"][0], False, False),
+                                      ("a chosen Go back", samples["back"], True, False), ("a chosen tab", samples["tab"], True, False),
+                                      ("a chosen hand", samples["hand_sell"], True, False)):
+        for name in ("abox0", "bbox0"):
+            for key, node in below(doc["riftal_price"], name):
+                if shows(key, node, {"#form_button_text": text, "#chosen": chosen}) != want:
+                    bad.append("the box %s is %s for %s" % (name, "hidden" if want else "shown", label))
+
+    # The hand's box: a gold Sell this, or the reason, in the button place; the picture of an item or none.
+    body = dict((k.split("@")[0], (k, v)) for c in doc["riftal_hand_body"]["controls"] for k, v in c.items())
+    for name, text, shown in (("Sell this", samples["hand_sell"], ["act", "text_item"]),
+                              ("the reason", samples["hand_cannot"], ["reason", "text_item"]),
+                              ("Sell this on an item with no number", samples["hand_bare"], ["act", "text_bare"])):
+        env = {"#form_button_text": text}
+        got = sorted(n for n in ("act", "dark", "reason", "text_item", "text_bare", "short_row") if shows(*body[n], env))
+        if got != sorted(shown):
+            bad.append("the stack in the hand with %s shows %s, not %s" % (name, got, sorted(shown)))
+
+    # Each sample row and hand is the gang page's text: its header, then the marks.
+    header = fields["gang_header_bytes"]
+    for text in samples["price_rows"] + [samples["tile_gang"]]:
+        tail = text.encode()[header:].decode()
+        if not re.fullmatch(re.escape((MARK % "1")) + "(" + re.escape((MARK % "6")) + ")?(" + re.escape((MARK % "4")) + ")?", tail):
+            bad.append("a row's marks after its header are %r, not the row mark, the item mark and the gold mark" % tail)
+    for key in ("hand_sell", "hand_cannot", "hand_bare"):
+        tail = samples[key].encode()[header:].decode()
+        if not re.fullmatch(re.escape((MARK % "g")) + "(" + re.escape((MARK % "6")) + ")?(" + re.escape((MARK % "4")) + "|" + re.escape((MARK % "c")) + ")", tail):
+            bad.append("the marks of %s after its header are %r, not the hand mark, the item mark and the gold or reason mark" % (key, tail))
+    for head in samples["heads"]:
+        if head["layout"] in ("Price", "Count") and not re.fullmatch(re.escape(MARK % ("a" if head["layout"] == "Price" else "b")) + "(" + re.escape((MARK % "6")) + ")?Auction house", head["title"]):
+            bad.append("the title of a %s page is %r" % (head["layout"], head["title"]))
+except (KeyError, StopIteration, IndexError, ValueError, TypeError) as err:
+    bad.append("the price page cannot be drawn from the pack: %s %s" % (type(err).__name__, err))
+print("; ".join(bad) if bad else "ok %d sample texts" % (len(samples["price_rows"]) + 8))
+PY
+}
+
+
 ui="$(ui_check "$SRC/riftal_items_RP.mcpack")"
 case "$ui" in
   "ok "*) pass "the ui overrides of riftal_items_RP.mcpack are the listed files, hide the score column and resolve every riftal texture (${ui#ok })" ;;
   *) fail "riftal_items_RP.mcpack ui overrides: $ui" ;;
+esac
+
+price="$(price_check "$SRC/riftal_items_RP.mcpack")"
+case "$price" in
+  "ok "*) pass "the price page, the count pages and the stack in the hand draw from the texts riftal-game writes, and each title mark is claimed by one screen (${price#ok })" ;;
+  *) fail "riftal_items_RP.mcpack price page: $price" ;;
 esac
 
 # The form screens of the items pack are what images/screens-pack/build.py makes
@@ -1308,6 +1622,113 @@ def gang_crossed_box(doc):
     box["bindings"][0]["source_control_name"] = "riftal_g6"
 
 
+def price_control(doc, key):
+    return next(c[key] for c in doc["riftal_price"]["controls"] if key in c)
+
+
+def price_up(doc):
+    price_control(doc, "window")["offset"] = [12, 24]
+
+
+def price_untagged(doc):
+    doc["riftal_price"]["controls"] = [c for c in doc["riftal_price"]["controls"] if "tag_b" not in c]
+
+
+def price_unguarded(doc):
+    doc["riftal_price_pick@common.toggle"]["bindings"] = []
+
+
+def price_crossed(doc):
+    price_control(doc, "details")["controls"][5]["abox5@server_form.riftal_price_box"]["bindings"][0]["source_control_name"] = "riftal_pa6"
+
+
+def price_grouped(doc):
+    doc["riftal_price_pick@common.toggle"]["$toggle_name"] = "riftal_gang_group"
+
+
+def hand_up(doc):
+    auction_control(doc, "hand")["offset"] = ["100% - 152px", 54]
+
+
+def hand_unsaid(doc):
+    doc["riftal_auction"]["controls"] = [c for c in doc["riftal_auction"]["controls"] if "sell_hint" not in c]
+
+
+def claim_only_a(doc):
+    test = doc["riftal_price"]["bindings"][1]["source_property_name"]
+    doc["riftal_price"]["bindings"][1]["source_property_name"] = test.replace(" - '\u00a7r\u00a7b\u00a7r'", "")
+
+
+def back_on_tabs(doc):
+    node = doc["riftal_price_back@server_form.riftal_btn_dark"]
+    node["bindings"][2]["source_property_name"] = node["bindings"][2]["source_property_name"].replace("\u00a72", "\u00a75")
+
+
+def hand_anywhere(doc):
+    hand = auction_control(doc, "hand")
+    hand["bindings"] = hand["bindings"][:1]
+
+
+def price_tabs_bare(doc):
+    tabs = price_control(doc, "tabs")
+    tabs["bindings"][2]["source_property_name"] = tabs["bindings"][2]["source_property_name"].replace("\u00a7a", "\u00a7b")
+
+
+def sell_hint_empty(doc):
+    hint = auction_control(doc, "sell_hint")
+    hint["bindings"][1]["source_property_name"] = "(not ((#title_text - '\u00a7r\u00a72\u00a7r') = #title_text))"
+
+
+def hand_reason_open(doc):
+    for c in doc["riftal_hand_body"]["controls"]:
+        if "reason" in c:
+            c["reason"]["bindings"] = []
+
+
+def box_blocker_open(doc):
+    doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
+
+
+def box_blockerless(doc):
+    doc["riftal_box"]["controls"] = doc["riftal_box"]["controls"][1:]
+
+
+def price_box_unguarded(doc):
+    for key in ("details", "bare_details"):
+        for entry in next(c[key] for c in doc["riftal_price"]["controls"] if key in c)["controls"]:
+            for node in entry.values():
+                node["bindings"][2]["source_property_name"] = "#chosen"
+
+
+def price_boxes_open(doc):
+    for key in ("details", "bare_details"):
+        for entry in next(c[key] for c in doc["riftal_price"]["controls"] if key in c)["controls"]:
+            for node in entry.values():
+                node["bindings"] = [{**node["bindings"][0], "target_property_name": "#visible"}]
+
+
+def gang_box_takes_input(doc):
+    doc["riftal_gang_box"]["type"] = "input_panel"
+
+
+page_variant("ph-box-open", price_box_unguarded)
+page_variant("ui-box-blocker", box_blocker_open)
+page_variant("ph-box-blockerless", box_blockerless)
+page_variant("ui-price-open", price_boxes_open)
+page_variant("ui-gang-input", gang_box_takes_input)
+page_variant("ui-price-up", price_up)
+page_variant("ui-price-untagged", price_untagged)
+page_variant("ui-price-unguarded", price_unguarded)
+page_variant("ui-price-crossed", price_crossed)
+page_variant("ui-price-grouped", price_grouped)
+page_variant("ui-hand-up", hand_up)
+page_variant("ui-hand-unsaid", hand_unsaid)
+page_variant("ph-claim-a", claim_only_a)
+page_variant("ph-back-tabs", back_on_tabs)
+page_variant("ph-hand-anywhere", hand_anywhere)
+page_variant("ph-tabs-bare", price_tabs_bare)
+page_variant("ph-sell-empty", sell_hint_empty)
+page_variant("ph-reason-open", hand_reason_open)
 page_variant("ui-gang-up", gang_list_up)
 page_variant("ui-gang-untagged", gang_untagged)
 page_variant("ui-gang-unguarded", gang_unguarded)
@@ -1350,7 +1771,9 @@ for name, old, new in (
         ("ui-flag", b"#title_text - '\\u00a7r\\u00a76\\u00a7r'", b"#title_text - '\\u00a7r\\u00a7z\\u00a7r'"),
         ("ui-button-mark", b"\\u00a7r\\u00a7e\\u00a7r", b"\\u00a7r\\u00a7z\\u00a7r"),
         ("ui-gang-cut", b"%.447s", b"%.448s"),
-        ("ui-gang-index", b'"grow3@server_form.riftal_gang_cell":{"collection_index":3', b'"grow3@server_form.riftal_gang_cell":{"collection_index":4')):
+        ("ui-gang-index", b'"grow3@server_form.riftal_gang_cell":{"collection_index":3', b'"grow3@server_form.riftal_gang_cell":{"collection_index":4'),
+        ("ui-price-index", b'"arow3@server_form.riftal_gang_cell":{"collection_index":3', b'"arow3@server_form.riftal_gang_cell":{"collection_index":4'),
+        ("ph-no-hand-mark", b"\\u00a7r\\u00a7g\\u00a7r", b"\\u00a7r\\u00a7z\\u00a7r")):
     assert old in raw, old
     variant("riftal_items_RP.mcpack", sys.argv[3] + "/%s.mcpack" % name, {"ui/server_form.json": raw.replace(old, new, 1)})
 variant("riftal_items_RP.mcpack", sys.argv[3] + "/drift-art.mcpack",
@@ -1445,13 +1868,42 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-gang-narrow-tab.mcpack|at a panel 368 wide the gang tab word Members is 42 wide in a label 33.6 wide|a tab too narrow for its word" \
             "ui-gang-crossed.mcpack|the gang list's toggles and the boxes that follow them do not pair up one to one as riftal_g<index>|a gang box that follows another row's toggle" \
             "ui-gang-cut.mcpack|a cut of 448 bytes is not a field boundary|a cut of a gang row's text off every field boundary" \
-            "ui-gang-index.mcpack|grow3@server_form.riftal_gang_cell sits at collection index 4|a gang row whose index disagrees with its name"; do
+            "ui-gang-index.mcpack|grow3@server_form.riftal_gang_cell sits at collection index 4|a gang row whose index disagrees with its name" \
+            "ui-price-up.mcpack|the price list under the tabs is at (12.0, 24.0, 252.0, 158.0), not (12, 54, 252, 158)|a price list that moves up under the tabs" \
+            "ui-price-untagged.mcpack|no tag is shown for the title mark b|a count page without its tag" \
+            "ui-price-unguarded.mcpack|a price row toggle is not guarded by the row mark|a price row toggle that no row mark guards" \
+            "ui-price-crossed.mcpack|the price list's toggles and the boxes that follow them do not pair up one to one as riftal_pa<index>|a price box that follows another row's toggle" \
+            "ui-price-grouped.mcpack|the row toggles of the gang and price pages share a radio group|a price toggle in the gang page's radio group" \
+            "ui-price-index.mcpack|arow3@server_form.riftal_gang_cell sits at collection index 4|a price row whose index disagrees with its name" \
+            "ui-price-open.mcpack|the box abox0 of riftal_price takes input but its own node does not hold the row guard with the toggle it follows|price boxes that follow a toggle alone and stay visible past the last row" \
+            "ui-box-blocker.mcpack|a control of the box box0 of riftal_auction takes input but does not hold the row guard|a tile's box whose blocker is shown for every index" \
+            "ui-gang-input.mcpack|the box gbox0 of riftal_gang takes input but its own node does not hold the row guard|a gang box that takes input with no guard on the node that follows the toggle" \
+            "ui-hand-up.mcpack|the stack in the hand is not in the auction's details box place|a stack in the hand that leaves the details box's place" \
+            "ui-hand-unsaid.mcpack|the auction has no sentence saying how to sell|a listings page that never says how to sell"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file")"
   case "$out" in
     "ok "*) fail "the ui check passed $what" ;;
     *"$want"*) pass "the ui check refuses $what, saying '$want'" ;;
     *) fail "the ui check refused $what without saying '$want': $out" ;;
+  esac
+done
+
+for spec in "ph-box-blockerless.mcpack|a tile's box holds no blocker under its body, so a tap on it reaches the stack in the hand|a tile's box that lets a tap through to the stack in the hand" \
+            "ph-box-open.mcpack|the box abox0 is shown for a chosen Go back|a price box that follows a chosen toggle and takes any button's place" \
+            "ph-no-hand-mark.mcpack|a hand button shows [], not ['hand']|a stack in the hand that no button text of the plugin makes visible" \
+            "ph-claim-a.mcpack|the title mark b is claimed by [], not riftal_price|a count page that no screen claims" \
+            "ph-back-tabs.mcpack|a go back button shows [], not ['go back']|a Go back that waits for the tab mark" \
+            "ph-hand-anywhere.mcpack|the stack in the hand is drawn under the title mark 3|a stack in the hand drawn on every page" \
+            "ph-tabs-bare.mcpack|on a Price page the control tabs is hidden|tabs shown for the count pages instead of the price page" \
+            "ph-sell-empty.mcpack|on a listings page with no tile the control sell_hint is shown|a sentence on how to sell drawn over an empty list's own" \
+            "ph-reason-open.mcpack|the stack in the hand with Sell this shows|a reason drawn in the box beside the gold button"; do
+  IFS="|" read -r file want what <<<"$spec"
+  out="$(price_check "$fix/$file")"
+  case "$out" in
+    "ok "*) fail "the price check passed $what" ;;
+    *"$want"*) pass "the price check refuses $what, saying '$want'" ;;
+    *) fail "the price check refused $what without saying '$want': $out" ;;
   esac
 done
 

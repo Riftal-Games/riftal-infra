@@ -248,8 +248,13 @@ def tiles(doc):
             "size": ["100%", CELL[1]], **TOP, "focus_magnet_enabled": False, "focus_wrap_enabled": False,
             "bindings": [DETAILS, BTEXT, view(has(BTN, TILE))]}
     doc["riftal_cell"] = {"type": "panel", "size": ["%d%%" % (100 // COLS), CELL[1]], **TOP}
-    doc["riftal_box"] = {"type": "panel", "size": ["100%", "100%"], "layer": 8,
-                         "controls": [{"body@server_form.riftal_detail_body": {"bindings": [BTEXT, view(has(BTN, TILE))]}}]}
+    # The blocker stands under the body and takes the hover and the taps of what lies beneath the box, the
+    # stack in the hand among it, so a tap on a state with no button of its own never reaches it. The body's
+    # buttons are its siblings, above it. It is shown for a tile and for no other index.
+    doc["riftal_box"] = {"type": "panel", "size": ["100%", "100%"], "layer": 8, "controls": [
+        {"blocker": {"type": "input_panel", "size": ["100%", "100%"], "consume_hover_events": True,
+                     "bindings": [BTEXT, view(has(BTN, TILE))]}},
+        {"body@server_form.riftal_detail_body": {"bindings": [BTEXT, view(has(BTN, TILE))]}}]}
 
 
 def list_and_boxes(doc):

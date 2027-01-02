@@ -148,14 +148,23 @@ def text_panel(where, shown):
                    "bindings": [BTEXT, view(BOX_T, "#r")]}}]}
 
 
-def body():
-    """The details box of a row: picture or none, its text, four caption and value pairs and what it ends in."""
+def body(hand=False):
+    """The details box of a row: picture or none, its text, four caption and value pairs and what it ends in.
+
+    The stack in the hand draws the same box with its small line, "In your hand", above the picture and
+    the picture and the text 11 lower; it has no caption lines, so its text runs down to its button.
+    """
+    # A row's text stands 85 clear of the box's foot, over the caption lines; the hand's is clear of its button only.
+    drop, clear = (11, 38) if hand else (0, 85)
+    item_top, bare_top = 53 + drop, 10 + (12 if hand else 0)
     kids = kit.details_backdrop() + [
-        {"icon": {"type": "image", "layer": 5, **box("50% - 24px", 3, 48, 48), "bindings": kit.flat_icon()}},
-        {"drawn": kit.drawn_icon(("50% - 24px", 3, 48, 48), 5, ITEM)},
-        {"text_item": text_panel((8, 53, "100% - 16px", "100% - 138px"), has(BTN, DRAWN))},
-        {"text_bare": text_panel((8, 10, "100% - 16px", "100% - 95px"), lacks(BTN, DRAWN))},
+        {"icon": {"type": "image", "layer": 5, **box("50% - 24px", 3 + drop, 48, 48), "bindings": kit.flat_icon()}},
+        {"drawn": kit.drawn_icon(("50% - 24px", 3 + drop, 48, 48), 5, ITEM)},
+        {"text_item": text_panel((8, item_top, "100% - 16px", "100%% - %dpx" % (item_top + clear)), has(BTN, DRAWN))},
+        {"text_bare": text_panel((8, bare_top, "100% - 16px", "100%% - %dpx" % (bare_top + clear)), lacks(BTN, DRAWN))},
     ]
+    if hand:
+        kids.append({"small": label("#sm", (8, 3, "100% - 16px", 10), 5, ASH, "center", [BTEXT, view(SMALL_T, "#sm")])})
     for n, y in enumerate(LINES):
         last = [CALM] if n == 3 else []
         kids.append({"caption%d" % (n + 1): label("#k", (8, y, CAPTION_W, 10), 5, ASH,
