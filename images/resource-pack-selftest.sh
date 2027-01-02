@@ -94,7 +94,7 @@ want_names="$(printf '%s\n' "${NAMES[@]}")"
 
 FAILURES=0
 PASSES=0
-EXPECTED_ASSERTIONS=$((192 + 6 * ${#PACKS[@]}))
+EXPECTED_ASSERTIONS=$((194 + 6 * ${#PACKS[@]}))
 pass() { printf '  ok    %s\n' "$1"; PASSES=$((PASSES + 1)); }
 fail() { printf '::error::%s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 
@@ -700,7 +700,7 @@ for line in sys.argv[3:]:
                         yield from taking(v.get("controls", []))
 
         by_base = {k.split("@")[0]: v for k, v in doc.items() if isinstance(v, dict)}
-        for screen in ("riftal_auction", "riftal_runes", "riftal_gang", "riftal_price"):
+        for screen in ("riftal_auction", "riftal_runes", "riftal_gang", "riftal_price", "riftal_map"):
             for where, key, node in boxes_of(doc.get(screen, {}), screen, []):
                 wrapper = by_base.get(key.split("@server_form.")[-1], {})
                 guard = "(not ((#form_button_text - '\u00a7r\u00a71\u00a7r') = #form_button_text))"
@@ -710,6 +710,9 @@ for line in sys.argv[3:]:
                         bad.append("a control of the box %s of %s takes input but does not hold the row guard" % (key.split("@")[0], where))
                         break
                 if wrapper.get("type") != "input_panel" and not wrapper.get("consume_hover_events"):
+                    # The map's boxes stand over the Make a shop chest button, so each must take the taps of what it covers.
+                    if where == "riftal_map":
+                        bad.append("the box %s of riftal_map does not take input, so a tap in its blank button place reaches the Make a shop chest button beneath" % key.split("@")[0])
                     continue
                 follow = next(b for b in node["bindings"] if b.get("source_property_name") == "#toggle_state")
                 tests = [b.get("source_property_name", "") for b in node["bindings"] if b.get("target_property_name") == "#visible"]
@@ -1027,7 +1030,7 @@ for line in sys.argv[3:]:
                 if next(iter(cell["controls"][0])).split("@")[0] != "riftal_m%d" % i:
                     bad.append("square %d of the map holds the toggle %s, not riftal_m%d" % (i, next(iter(cell["controls"][0])), i))
                     break
-            follows = [b["source_control_name"] for c in plot["details"]["controls"] for e in c.values() for b in e["bindings"]]
+            follows = [b["source_control_name"] for c in plot["details"]["controls"] for e in c.values() for b in e["bindings"] if "source_control_name" in b]
             if follows != ["riftal_m%d" % i for i in range(fields["map_squares"])]:
                 bad.append("the map's boxes do not follow its toggles one to one as riftal_m<index>")
             if placed(plot["details"]) != (270, 24, 140, 188) or placed(plot["hint"]) != (278, 70, 124, 70):
@@ -2543,6 +2546,16 @@ def plot_make_high(doc):
     plot_part(doc, "make")["size"][1] = "100% - 120px"
 
 
+def plot_box_open(doc):
+    doc["riftal_map_box"]["type"] = "panel"
+    del doc["riftal_map_box"]["consume_hover_events"]
+
+
+def plot_box_unguarded(doc):
+    first = next(iter(next(c for c in plot_part(doc, "details")["controls"]).values()))
+    first["bindings"] = [{"binding_type": "view", "source_control_name": "riftal_m0", "source_property_name": "#toggle_state", "target_property_name": "#visible"}]
+
+
 page_variant("mp-claim", plot_unclaimed)
 page_variant("mp-grass", plot_grass_other)
 page_variant("mp-plus", plot_plus_stays)
@@ -2559,6 +2572,8 @@ page_variant("mp-make-gone", plot_make_gone)
 page_variant("ui-map-make-gone", plot_make_gone)
 page_variant("ui-map-make-over", plot_make_over)
 page_variant("ui-map-make-high", plot_make_high)
+page_variant("ui-map-box-open", plot_box_open)
+page_variant("ui-map-box-unguarded", plot_box_unguarded)
 
 def box_blocker_open(doc):
     doc["riftal_box"]["controls"][0]["blocker"]["bindings"] = []
@@ -2852,7 +2867,9 @@ for spec in "ui-or.mcpack|inside a not group|a layout that puts an or inside a n
             "ui-map-unguarded.mcpack|a map square toggle is not guarded by the row mark|a map square that no row mark guards" \
             "ui-map-make-gone.mcpack|the map has no control for the Make a shop chest button|a map that has nowhere to draw its Make a shop chest button" \
             "ui-map-make-over.mcpack|is not under the boxes, so it is shown while a square is chosen|a Make a shop chest button drawn over a chosen square's box" \
-            "ui-map-make-high.mcpack|and overlaps the hint, which ends at 140|a Make a shop chest button that reaches up into the hint"; do
+            "ui-map-make-high.mcpack|and overlaps the hint, which ends at 140|a Make a shop chest button that reaches up into the hint" \
+            "ui-map-box-open.mcpack|the box mbox0 of riftal_map does not take input, so a tap in its blank button place reaches the Make a shop chest button beneath|a chosen square's box that lets a tap through to the Make a shop chest button" \
+            "ui-map-box-unguarded.mcpack|the box mbox0 of riftal_map takes input but its own node does not hold the row guard with the toggle it follows|a chosen square's box that takes input for a square the form sent no row for"; do
   IFS="|" read -r file want what <<<"$spec"
   out="$(ui_check "$fix/$file" "$SHIPPED_UI_EXTRA")"
   case "$out" in

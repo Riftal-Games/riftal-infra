@@ -20,12 +20,13 @@ the box's place. The page sends no Go back and no tabs.
 A 26th button, after the squares and carrying mark g, is the gold "Make a shop chest"
 or, in its place, the reason it cannot be made. It is drawn in the box's button place
 under the hint's rows, as the auction page draws "Sell this" but with no picture or
-text of its own, and it stands under the boxes, which cover it while a square is
+text of its own, and it stands under the boxes, which cover it and take its taps while a square is
 chosen. A map that sends no such button draws as it would without this control.
 """
 import fields
 import gang
 import kit
+import price
 import runes
 from kit import LANTERN, TOP, WHITE
 from kit import both, box, has, image, label, lacks, view
@@ -98,6 +99,13 @@ def make_button(doc):
         {"reason": runes.in_button_place([BTEXT, view(has(BTN, gang.CANNOT))], {"text": "#why", "bindings": [BTEXT, view(gang.ACT_T, "#why")]})}]}
 
 
+def box_of_square(doc):
+    # The box takes the hover of what it covers, so a tap in a chosen square's blank button place never reaches the
+    # Make a shop chest button beneath.
+    doc["riftal_map_box"] = {"type": "input_panel", "size": ["100%", "100%"], "layer": 8, "consume_hover_events": True, "controls": [
+        {"body@server_form.riftal_gang_body": {"bindings": [BTEXT, view(has(BTN, ROW))]}}]}
+
+
 def squares_and_boxes():
     """The 25 squares by place and the boxes that follow their toggles, all written out by index."""
     cells, boxes = [], []
@@ -106,14 +114,15 @@ def squares_and_boxes():
         cells.append({"mrow%d@server_form.riftal_map_cell" % i: {
             "collection_index": i, "offset": at,
             "controls": [{"riftal_m%d@server_form.riftal_map_pick" % i: {"$toggle_group_forced_index": i}}]}})
-        boxes.append({"mbox%d@server_form.riftal_gang_box" % i: {
-            "collection_index": i, "bindings": [kit.follows("riftal_m%d" % i)]}})
+        boxes.append({"mbox%d@server_form.riftal_map_box" % i: {
+            "collection_index": i, "bindings": price.chosen_row("riftal_m%d" % i)}})
     return cells, boxes
 
 
 def controls(doc):
     toggles(doc)
     make_button(doc)
+    box_of_square(doc)
     cells, boxes = squares_and_boxes()
     doc[NAME] = {
         "type": "panel", "size": ["100% - 8px", "100% - 24px"], "max_size": gang.PANEL_MAX,
