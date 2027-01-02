@@ -1159,14 +1159,15 @@ riftal-pm#2258, comment 7222452543).
 NetherNet client outside the host can connect. It takes exactly one IPv4 address;
 anything else stops the boot. The instance's `--max-players=21` is the most
 players it takes, over NetherNet and RakNet together; login number 22 reads
-"Server is full!". While `RIFTAL_NETHERNET_ICE_UDP_MUX` is `false` with
-`19140-19160`, 21 is also the most NetherNet connections its ports carry.
+"Server is full!". The instance definition carries `RIFTAL_NETHERNET_ICE_UDP_MUX`
+`false` with `19140-19160`, so 21 is also the most NetherNet connections its
+ports carry.
 
 Release run, the settings the start command wrote at the `127.0.0.1` default:
 
 ```text
-        ice-udp-mux=true
-        port-range=[19140,19140]
+        ice-udp-mux=false
+        port-range=[19140,19160]
         advertise-addresses=["127.0.0.1"]
   ok    step 7: the start command wrote the NetherNet settings, advertising 127.0.0.1
   ok    step 7: core prepared every zone of the definition from its folder and generated none

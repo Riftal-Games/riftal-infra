@@ -85,8 +85,8 @@ settings_check() {
 nethernet_check() {
   local bad=0
   yml_is "$1" advertise-addresses '["127.0.0.1"]' || bad=1
-  yml_is "$1" ice-udp-mux true || bad=1
-  yml_is "$1" port-range '[19140,19140]' || bad=1
+  yml_is "$1" ice-udp-mux false || bad=1
+  yml_is "$1" port-range '[19140,19160]' || bad=1
   return "$bad"
 }
 
@@ -146,29 +146,25 @@ levels_check() {
   return "$bad"
 }
 
-# $1 the instance's UDP socket table. With mux on, the WebRTC media of every
-# NetherNet connection shares port 19140, and the socket exists only while a
-# connection is open, so an idle instance holds none. At most one on 19140,
-# nothing lost on it, and none on the rest of the published range.
+# $1 the instance's UDP socket table. With mux off, each open NetherNet
+# connection holds one socket in 19140-19160 for its WebRTC media, and the
+# socket exists only while a connection is open, so an idle instance holds none.
+# At most 21, the player limit, and nothing lost on any of them. The table's
+# ports are hex, compared as text because BSD awk has no strtonum.
 udp_check() {
-  local ports port n lost bad=0
-  ports="$(awk 'NR > 1 { split($2, a, ":"); print a[2] }' <<<"$1")"
-  n="$(grep -cx "$(printf '%04X' 19140)" <<<"$ports" || true)"
-  if [ "$n" -gt 1 ]; then
-    printf '::error::the instance holds %s UDP sockets on 19140, not one\n' "$n"
+  local lo hi n lost bad=0
+  lo="$(printf '%04X' 19140)"
+  hi="$(printf '%04X' 19160)"
+  n="$(awk -v lo="$lo" -v hi="$hi" 'NR > 1 { split($2, a, ":"); if ((a[2] "") >= lo && (a[2] "") <= hi) c++ } END { print c + 0 }' <<<"$1")"
+  if [ "$n" -gt 21 ]; then
+    printf '::error::the instance holds %s UDP sockets on 19140-19160, more than 21\n' "$n"
     bad=1
   fi
-  lost="$(awk -v want="$(printf '%04X' 19140)" 'NR > 1 { split($2, a, ":"); if (a[2] == want && $NF != 0) print $NF }' <<<"$1")"
+  lost="$(awk -v lo="$lo" -v hi="$hi" 'NR > 1 { split($2, a, ":"); if ((a[2] "") >= lo && (a[2] "") <= hi && $NF != 0) print $NF }' <<<"$1")"
   if [ -n "$lost" ]; then
-    printf '::error::the UDP socket on 19140 counts lost datagrams: %s\n' "$lost"
+    printf '::error::a UDP socket on 19140-19160 counts lost datagrams: %s\n' "$lost"
     bad=1
   fi
-  for port in $(seq 19141 19160); do
-    if grep -qx "$(printf '%04X' "$port")" <<<"$ports"; then
-      printf '::error::the instance holds a UDP socket on %s, past the one mux port\n' "$port"
-      bad=1
-    fi
-  done
   return "$bad"
 }
 
@@ -254,7 +250,7 @@ golive_reads() {
   check "step 7: core prepared every zone of the definition from its folder and generated none" \
     levels_check "$log" "$(sed -n 's/^RIFTAL_LEVEL_ZONES=//p' <<<"$(env_of "$instance")")"
   udp="$(docker exec "$instance" cat /proc/net/udp)" || die "the UDP socket table cannot be read in the instance"
-  check "step 7: no UDP socket past 19140 in the published range, and none losing datagrams on it" udp_check "$udp"
+  check "step 7: at most 21 UDP sockets in the published range, and none losing datagrams on them" udp_check "$udp"
 
   section "criterion 2: one offline-mode login"
   token="$(sed -n 's/.*Starting Minecraft: Bedrock Edition server version \([^ ]*\).*/\1/p' "$log" | tail -n 1 | tr -d '\r')"

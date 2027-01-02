@@ -1603,8 +1603,8 @@ publishes, `19132/udp` (RakNet),
 `${INSTANCE_BIND:-127.0.0.1}`; MySQL has no `ports:` and the instance reaches it
 as `mysql` on the compose network. Widening `INSTANCE_BIND` is Nasir's step at
 go-live. `instances/alpha/instance.env` names `--transport.name=nethernet,raknet`
-and the ICE pair, `RIFTAL_NETHERNET_ICE_PORTS=19140-19140` with
-`RIFTAL_NETHERNET_ICE_UDP_MUX=true`. The instance's `environment:` carries
+and the ICE pair, `RIFTAL_NETHERNET_ICE_PORTS=19140-19160` with
+`RIFTAL_NETHERNET_ICE_UDP_MUX=false`. The instance's `environment:` carries
 `RIFTAL_NETHERNET_ADVERTISE: ${INSTANCE_ADVERTISE:-127.0.0.1}`, and no address is
 committed (`GO-LIVE.md`, step 7).
 
@@ -1626,12 +1626,12 @@ cannot be read, holds no `level.dat`, or holds no `level-manifest.json` with a
 `content_sha256`, and when a zone name is digits alone, which core skips as a
 number. The release rehearsal reads the running instance's boot log for one
 `Preparing world` line per listed zone and no `Generating spawn terrain` line
-(`release-rehearsal-lib.sh`, `levels_check`). With mux on,
-every NetherNet connection's media shares port 19140, so the instance's
-`--max-players=21` is the limit a player meets: login number 22 is refused with
-"Server is full!". The publish stays `19140-19160/udp`, so setting the pair back
-to `false` with `19140-19160` and restarting needs no compose change; with mux
-off each connection holds one port and 21 is the most one instance takes.
+(`release-rehearsal-lib.sh`, `levels_check`). With mux off,
+each NetherNet connection's media holds one port of `19140-19160`, so 21 is the
+most one instance takes, and the instance's `--max-players=21` is the limit a
+player meets: login number 22 is refused with "Server is full!". Setting the
+pair to `true` with `19140-19140` and restarting puts every connection's media on
+port 19140 and needs no compose change, since the publish stays `19140-19160/udp`.
 `--debug.level=2` in the same definition makes core write its debug lines. The
 compose's `json-file` rotation keeps 10 files of 50 MB, and core's own
 `log_archive` takes 32 MB files of which the newest ten are kept at each start

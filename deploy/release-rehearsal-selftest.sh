@@ -43,14 +43,15 @@ for bad in none twice tail other open creative; do
   expect "gate refuses: $bad" refuse gate_check "$TMP/gate-$bad"
 done
 
-yml=$'verify-xuid=true\nice-udp-mux=true\nport-range=[19140,19140]\nadvertise-addresses=["127.0.0.1"]'
+yml=$'verify-xuid=true\nice-udp-mux=false\nport-range=[19140,19160]\nadvertise-addresses=["127.0.0.1"]'
 env_ok=$'INSTANCE_ID=alpha\nPOCKETMINE_ARGS=--xbox-auth=true --auto-report.enabled=0 --anonymous-statistics.enabled=0'
 expect "the NetherNet settings at the default pass" accept nethernet_check "$yml"
 expect "another advertised address is refused" refuse nethernet_check "${yml/127.0.0.1/10.0.0.9}"
-expect "mux off is refused" refuse nethernet_check "${yml/mux=true/mux=false}"
-off="${yml/mux=true/mux=false}"
-expect "the mux-off pair is refused, it is only the rollback" refuse nethernet_check "${off/,19140]/,19160]}"
-expect "another port range is refused" refuse nethernet_check "${yml/,19140]/,19160]}"
+expect "mux on is refused" refuse nethernet_check "${yml/mux=false/mux=true}"
+on="${yml/mux=false/mux=true}"
+expect "the one-port pair is refused, the release carries the other" refuse nethernet_check "${on/,19160]/,19140]}"
+expect "another port range is refused" refuse nethernet_check "${yml/,19160]/,19150]}"
+expect "mux off with the one-port range is refused" refuse nethernet_check "${yml/,19160]/,19140]}"
 expect "no settings at all are refused" refuse nethernet_check ""
 
 pong_ok='MCPE;Riftal;944;1.26.70;3;21;123456789;PocketMine-MP;Survival;1;19132;19133;0;1;0;'
@@ -76,13 +77,21 @@ udp_head='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when ret
 udp_row() { printf '  %s: 00000000:%04X 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 %s 2 0000000000000000 %s\n' "$1" "$2" "$3" "$4"; }
 udp_idle="$udp_head"$'\n'"$(udp_row 0 19132 111 0)"
 udp_one="$udp_idle"$'\n'"$(udp_row 1 19140 222 0)"
+udp_full="$udp_idle"
+for port in $(seq 19140 19160); do
+  udp_full="$udp_full"$'\n'"$(udp_row 1 "$port" 222 0)"
+done
 expect "an idle instance with only the RakNet socket passes" accept udp_check "$udp_idle"
 expect "one socket on 19140 passes" accept udp_check "$udp_one"
-expect "two sockets on 19140 are refused" refuse udp_check "$udp_one"$'\n'"$(udp_row 2 19140 333 0)"
-expect "a socket on 19141 is refused" refuse udp_check "$udp_one"$'\n'"$(udp_row 2 19141 333 0)"
-expect "a socket on 19160 is refused" refuse udp_check "$udp_one"$'\n'"$(udp_row 2 19160 333 0)"
-expect "a socket on 19161 is not in the range and passes" accept udp_check "$udp_one"$'\n'"$(udp_row 2 19161 333 0)"
+expect "a socket on 19141 passes" accept udp_check "$udp_one"$'\n'"$(udp_row 2 19141 333 0)"
+expect "a socket on 19160 passes" accept udp_check "$udp_one"$'\n'"$(udp_row 2 19160 333 0)"
+expect "21 sockets, one on each port of the range, pass" accept udp_check "$udp_full"
+expect "a 22nd socket in the range is refused" refuse udp_check "$udp_full"$'\n'"$(udp_row 2 19150 333 0)"
+expect "a socket on 19161 is not in the range and passes" accept udp_check "$udp_full"$'\n'"$(udp_row 2 19161 333 0)"
+expect "a socket on 19139 is not in the range and passes" accept udp_check "$udp_full"$'\n'"$(udp_row 2 19139 333 0)"
 expect "a lost datagram on 19140 is refused" refuse udp_check "$udp_head"$'\n'"$(udp_row 1 19140 222 3)"
+expect "a lost datagram on 19155 is refused" refuse udp_check "$udp_head"$'\n'"$(udp_row 1 19155 222 3)"
+expect "a lost datagram on the RakNet socket is not read" accept udp_check "$udp_head"$'\n'"$(udp_row 0 19132 111 3)"
 expect "online mode and default verify-xuid pass" accept settings_check "$env_ok" "$yml"
 expect "verify-xuid false in the file is refused" refuse settings_check "$env_ok" "${yml/xuid=true/xuid=false}"
 expect "verify-xuid unreadable is refused" refuse settings_check "$env_ok" "${yml/xuid=true/xuid=null}"
@@ -360,8 +369,8 @@ expect "a live read fails on another advertised address" refuse reads "${yml/127
 expect "a live read fails on a client that got in" refuse reads "$yml" "$TMP/client-in"
 expect "a live read fails on the wrong player limit" refuse reads_with STUB_PONG="${pong_ok/;21;/;1869;}" reads "$yml" "$TMP/client"
 expect "a live read fails on a daily prune" refuse reads_with BOOT_LOG="$TMP/boot-daily" reads "$yml" "$TMP/client"
-expect "a live read fails on a socket past the mux port" refuse reads_with STUB_UDP="$udp_one"$'\n'"$(udp_row 2 19150 333 0)" reads "$yml" "$TMP/client"
-expect "a live read passes with a mux socket open" accept reads_with STUB_UDP="$udp_one" reads "$yml" "$TMP/client"
+expect "a live read fails on a 22nd socket in the range" refuse reads_with STUB_UDP="$udp_full"$'\n'"$(udp_row 2 19150 333 0)" reads "$yml" "$TMP/client"
+expect "a live read passes with a connection's socket open" accept reads_with STUB_UDP="$udp_one" reads "$yml" "$TMP/client"
 expect "a live read fails on a boot log with no debug line" refuse reads_with BOOT_LOG="$TMP/boot-nodebug" reads "$yml" "$TMP/client"
 expect "a live read fails on a boot log that never prepared the plots level" refuse reads_with BOOT_LOG="$TMP/boot-noplots" reads "$yml" "$TMP/client"
 expect "a live read fails on a boot log with a generated level" refuse reads_with BOOT_LOG="$TMP/boot-generated" reads "$yml" "$TMP/client"
