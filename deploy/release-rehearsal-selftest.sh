@@ -327,10 +327,13 @@ check() {
   shift
   "$@" || die "$name"
 }
-env_of() { printf '%s\n' "$env_ok"; }
-fixture boot "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
-  "log archive: the newest 10 are kept, checked every 3600s" \
-  "[12:00:00] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
+zones="pit lumber quarry plots"
+env_of() { printf '%s\nRIFTAL_LEVEL_ZONES=%s\n' "$env_ok" "$zones"; }
+version_line="[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70"
+prune_line="log archive: the newest 10 are kept, checked every 3600s"
+debug_line="[12:00:00] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
+prepared() { printf '[12:00:01] [Server thread/INFO]: Preparing world "%s"\n' "$@"; }
+fixture boot "$version_line" "$closed" "$prune_line" "$debug_line" "$(prepared lumber quarry plots pit)"
 # $1 the yml the stub reads out of the instance, $2 the client transcript.
 reads() (
   : >"$TMP/log"
@@ -344,11 +347,21 @@ reads_with() (
   shift
   "$@"
 )
-fixture boot-nodebug "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
-  "log archive: the newest 10 are kept, checked every 3600s"
-fixture boot-daily "[12:00:00] [Server thread/INFO]: Starting Minecraft: Bedrock Edition server version v26.70" "$closed" \
-  "log archive: the newest 10 are kept, checked every 86400s" \
-  "[12:00:00] [Server thread/DEBUG]: Server unique id: 00000000-0000-0000-0000-000000000000"
+fixture boot-nodebug "$version_line" "$closed" "$prune_line" "$(prepared lumber quarry plots pit)"
+fixture boot-daily "$version_line" "$closed" "${prune_line/3600s/86400s}" "$debug_line" "$(prepared lumber quarry plots pit)"
+fixture boot-noplots "$version_line" "$closed" "$prune_line" "$debug_line" "$(prepared lumber quarry pit)"
+fixture boot-generated "$version_line" "$closed" "$prune_line" "$debug_line" "$(prepared lumber quarry plots pit)" \
+  "[12:00:02] [Server thread/INFO]: [World Provider: plots] Generating spawn terrain: 1 / 289 (0%)"
+fixture boot-twice "$version_line" "$closed" "$prune_line" "$debug_line" "$(prepared lumber quarry plots pit plots)"
+expect "every listed zone prepared once and none generated passes" accept levels_check "$TMP/boot" "pit lumber quarry plots"
+expect "a zone the definition lists and the log never prepared is refused" refuse levels_check "$TMP/boot-noplots" "pit lumber quarry plots"
+expect "a zone prepared twice is refused" refuse levels_check "$TMP/boot-twice" "pit lumber quarry plots"
+expect "a Generating spawn terrain line is refused" refuse levels_check "$TMP/boot-generated" "pit lumber quarry plots"
+expect "a log that prepared more than the definition lists passes" accept levels_check "$TMP/boot" "pit"
+expect "a zone that is only a prefix of a prepared one is refused" refuse levels_check "$TMP/boot" "plot"
+expect "no zones at all is refused" refuse levels_check "$TMP/boot" ""
+expect "a blank zone list is refused" refuse levels_check "$TMP/boot" "  "
+
 expect "the live reads pass" accept reads "$yml" "$TMP/client"
 logged "--network container:abc" && logged "/refused-login.js v26.70 RiftalRefused" \
   && pass "the client runs in the instance's namespace with the booted version" || fail "client flags: $(cat "$TMP/log")"
@@ -359,6 +372,8 @@ expect "a live read fails on a daily prune" refuse reads_with BOOT_LOG="$TMP/boo
 expect "a live read fails on a 22nd socket in the range" refuse reads_with STUB_UDP="$udp_full"$'\n'"$(udp_row 2 19150 333 0)" reads "$yml" "$TMP/client"
 expect "a live read passes with a connection's socket open" accept reads_with STUB_UDP="$udp_one" reads "$yml" "$TMP/client"
 expect "a live read fails on a boot log with no debug line" refuse reads_with BOOT_LOG="$TMP/boot-nodebug" reads "$yml" "$TMP/client"
+expect "a live read fails on a boot log that never prepared the plots level" refuse reads_with BOOT_LOG="$TMP/boot-noplots" reads "$yml" "$TMP/client"
+expect "a live read fails on a boot log with a generated level" refuse reads_with BOOT_LOG="$TMP/boot-generated" reads "$yml" "$TMP/client"
 grep -qE -- '--privileged|--device|--cap-add|--network[= ]host|--pid[= ]host| -p |--publish' \
   "$DIR/release-rehearsal.sh" "$DIR/release-rehearsal-lib.sh" "$DIR/deploy-rehearsal.sh" \
   && fail "a forbidden docker flag is named" || pass "no privileged, device, capability, host namespace or publish flag"

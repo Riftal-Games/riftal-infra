@@ -1614,7 +1614,19 @@ starting from core's default when there is none. Every other value is kept, and
 comments are not. It refuses to boot when an ICE value is missing, when the pair
 is neither `false` with `19140-19160` nor `true` with `19140-19140`, when the
 advertise value is set and is not one IPv4 address other than `0.0.0.0`, and
-when the file cannot be rewritten with its other values unchanged. With mux off,
+when the file cannot be rewritten with its other values unchanged. The same write
+owns the file's `worlds:` section: one entry for each zone in `RIFTAL_LEVEL_ZONES`
+but the `--level-name` one, which core loads as its default level, and nothing from
+an earlier file, so a zone taken out of the variable is not loaded from an old
+file. Core prepares those entries before any plugin that loads after the worlds
+enables, and generates a level for an entry whose folder holds none. Once
+`seed-levels.sh` has run, the script therefore refuses to boot, before it writes
+the file, when `/data/worlds/<zone>` for a zone in the section is not a folder,
+cannot be read, holds no `level.dat`, or holds no `level-manifest.json` with a
+`content_sha256`, and when a zone name is digits alone, which core skips as a
+number. The release rehearsal reads the running instance's boot log for one
+`Preparing world` line per listed zone and no `Generating spawn terrain` line
+(`release-rehearsal-lib.sh`, `levels_check`). With mux off,
 each NetherNet connection's media holds one port of `19140-19160`, so 21 is the
 most one instance takes, and the instance's `--max-players=21` is the limit a
 player meets: login number 22 is refused with "Server is full!". Setting the

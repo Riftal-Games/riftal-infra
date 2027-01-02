@@ -1170,7 +1170,14 @@ Release run, the settings the start command wrote at the `127.0.0.1` default:
         port-range=[19140,19160]
         advertise-addresses=["127.0.0.1"]
   ok    step 7: the start command wrote the NetherNet settings, advertising 127.0.0.1
+  ok    step 7: core prepared every zone of the definition from its folder and generated none
 ```
+
+The last line reads the boot log: one `Preparing world` line for each zone in the
+definition's `RIFTAL_LEVEL_ZONES`, and no `Generating spawn terrain` line. The start
+command writes an entry for every zone but the `--level-name` one into the
+`worlds:` section of `/data/pocketmine.yml` at every start, so core loads each of
+them before the plugins that enable after the worlds.
 
 The go-live runbook ends here.
 
